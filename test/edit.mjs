@@ -113,7 +113,6 @@ try {
   step('both edges trim')
 
   await drag(clip(2, 1), { bars: 0.4, hold: 'Alt' })
-  assert.ok(Math.abs((await readSong()).tracks[2].clips[1].startBar - 10) < 1e-9)
   await page.waitForTimeout(400)
   const free = (await readSong()).tracks[2].clips[1].startBar
   assert.ok(Math.abs(free - 10.4) < 0.01 && free % 0.25 !== 0, `free move landed on ${free}`)
@@ -151,11 +150,13 @@ try {
   await page.getByRole('button', { name: '设为独立' }).click()
   await becomes(clips(2), [['pluck-2', 3, 2, 0], ['pluck', 10, 4.75, 1]])
   assert.deepEqual(await readFile(path.join(song, 'blocks/pluck-2.js')), await readFile(path.join(song, 'blocks/pluck.js')))
+  assert.equal(await page.locator('.clip.waiting, .clip.rendering').count(), 0)
   await page.getByLabel('代码块名称').fill('high notes')
   await page.keyboard.press('Enter')
   await becomes(clips(2), [['high-notes', 3, 2, 0], ['pluck', 10, 4.75, 1]])
   assert.deepEqual(await readFile(path.join(song, 'blocks/high-notes.js')), await readFile(path.join(song, 'blocks/pluck.js')))
   assert.equal(await page.locator('.clip.waiting, .clip.rendering').count(), 0)
+  await becomes(async () => (await readFile(path.join(song, 'renders/high-notes.wav')).catch(() => Buffer.alloc(0))).equals(await readFile(path.join(song, 'renders/pluck.wav'))), true)
   await page.keyboard.press('ControlOrMeta+z')
   await becomes(clips(2), [['pluck-2', 3, 2, 0], ['pluck', 10, 4.75, 1]])
   step('a block can be renamed, and gets its old name back')

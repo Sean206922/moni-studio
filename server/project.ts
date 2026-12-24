@@ -1,5 +1,6 @@
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { readRecipe, type Recipe } from '../shared/blockWav'
 import { isBlockId, parseSong, type Song } from '../shared/song'
 
@@ -13,6 +14,8 @@ export interface ProjectSnapshot {
 
 /** One song folder on disk. Nothing outside the folder is ever touched. */
 export class Project {
+  private readonly writing = new Map<string, Promise<void>>()
+
   constructor(readonly dir: string) {}
 
   /** Opens a folder, or turns an empty one into a new song. */
@@ -103,12 +106,12 @@ export class Project {
     return this.file('audio', `${checked(name)}.wav`)
   }
 
-  /** Writes beside the target and renames, so a crash never leaves half a file. */
-  private async write(target: string, data: string | Uint8Array) {
-    await mkdir(path.dirname(target), { recursive: true })
-    const temp = `${target}.${process.pid}.${++writes}.tmp`
-    await writeFile(temp, data)
-    await rename(temp, target)
+  /** One write at a time for each file, so that the newest content always wins. */
+  private write(target: string, data: string | Uint8Array): Promise<void> {
+    const before = this.writing.get(target) ?? Promise.resolve()
+    const write = before.catch(() => {}).then(() => replaceFile(target, data))
+    this.writing.set(target, write)
+    return write
   }
 
   private async createStarter() {
@@ -125,6 +128,28 @@ export class Project {
 }
 
 let writes = 0
+
+/** Writes beside the target and renames, so a crash never leaves half a file. */
+async function replaceFile(target: string, data: string | Uint8Array) {
+  await mkdir(path.dirname(target), { recursive: true })
+  const temp = `${target}.${process.pid}.${++writes}.tmp`
+  await writeFile(temp, data)
+  for (let wait = 20; ; wait *= 2) {
+    try {
+      return await rename(temp, target)
+    } catch (e) {
+      // Windows refuses while a virus scanner, a backup or a cloud drive reads the old file.
+      const isInUse = ['EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')
+      if (isInUse && wait < 3000) {
+        await setTimeout(wait)
+        continue
+      }
+      await rm(temp, { force: true })
+      if (!isInUse) throw e
+      throw new Error(`没有保存 ${path.basename(target)}：文件一直被别的程序占用。改动还在页面里，先别关。过一会儿再改一次，就会重新保存`)
+    }
+  }
+}
 
 function readOrNull(file: string): Promise<Buffer | null> {
   return readFile(file).catch((e: NodeJS.ErrnoException) => {

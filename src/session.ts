@@ -308,6 +308,7 @@ export class Session {
     if (!from) return
     const { bars } = song.blocks[from]!
     const id = this.createBlock(from.replace(/-\d+$/, ''), blocks[from]!.draft)
+    this.copySound(from, id)
     this.commit(arrange.replaceClip(arrange.withBlock(song, id, bars), selected, { ...clip, src: blockSrc(id) }))
   }
 
@@ -317,15 +318,20 @@ export class Session {
     if (!name.trim() || name === id) return
     const { code, ...rest } = blocks[id]!
     const to = this.createBlock(name, code)
-    const recipe = this.recipes.get(id)
-    const sound = this.sounds.get(blockSrc(id))
-    if (recipe && sound) {
-      this.recipes.set(to, recipe)
-      this.sounds.set(blockSrc(to), sound)
-      void this.attempt(api.loadRender(id).then((wav) => api.saveRender(to, wav)))
-    }
+    this.copySound(id, to)
     this.updateBlock(to, rest)
     this.commit(arrange.renameBlock(song, id, to))
+  }
+
+  /** The same code sounds the same, so there is nothing to render. */
+  private copySound(from: string, to: string) {
+    const recipe = this.recipes.get(from)
+    const sound = this.sounds.get(blockSrc(from))
+    if (!sound || recipe?.code !== this.state.blocks[to]!.code) return
+    this.recipes.set(to, recipe)
+    this.sounds.set(blockSrc(to), sound)
+    const wav = encodeBlockWav(sound.getChannelData(0), sound.getChannelData(1), sound.sampleRate, recipe)
+    void this.attempt(api.saveRender(to, wav))
   }
 
   private createBlock(wantedName: string, code: string): string {
