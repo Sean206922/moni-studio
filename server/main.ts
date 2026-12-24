@@ -1,0 +1,39 @@
+import { spawn } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createApp } from './app'
+import { Project } from './project'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const args = process.argv.slice(2)
+const folder = args.find((a) => !a.startsWith('--')) ?? path.join(root, 'demo-song')
+const firstPort = Number(process.env.PORT ?? 4600)
+
+try {
+  const project = await Project.open(folder)
+  const { server } = createApp(project, path.join(root, 'dist', 'web'))
+  let port = firstPort
+  server.on('error', (e: NodeJS.ErrnoException) => {
+    if (e.code !== 'EADDRINUSE' || port >= firstPort + 20) throw e
+    server.listen(++port, '127.0.0.1')
+  })
+  server.on('listening', () => {
+    const url = `http://localhost:${port}/`
+    console.log(`工程：${project.dir}\n打开：${url}\n关掉这个窗口就会停止。`)
+    if (!args.includes('--no-open')) openBrowser(url)
+  })
+  server.listen(port, '127.0.0.1')
+} catch (e) {
+  console.error((e as Error).message)
+  process.exitCode = 1
+}
+
+function openBrowser(url: string) {
+  const [command, ...rest] =
+    process.platform === 'win32'
+      ? ['cmd', '/c', 'start', '', url]
+      : [process.platform === 'darwin' ? 'open' : 'xdg-open', url]
+  spawn(command!, rest, { stdio: 'ignore', detached: true })
+    .on('error', () => {})
+    .unref()
+}

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "bpm": 132,
+  "blocks": {
+    "groove": { "bars": 4 },
+    "chords": { "bars": 4 },
+    "pluck": { "bars": 4 }
+  },
+  "tracks": [
+    {
+      "name": "鼓和贝斯",
+      "volume": 0.8,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "clips": [{ "src": "blocks/groove.js", "startBar": 5, "bars": 12 }]
+    },
+    {
+      "name": "和弦",
+      "volume": 0.65,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "clips": [{ "src": "blocks/chords.js", "startBar": 1, "bars": 16 }]
+    },
+    {
+      "name": "旋律",
+      "volume": 0.7,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "clips": [
+        { "src": "blocks/pluck.js", "startBar": 3, "bars": 2 },
+        { "src": "blocks/pluck.js", "startBar": 9, "bars": 8 }
+      ]
+    }
+  ]
+}
