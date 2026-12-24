@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Clip, Song } from '../shared/song'
-import { addClip, moveClip, removeClip, repeatClip, snap, trimEnd, trimStart, withTempo } from '../src/arrange'
+import { addClip, gridAt, moveClip, removeClip, renameBlock, repeatClip, snap, splitClip, trimEnd, trimStart, withTempo } from '../src/arrange'
+import { faderOf, gainAt, inDb, inSides } from '../src/level'
 import { encode24 } from '../src/mixdown'
 
 const clip: Clip = { src: 'blocks/a.js', startBar: 5, bars: 4 }
@@ -16,8 +17,9 @@ const song: Song = {
 }
 const starts = (s: Song) => s.tracks.map((t) => t.clips.map((c) => c.startBar))
 
-it('snaps to beats, or to sixteenths', () => {
-  expect([snap(1.3), snap(1.3, true)]).toEqual([1.25, 1.3125])
+it('snaps to a grid that gets finer as the view zooms in', () => {
+  expect([snap(1.3, 1 / 4), snap(1.3, 1 / 16)]).toEqual([1.25, 1.3125])
+  expect([4, 11, 12, 56, 100, 400].map(gridAt)).toEqual([4, 4, 1, 1 / 4, 1 / 8, 1 / 16])
 })
 
 it('moves, copies, repeats and removes without touching the old song', () => {
@@ -40,6 +42,30 @@ it('trims the front without moving what is left', () => {
   expect(trimStart(clip, 4, 4)).toEqual({ ...clip, startBar: 4, bars: 5, offset: 3 })
   expect(trimStart(trimStart(clip, 6, 4), 5, 4)).toEqual(clip)
   expect(trimStart(clip, 99, 4).bars).toBe(1 / 16)
+})
+
+it('splits a clip into two that sound like the one before', () => {
+  const long = { ...clip, bars: 8 }
+  const parts = splitClip(addClip(song, 1, long).song, { track: 1, clip: 0 }, 10.5)!
+  expect(parts.song.tracks[1]!.clips).toEqual([
+    { ...clip, bars: 5.5 },
+    { ...clip, startBar: 10.5, bars: 2.5, offset: 1.5 },
+  ])
+  expect(parts.ref).toEqual({ track: 1, clip: 1 })
+  for (const outside of [5, 9, 20]) expect(splitClip(song, { track: 0, clip: 0 }, outside)).toBeNull()
+})
+
+it('renames a block everywhere', () => {
+  const renamed = renameBlock(song, 'a', 'kick')
+  expect(renamed.blocks).toEqual({ kick: { bars: 4 } })
+  expect(new Set(renamed.tracks.flatMap((t) => t.clips.map((c) => c.src)))).toEqual(new Set(['blocks/kick.js']))
+})
+
+it('shows and sets levels in tenths of a dB', () => {
+  expect([0, 0.5, 1, 2].map(inDb)).toEqual(['-∞', '-6.0', '0.0', '6.0'])
+  for (const gain of [1, 0.8, 0.1, 2]) expect(inDb(gainAt(faderOf(gain)))).toBe(inDb(gain))
+  expect([gainAt(0), gainAt(faderOf(1.001))]).toEqual([0, 1])
+  expect([-1, -0.2, 0, 0.35].map(inSides)).toEqual(['L100', 'L20', 'C', 'R35'])
 })
 
 it('never stretches outside audio past the sound it has', () => {

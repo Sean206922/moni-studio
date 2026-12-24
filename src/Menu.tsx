@@ -1,0 +1,81 @@
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+
+export interface MenuItem {
+  label: string
+  keys?: string
+  disabled?: boolean
+  run: () => void
+}
+
+export interface MenuState {
+  x: number
+  y: number
+  groups: MenuItem[][]
+}
+
+/** The menu of a right click. Closes on any click outside, on Esc and on scrolling. */
+export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const cameFrom = useRef(document.activeElement as HTMLElement | null)
+
+  useLayoutEffect(() => {
+    const { style, offsetWidth, offsetHeight } = box.current!
+    style.left = `${Math.max(4, Math.min(x, innerWidth - offsetWidth - 4))}px`
+    style.top = `${Math.max(4, Math.min(y, innerHeight - offsetHeight - 4))}px`
+    box.current!.querySelector<HTMLElement>('button:enabled')?.focus()
+  }, [x, y])
+
+  useEffect(() => {
+    const outside = (e: Event) => box.current!.contains(e.target as Node) || onClose()
+    addEventListener('pointerdown', outside, true)
+    addEventListener('wheel', outside, { capture: true, passive: true })
+    addEventListener('blur', onClose)
+    return () => {
+      removeEventListener('pointerdown', outside, true)
+      removeEventListener('wheel', outside, true)
+      removeEventListener('blur', onClose)
+    }
+  }, [onClose])
+
+  const leave = () => {
+    onClose()
+    cameFrom.current?.focus()
+  }
+  const onKey = (e: KeyboardEvent) => {
+    // Space and the arrows mean something else outside of the menu.
+    e.stopPropagation()
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault()
+      return leave()
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const items = [...box.current!.querySelectorAll<HTMLElement>('button:enabled')]
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    items.at((at + step) % items.length)?.focus()
+  }
+
+  return (
+    <div ref={box} className="menu" role="menu" onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
+      {groups.map((items, i) => (
+        <div key={i} role="group">
+          {items.map(({ label, keys, disabled, run }) => (
+            <button
+              key={label}
+              role="menuitem"
+              disabled={disabled}
+              onClick={() => {
+                leave()
+                run()
+              }}
+            >
+              {label}
+              {keys && <kbd>{keys}</kbd>}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}

@@ -1,28 +1,47 @@
+import type { CSSProperties, MouseEvent } from 'react'
 import type { Song } from '../shared/song'
+import { faderOf, gainAt, inDb, inSides } from './level'
+import type { MenuState } from './Menu'
+import { NameField } from './NameField'
 import type { Session } from './session'
 
-export function TrackHead({ session, song, index }: { session: Session; song: Song; index: number }) {
+interface Props {
+  session: Session
+  song: Song
+  index: number
+  onMenu: (menu: MenuState) => void
+}
+
+export function TrackHead({ session, song, index, onMenu }: Props) {
   const track = song.tracks[index]!
+  const openMenu = (e: MouseEvent<HTMLElement>) => {
+    e.preventDefault()
+    const name = e.currentTarget.querySelector('input')!
+    onMenu({
+      x: e.clientX,
+      y: e.clientY,
+      groups: [
+        [
+          { label: '重命名', run: () => name.select() },
+          { label: '删除轨道', run: () => session.removeTrack(index) },
+        ],
+      ],
+    })
+  }
   return (
-    <div className="head">
+    <div className="head" onPointerDown={() => session.select(session.state.selected, index)} onContextMenu={openMenu}>
       <div className="head-top">
-        <input
-          className="track-name"
-          aria-label="轨道名字"
-          value={track.name}
-          onChange={(e) => session.changeTrack(index, { name: e.target.value })}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        <NameField
+          name={track.name}
+          label="轨道名称"
+          hint="点击改名。右键删除轨道"
+          onRename={(name) => session.changeTrack(index, { name })}
         />
-        {track.clips.length === 0 && (
-          <button className="toggle" title="删除空轨道" aria-label={`删除轨道 ${track.name}`} onClick={() => session.removeTrack(index)}>
-            ✕
-          </button>
-        )}
         <button
           className="toggle mute"
           aria-pressed={track.mute}
-          title="静音"
           aria-label={`${track.name}：静音`}
+          data-hint="静音　M"
           onClick={() => session.changeTrack(index, { mute: !track.mute })}
         >
           M
@@ -30,35 +49,62 @@ export function TrackHead({ session, song, index }: { session: Session; song: So
         <button
           className="toggle solo"
           aria-pressed={track.solo}
-          title="独奏"
           aria-label={`${track.name}：独奏`}
+          data-hint="独奏，只听这条轨道　S"
           onClick={() => session.changeTrack(index, { solo: !track.solo })}
         >
           S
         </button>
       </div>
-      <label>
-        音量
-        <input
-          type="range"
-          min={0}
-          max={1.5}
-          step={0.01}
-          value={track.volume}
-          onChange={(e) => session.changeTrack(index, { volume: Number(e.target.value) })}
-        />
-      </label>
-      <label>
-        左右
-        <input
-          type="range"
-          min={-1}
-          max={1}
-          step={0.05}
-          value={track.pan}
-          onChange={(e) => session.changeTrack(index, { pan: Number(e.target.value) })}
-        />
-      </label>
+      <Slider
+        label="音量"
+        hint="音量。双击回到 0 dB"
+        min={0}
+        value={faderOf(track.volume)}
+        readout={`${inDb(track.volume)} dB`}
+        onChange={(fader) => session.changeTrack(index, { volume: gainAt(fader) })}
+        onReset={() => session.changeTrack(index, { volume: 1 })}
+      />
+      <Slider
+        label="声像"
+        hint="声像，声音偏左还是偏右。双击回到正中"
+        min={-1}
+        value={track.pan}
+        readout={inSides(track.pan)}
+        onChange={(pan) => session.changeTrack(index, { pan })}
+        onReset={() => session.changeTrack(index, { pan: 0 })}
+      />
     </div>
+  )
+}
+
+function Slider(props: {
+  label: string
+  hint: string
+  min: number
+  value: number
+  readout: string
+  onChange: (value: number) => void
+  onReset: () => void
+}) {
+  const { label, hint, min, value, readout, onChange, onReset } = props
+  const middle = min < 0 ? 50 : 0
+  const at = ((value - min) / (1 - min)) * 100
+  return (
+    <label className="slider" data-hint={hint}>
+      {label}
+      <input
+        type="range"
+        min={min}
+        max={1}
+        step={min < 0 ? 0.01 : 0.005}
+        value={value}
+        aria-valuetext={readout}
+        style={{ '--from': `${Math.min(middle, at)}%`, '--to': `${Math.max(middle, at)}%` } as CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onDoubleClick={onReset}
+      />
+      <output>{readout}</output>
+    </label>
   )
 }

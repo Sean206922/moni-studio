@@ -15,11 +15,14 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
 }
 
-const APP_POLICY =
-  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'"
+/** Render rooms get host names of their own, see src/renderer.ts. */
+const ROOM_HOST = /^room-\d+\.localhost:(\d+)$/
+
+const appPolicy = (port: number) =>
+  `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src http://*.localhost:${port}; frame-ancestors 'none'`
 /** The room runs code written by people and AI: it may compute, but not reach any network. */
-const ROOM_POLICY =
-  "default-src 'none'; script-src 'self' 'unsafe-eval' data: blob:; connect-src 'none'; frame-ancestors 'self'"
+const roomPolicy = (port: number) =>
+  `default-src 'none'; script-src 'self' 'unsafe-eval' data: blob:; connect-src 'none'; frame-ancestors http://localhost:${port} http://127.0.0.1:${port}`
 
 class HttpError extends Error {
   constructor(
@@ -49,14 +52,16 @@ export function createApp(project: Project, webDir: string, ai: Ai) {
   async function handle(req: IncomingMessage, res: ServerResponse) {
     // A page on another site can point its own domain at 127.0.0.1. Its Host header gives it away.
     const port = (server.address() as { port: number }).port
-    if (req.headers.host !== `127.0.0.1:${port}` && req.headers.host !== `localhost:${port}`)
-      throw new HttpError(403, 'forbidden')
+    const host = req.headers.host ?? ''
     const { pathname } = new URL(req.url ?? '/', 'http://localhost')
+    const isRoom = ROOM_HOST.exec(host)?.[1] === String(port)
+    if (isRoom ? !/^\/(room\.html|assets\/.+)$/.test(pathname) : host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
+      throw new HttpError(403, 'forbidden')
     if (pathname.startsWith('/api/')) {
       if (!hasToken(req)) throw new HttpError(403, 'forbidden')
       return api(req, res, decodeURIComponent(pathname.slice(5)))
     }
-    return page(req, res, pathname)
+    return page(req, res, pathname, port)
   }
 
   function hasToken(req: IncomingMessage) {
@@ -97,21 +102,21 @@ export function createApp(project: Project, webDir: string, ai: Ai) {
     }
     if (req.method === 'PUT' && kind === 'render') {
       const wav = await body(req)
-      if (!readRecipe(wav)) throw new HttpError(400, '不是带代码的 WAV')
+      if (!readRecipe(wav)) throw new HttpError(400, '渲染结果没有保存：文件里没有代码')
       await project.writeRender(id, wav)
       return json({})
     }
     if (req.method === 'PUT' && kind === 'audio') {
       const wav = await body(req)
       if (wav.toString('latin1', 0, 4) !== 'RIFF' || wav.toString('latin1', 8, 12) !== 'WAVE')
-        throw new HttpError(400, '不是 WAV 文件')
-      if (!(await project.addAudio(id, wav))) throw new HttpError(409, '已经有同名的音频')
+        throw new HttpError(400, '没有导入：不是 WAV 文件')
+      if (!(await project.addAudio(id, wav))) throw new HttpError(409, '没有导入：工程里已经有同名的音频')
       return json({})
     }
     throw new HttpError(404, 'not found')
   }
 
-  async function page(req: IncomingMessage, res: ServerResponse, pathname: string) {
+  async function page(req: IncomingMessage, res: ServerResponse, pathname: string, port: number) {
     if (req.method !== 'GET') throw new HttpError(405, 'method not allowed')
     const name = pathname === '/' ? 'index.html' : pathname.slice(1)
     const file = path.join(webDir, name)
@@ -121,10 +126,10 @@ export function createApp(project: Project, webDir: string, ai: Ai) {
       throw new HttpError(404, 'not found')
     })
     if (name === 'index.html') {
-      res.setHeader('content-security-policy', APP_POLICY)
+      res.setHeader('content-security-policy', appPolicy(port))
       return send(res, 200, type, content.toString('utf8').replace('__SESSION_TOKEN__', token))
     }
-    if (name === 'room.html') res.setHeader('content-security-policy', ROOM_POLICY)
+    if (name === 'room.html') res.setHeader('content-security-policy', roomPolicy(port))
     // The sandboxed room has no origin of its own, so its scripts need this. index.html must never have it.
     else res.setHeader('access-control-allow-origin', '*')
     return send(res, 200, type, content)
@@ -148,7 +153,7 @@ async function body(req: IncomingMessage) {
   let size = 0
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length
-    if (size > MAX_BODY) throw new HttpError(413, '文件太大')
+    if (size > MAX_BODY) throw new HttpError(413, '文件超过 200 MB，没有保存')
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)

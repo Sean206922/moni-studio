@@ -64,7 +64,7 @@ export class Coauthor {
     const running = (this.running = new AbortController())
     running.signal.addEventListener('abort', () => this.renderer.cancel())
     this.say({ from: 'user', text: request })
-    this.update({ step: '正在想', needsKey: null })
+    this.update({ step: '正在思考', needsKey: null })
 
     let draft: FinishedBlock | null = null
     let drafts = 0
@@ -78,7 +78,7 @@ export class Coauthor {
             return block.code
           },
           tryDraft: async (text) => {
-            this.update({ step: `正在试渲染第 ${++drafts} 稿` })
+            this.update({ step: `正在渲染第 ${++drafts} 稿` })
             try {
               const block = await this.session.render(this.renderer, { id, code: text, bpm, bars })
               const result = measure(channelsOf(block.sound), block.sound.sampleRate, bars, secondsPerBar(bpm))
@@ -86,7 +86,7 @@ export class Coauthor {
               draft = block
               return `渲染成功。${report(result)}`
             } finally {
-              this.update({ step: '正在想' })
+              this.update({ step: '正在思考' })
             }
           },
         },
@@ -111,7 +111,7 @@ export class Coauthor {
   cancel() {
     if (!this.running) return
     this.running.abort()
-    this.say({ from: 'ai', text: '停下了，工程没有变' })
+    this.say({ from: 'ai', text: '已停止，工程没有变' })
   }
 
   startOver() {
@@ -136,7 +136,7 @@ export class Coauthor {
   private propose(block: FinishedBlock, before: string) {
     const { id } = block
     if (!this.fits(block, before)) {
-      return this.say({ from: 'error', text: `${id} 在这期间被改过，这份草稿对不上了，所以没有留下` })
+      return this.say({ from: 'error', text: `草稿作废：${id} 在这期间被改过。工程没有变，可以再发一次` })
     }
     const old = this.session.sounds.get(`blocks/${id}.js`)
     const [was, is] = [old && loudnessOf(old), loudnessOf(block.sound)]
@@ -147,6 +147,9 @@ export class Coauthor {
       after: louder !== null && louder > 0 ? turnedDown(block.sound, -louder) : block.sound,
     }
     this.update({ proposal: { id, before, block, louder, hearing: 'after' } })
+    // The draft is heard from now on, so the way to decide must be in sight.
+    this.session.showPanel('ai', true)
+    this.session.showPanel('code', true)
     this.hear('after')
   }
 
@@ -164,7 +167,7 @@ export class Coauthor {
     const { id, before, block } = proposal
     this.session.adoptBlock(block)
     this.close('接受了')
-    this.say({ from: 'ai', text: `草稿已经写进 ${id}`, accepted: { id, before, after: block.recipe.code } })
+    this.say({ from: 'ai', text: `已写入 ${id}`, accepted: { id, before, after: block.recipe.code } })
   }
 
   reject() {
@@ -181,7 +184,7 @@ export class Coauthor {
     const { proposal } = this.state
     if (!proposal || this.fits(proposal.block, proposal.before)) return
     this.close(null)
-    this.say({ from: 'error', text: `速度或块长变了，${proposal.id} 的草稿对不上了，所以没有留下` })
+    this.say({ from: 'error', text: `草稿作废：速度或长度变了，${proposal.id} 要按新的来写。可以再发一次` })
   }
 
   private fits({ id, recipe }: FinishedBlock, before: string) {

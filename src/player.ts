@@ -1,8 +1,25 @@
-import type { Song } from '../shared/song'
-import { planCues, trackGains, type Cue } from './plan'
+import { secondsPerBar, type Song } from '../shared/song'
+import { planCues, trackGains } from './plan'
 import { createStrip, FADE, startVoice, type Strip, type Voice } from './voices'
 
 const LOOK_AHEAD = 0.06
+/** How far ahead the passes of a loop are lined up. A page in the background gets one timer a second. */
+const PASSES_AHEAD = 2
+
+/** The part of the song that repeats, in bars, counted like a clip. */
+export interface Range {
+  startBar: number
+  bars: number
+}
+
+/** A stretch of the song on the audio clock: `from` is heard at `at`, and at `until` the next one takes over. */
+interface Pass {
+  at: number
+  from: number
+  until: number
+  /** What was over before this point belongs to an earlier pass. */
+  since: number
+}
 
 /** Heard in place of the sound the song has for `src`, to compare versions. */
 interface StandIn {
@@ -15,8 +32,10 @@ export class Player {
   readonly context = new AudioContext({ sampleRate: 44100 })
   private strips: Strip[] = []
   private voices = new Set<Voice>()
-  private startedAt = 0
-  private from = 0
+  private passes: Pass[] = []
+  private paused = 0
+  private loop: Range | null = null
+  private timer?: ReturnType<typeof setInterval>
   private standIn: StandIn | null = null
   playing = false
 
@@ -29,7 +48,12 @@ export class Player {
 
   /** Seconds into the song. */
   get position() {
-    return this.playing ? Math.max(this.from, this.from + this.context.currentTime - this.startedAt) : this.from
+    return this.playing ? this.positionAt(this.context.currentTime) : this.paused
+  }
+
+  /** Whether playback is on its way back to the start of the loop. */
+  get looping() {
+    return this.playing && this.passes.at(-1)!.until < Infinity
   }
 
   /** Follows an edit. A running song keeps going, and tracks that did not change are not touched. */
@@ -37,7 +61,7 @@ export class Player {
     const old = this.song
     if (song.bpm !== old.bpm) {
       this.pause()
-      this.from *= old.bpm / song.bpm
+      this.paused *= old.bpm / song.bpm
     }
     this.song = song
     while (this.strips.length < song.tracks.length) this.strips.push(createStrip(this.context))
@@ -53,22 +77,34 @@ export class Player {
   async play() {
     if (this.playing) return
     this.playing = true
+    this.startAt(this.paused)
+    this.timer = setInterval(() => this.lineUp(), 250)
     await this.context.resume()
-    if (this.playing) this.startAt(this.from)
   }
 
   pause() {
     if (!this.playing) return
-    this.from = this.position
+    this.paused = this.position
     this.playing = false
+    clearInterval(this.timer)
     this.silence(() => true)
   }
 
   seek(seconds: number) {
-    this.from = Math.max(0, seconds)
+    this.paused = Math.max(0, seconds)
     if (!this.playing) return
     this.silence(() => true)
-    this.startAt(this.from)
+    this.startAt(this.paused)
+  }
+
+  /** A running song goes on from where it is. Past the end of the loop it plays on to the end of the song. */
+  setLoop(loop: Range | null) {
+    this.loop = loop
+    if (!this.playing) return
+    const at = this.context.currentTime + LOOK_AHEAD
+    const from = this.positionAt(at)
+    this.silence(() => true, at)
+    this.startAt(from, at)
   }
 
   /** Swaps in a new sound. If the song is running, it continues from the same spot. */
@@ -85,23 +121,54 @@ export class Player {
   /** What `src` sounds like right now. */
   heard = (src: string) => (this.standIn?.src === src ? this.standIn.sound : this.sounds.get(src))
 
+  private positionAt(time: number) {
+    const pass = this.passes.findLast(({ at }) => at <= time) ?? this.passes[0]!
+    return pass.from + Math.max(0, time - pass.at)
+  }
+
   private recue(which: (x: { track: number; src: string }) => boolean) {
     if (!this.playing) return
     const at = this.context.currentTime + LOOK_AHEAD
     this.silence(which, at)
-    this.cue(planCues(this.song, this.length, this.from + at - this.startedAt).filter(which), at)
+    for (const pass of this.passes) this.cue(pass, which, at)
   }
 
-  private startAt(position: number) {
-    this.startedAt = this.context.currentTime + LOOK_AHEAD
-    this.cue(planCues(this.song, this.length, position), this.startedAt)
+  private startAt(position: number, at = this.context.currentTime + LOOK_AHEAD) {
+    this.passes = []
+    this.addPass(at, position, 0)
+    this.lineUp()
   }
 
-  private length = (src: string) => this.heard(src)?.duration
+  private get loopSeconds() {
+    const bar = secondsPerBar(this.song.bpm)
+    return this.loop && { start: (this.loop.startBar - 1) * bar, end: (this.loop.startBar - 1 + this.loop.bars) * bar }
+  }
 
-  private cue(cues: Cue[], base: number) {
-    for (const cue of cues) {
-      const voice = startVoice(this.context, cue, this.heard(cue.src)!, this.strips[cue.track]!, base)
+  private addPass(at: number, from: number, since: number) {
+    const end = this.loopSeconds?.end ?? Infinity
+    const pass = { at, from, since, until: from < end - 1e-3 ? end : Infinity }
+    this.passes.push(pass)
+    this.cue(pass)
+  }
+
+  private lineUp() {
+    const now = this.context.currentTime
+    for (;;) {
+      const { at, from, until } = this.passes.at(-1)!
+      const next = at + until - from
+      if (next > now + PASSES_AHEAD) break
+      const { start } = this.loopSeconds!
+      this.addPass(next, start, start)
+    }
+    while (this.passes[1] && this.passes[1].at <= now) this.passes.shift()
+  }
+
+  /** Starts what a pass has to play, from `time` on if that is in the middle of it. */
+  private cue({ at, from, since, until }: Pass, which: (x: { track: number; src: string }) => boolean = () => true, time = at) {
+    const late = Math.max(0, time - at)
+    if (from + late >= until) return
+    for (const cue of planCues(this.song, this.length, from + late, { since, until }).filter(which)) {
+      const voice = startVoice(this.context, cue, this.heard(cue.src)!, this.strips[cue.track]!, at + late)
       this.voices.add(voice)
       voice.source.onended = () => {
         voice.gain.disconnect()
@@ -109,6 +176,8 @@ export class Player {
       }
     }
   }
+
+  private length = (src: string) => this.heard(src)?.duration
 
   private silence(which: (voice: Voice) => boolean, at = this.context.currentTime) {
     for (const voice of this.voices) {

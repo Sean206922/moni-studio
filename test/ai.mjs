@@ -81,7 +81,7 @@ try {
 
   await page.locator('.cm-deletedChunk').first().waitFor()
   assert.match(await page.locator('.cm-changedLine').first().textContent(), /square/)
-  await page.screenshot({ path: '/tmp/ai.png' })
+  await page.screenshot({ path: path.join(tmpdir(), 'ai.png') })
   assert.equal(await fingerprint(), untouched)
   step('shows the changes, with nothing written yet')
 
@@ -91,7 +91,7 @@ try {
   await page.locator('.ruler').click({ position: { x: 8 * 56 + 1, y: 5 } })
   await page.locator('.play').click()
   const after = await heardPeak()
-  await button('听改前').click()
+  await button('原版').click()
   await page.waitForTimeout(300)
   const before = await heardPeak()
   assert.ok(after > 0.02 && before > 0.02 && Math.abs(after - before) > 0.005, `peaks ${after} and ${before}`)
@@ -113,7 +113,7 @@ try {
   for (let i = 0; i < 40 && !(await readFile(path.join(song, 'renders/pluck.wav'))).includes(JSON.stringify(LOUD)); i++) await page.waitForTimeout(50)
   assert.ok((await readFile(path.join(song, 'renders/pluck.wav'))).includes(JSON.stringify(LOUD)))
   assert.match(await page.locator('.cm-content').innerText(), /square/)
-  await button('恢复改前的代码').click()
+  await button('还原').click()
   await settled()
   await page.waitForTimeout(300)
   assert.equal(await code(), original)
@@ -123,8 +123,8 @@ try {
   let release
   script = [() => new Promise((done) => (release = () => done([{ type: 'text', text: '太晚了' }])))]
   await ask('慢慢想')
-  await button('停下').click()
-  await page.getByText('停下了，工程没有变').waitFor()
+  await button('停止').click()
+  await page.getByText('已停止，工程没有变').waitFor()
   release()
   script = [() => draft(LOUD), () => [{ type: 'text', text: '好了。' }]]
   await ask('那就简单点')
@@ -132,7 +132,7 @@ try {
   assert.equal(JSON.stringify(claude.requests.at(-1).body.messages).includes('慢慢想'), false)
   await page.getByRole('spinbutton').fill('100')
   await page.keyboard.press('Enter')
-  await page.getByText('速度或块长变了').waitFor()
+  await page.getByText('速度或长度变了').waitFor()
   assert.equal(await button('接受').count(), 0)
   step('a request can be stopped, and a draft that no longer fits is dropped')
 
@@ -140,7 +140,7 @@ try {
   assert.deepEqual(wrongKey, [])
   step('no unexpected page errors')
 } catch (e) {
-  await page.screenshot({ path: '/tmp/ai-failure.png' })
+  await page.screenshot({ path: path.join(tmpdir(), 'ai-failure.png') })
   console.error(e, errors)
   process.exitCode = 1
 } finally {

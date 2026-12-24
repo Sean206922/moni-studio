@@ -10,7 +10,7 @@ interface Props {
   width: number
 }
 
-const HEIGHT = 40
+const HEIGHT = 48
 const MAX_CANVAS = 16_000
 
 /** Draws the sound where it will be heard, repeats and cuts included. */

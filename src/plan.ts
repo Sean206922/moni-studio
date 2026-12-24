@@ -10,8 +10,20 @@ export interface Cue {
   length?: number
 }
 
+interface Limits {
+  /** Leaves out whatever was over by then and only rings on. */
+  since?: number
+  /** Cuts what still plays at this point. What is over by then may ring on. */
+  until?: number
+}
+
 /** Works out every WAV that still has something to play from `from` seconds into the song. */
-export function planCues(song: Song, soundLength: (src: string) => number | undefined, from: number): Cue[] {
+export function planCues(
+  song: Song,
+  soundLength: (src: string) => number | undefined,
+  from: number,
+  { since = 0, until = Infinity }: Limits = {},
+): Cue[] {
   const bar = secondsPerBar(song.bpm)
   const cues: Cue[] = []
   for (const [track, { clips }] of song.tracks.entries()) {
@@ -22,14 +34,17 @@ export function planCues(song: Song, soundLength: (src: string) => number | unde
       const loop = id === null ? Infinity : song.blocks[id]!.bars
       for (let begin = -skipped; begin < bars - 1e-9; begin += loop) {
         const soundStart = (startBar - 1 + begin) * bar
+        const soundEnd = soundStart + sound
         const clipStart = (startBar - 1) * bar
         const clipEnd = clipStart + bars * bar
+        const over = Math.min(clipEnd, id === null ? soundEnd : soundStart + loop * bar)
         // Code rings out past its last bar. Anything that ends early is cut at the edge of the clip.
-        const isCut = id === null ? soundStart + sound > clipEnd + 1e-6 : begin + loop > bars + 1e-9
-        const end = isCut ? Math.min(clipEnd, soundStart + sound) : soundStart + sound
+        const isCut = id === null ? soundEnd > clipEnd + 1e-6 : begin + loop > bars + 1e-9
+        const cutAt = Math.min(isCut ? clipEnd : Infinity, over > until + 1e-6 ? until : Infinity)
+        const end = Math.min(cutAt, soundEnd)
         const start = Math.max(soundStart, clipStart, from)
-        if (start >= end - 1e-9) continue
-        cues.push({ track, src, at: start - from, offset: start - soundStart, ...(isCut && { length: end - start }) })
+        if (start >= end - 1e-9 || over <= since + 1e-6) continue
+        cues.push({ track, src, at: start - from, offset: start - soundStart, ...(cutAt < Infinity && { length: end - start }) })
       }
     }
   }

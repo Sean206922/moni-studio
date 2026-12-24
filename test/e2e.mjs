@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { openDemo } from './browser.mjs'
 
@@ -54,7 +55,7 @@ try {
 
   await page.getByRole('button', { name: '播放' }).click()
   await page.waitForTimeout(700)
-  assert.notEqual(await page.locator('.position').textContent(), '1.1')
+  assert.notEqual(await page.locator('.position').textContent(), '1.1.1')
 
   await select('pluck')
   const changed = 'note("a4*4").s("square").decay(.1).sustain(0)'
@@ -71,7 +72,7 @@ try {
   await write('note("a4*4").nope()')
   await page.keyboard.press('ControlOrMeta+Enter')
   await page.locator('.code-error').waitFor()
-  assert.match(await page.locator('.code-error').textContent(), /没有 \.nope\(\) 这个方法时间线上还是上一版的声音/)
+  assert.match(await page.locator('.code-error').textContent(), /没有 \.nope\(\) 这个方法时间线上仍是上一版的声音/)
   assert.equal((await wavTimes()).pluck, second.pluck)
   step('broken code shows an error and keeps the last sound')
 
@@ -138,7 +139,7 @@ try {
   assert.deepEqual(unexpected, [])
   step('no unexpected page errors')
 } catch (e) {
-  await page.screenshot({ path: '/tmp/e2e-failure.png' })
+  await page.screenshot({ path: path.join(tmpdir(), 'e2e-failure.png') })
   console.error(e)
   process.exitCode = 1
 } finally {

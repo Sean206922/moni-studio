@@ -12,11 +12,11 @@ async function call(method: 'GET' | 'PUT' | 'POST', route: string, body?: BodyIn
     res = await fetch(`/api/${route}`, { method, body, signal, headers: { 'x-session-token': token } })
   } catch {
     signal?.throwIfAborted()
-    throw new Error('连不上本机小服务，看看它的窗口是不是关掉了')
+    throw new Error('连不上本机服务，之后的改动没有保存。重新打开 start.bat，再刷新页面')
   }
   if (res.ok) return res
-  if (res.status === 403) throw new Error('小服务重启过，刷新一下页面')
-  const { error, needsKey } = await res.json().catch(() => ({ error: `出错了（${res.status}）` }))
+  if (res.status === 403) throw new Error('本机服务重启过，之后的改动没有保存。刷新页面继续')
+  const { error, needsKey } = await res.json().catch(() => ({ error: `本机服务出错（${res.status}），这一步没有保存` }))
   throw needsKey ? new NeedsKey(error) : new Error(error)
 }
 

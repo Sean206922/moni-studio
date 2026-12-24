@@ -12,9 +12,9 @@ export function AiPanel({ session, state }: { session: Session; state: SessionSt
   }, [log, step, proposal, needsKey])
 
   return (
-    <aside className="ai" aria-label="AI">
+    <aside className="ai" aria-label="AI" hidden={!state.panels.ai}>
       <div className="ai-bar">
-        <strong>AI 改一块</strong>
+        <strong>AI</strong>
         {log.length > 0 && (
           <button className="plain" onClick={() => session.ai.startOver()}>
             新对话
@@ -22,7 +22,7 @@ export function AiPanel({ session, state }: { session: Session; state: SessionSt
         )}
       </div>
       <div className="ai-log">
-        {log.length === 0 && !needsKey && <p className="ai-hint">选中一个代码块，说想要什么。AI 先交草稿，你听过再决定要不要写进工程。</p>}
+        {log.length === 0 && !needsKey && <p className="ai-hint">选中代码片段，描述你要的改动。草稿先试听，接受后才写入工程。</p>}
         {log.map((entry, i) => (
           <LogEntry key={i} entry={entry} session={session} state={state} />
         ))}
@@ -30,7 +30,7 @@ export function AiPanel({ session, state }: { session: Session; state: SessionSt
           <p className="ai-step" role="status">
             {step}
             <button className="plain" onClick={() => session.ai.cancel()}>
-              停下
+              停止
             </button>
           </p>
         )}
@@ -45,13 +45,14 @@ export function AiPanel({ session, state }: { session: Session; state: SessionSt
 
 function LogEntry({ entry, session, state }: { entry: Entry; session: Session; state: SessionState }) {
   const { accepted } = entry
-  const canTakeBack = accepted && !state.ai.proposal && state.blocks[accepted.id]?.draft === accepted.after
+  const canTakeBack =
+    accepted && !state.ai.proposal && accepted.id in state.song.blocks && state.blocks[accepted.id]!.draft === accepted.after
   return (
     <p className={`ai-${entry.from}`} role={entry.from === 'error' ? 'alert' : undefined}>
       {entry.text}
       {canTakeBack && (
         <button className="plain" onClick={() => session.ai.takeBack(accepted)}>
-          恢复改前的代码
+          还原
         </button>
       )}
     </p>
@@ -64,7 +65,7 @@ function Decision({ proposal, session }: { proposal: Proposal; session: Session 
   return (
     <div className="ai-decision">
       <strong>{id} 的草稿</strong>
-      <div className="ab" role="group" aria-label="试听">
+      <div className="ab" role="group" aria-label="对比试听" data-hint="播放歌曲，来回切换对比。两版已调到同样响度">
         {(['before', 'after'] as const).map((version) => (
           <button
             key={version}
@@ -72,13 +73,13 @@ function Decision({ proposal, session }: { proposal: Proposal; session: Session 
             disabled={version === 'before' && louder === null}
             onClick={() => session.ai.hear(version)}
           >
-            {version === 'before' ? '听改前' : '听改后'}
+            {version === 'before' ? '原版' : '草稿'}
           </button>
         ))}
       </div>
       {amount >= 0.5 && (
         <small>
-          改后实际{louder! > 0 ? '响' : '轻'} {amount.toFixed(1)} dB，试听时两版一样响。
+          草稿比原版{louder! > 0 ? '响' : '轻'} {amount.toFixed(1)} dB，试听时已拉平。
         </small>
       )}
       <div className="ai-buttons">
@@ -100,13 +101,13 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
   const id = clip && blockIdOf(clip.src)
   const block = id ? state.blocks[id]! : null
   const obstacle = proposal
-    ? '先决定要不要上面的草稿'
+    ? '先接受或拒绝上面的草稿'
     : !block
-      ? '先选中一个代码块'
+      ? '先选中一个代码片段'
       : block.draft !== block.code
-        ? `先应用你在 ${id} 里的改动`
+        ? `${id} 有未应用的改动，先应用或还原`
         : /waiting|rendering/.test(block.status)
-          ? `等 ${id} 渲染完`
+          ? `${id} 渲染完就能发送`
           : null
   const send = () => {
     if (step || obstacle || !text.trim()) return
@@ -115,11 +116,12 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
   }
   return (
     <div className="ai-ask">
+      {id && <span className="target">{id}</span>}
       <textarea
         aria-label="对 AI 说"
         rows={3}
         value={text}
-        placeholder={obstacle ?? `想把 ${id} 改成什么样？`}
+        placeholder={obstacle ?? '描述要改什么，例如：更亮一点，节奏留空一些'}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           // Enter also confirms a word in Chinese input. That Enter must not send.
@@ -154,7 +156,7 @@ function KeyForm({ reason, onSave }: { reason: string; onSave: (key: string) => 
         <input type="password" autoComplete="off" value={key} placeholder="sk-ant-…" onChange={(e) => setKey(e.target.value)} />
       </label>
       <small>
-        在 platform.claude.com 创建，按用量付费。密钥只存在这台电脑的用户文件夹里，不会进工程文件夹。
+        在 platform.claude.com 创建，按用量付费。只存在这台电脑的用户文件夹里，不进工程文件夹。
       </small>
       <button className="apply" disabled={!key.trim()}>
         保存并发送

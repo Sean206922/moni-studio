@@ -40,10 +40,12 @@ export class Project {
     const song = parseSong(data)
     const blocks: ProjectSnapshot['blocks'] = {}
     for (const id of Object.keys(song.blocks)) {
-      const code = await readFile(this.codeFile(id), 'utf8').catch(() => {
+      const text = await readFile(this.codeFile(id), 'utf8').catch(() => {
         throw new Error(`找不到代码文件 blocks/${id}.js`)
       })
       const wav = await this.readRender(id)
+      // Git on Windows turns every line ending into CRLF. The editor would take that for an edit.
+      const code = text.replaceAll('\r\n', '\n')
       blocks[id] = { code, recipe: wav && readRecipe(wav) }
     }
     const names = { blocks: await this.namesIn('blocks', '.js'), audio: await this.namesIn('audio', '.wav') }
@@ -116,7 +118,7 @@ export class Project {
       bpm: 120,
       blocks: { beat: { bars: 1 } },
       tracks: [
-        { name: '鼓', volume: 0.8, pan: 0, mute: false, solo: false, clips: [{ src: 'blocks/beat.js', startBar: 1, bars: 4 }] },
+        { name: '鼓', volume: 1, pan: 0, mute: false, solo: false, clips: [{ src: 'blocks/beat.js', startBar: 1, bars: 4 }] },
       ],
     })
   }

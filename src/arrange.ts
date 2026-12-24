@@ -1,4 +1,4 @@
-import { blockIdOf, type Clip, type Song, type Track } from '../shared/song'
+import { blockIdOf, blockSrc, type Clip, type Song, type Track } from '../shared/song'
 
 /** Pure edits of the arrangement. Each returns a new song and leaves the old one alone, which makes undo free. */
 
@@ -9,11 +9,13 @@ export interface ClipRef {
 
 const SHORTEST = 1 / 16
 
-/** Whole beats, or sixteenths when `fine`. */
-export const snap = (bars: number, fine = false) => {
-  const grid = fine ? 16 : 4
-  return Math.round(bars * grid) / grid
-}
+/** Fine enough to feel free, and still a clean number in song.json. */
+export const FREE = 1 / 192
+
+export const snap = (bars: number, step: number) => Math.round(bars / step) * step
+
+/** The finest grid that is still easy to hit at this zoom, in bars. */
+export const gridAt = (pixelsPerBar: number) => [1 / 16, 1 / 8, 1 / 4, 1].find((step) => step * pixelsPerBar >= 12) ?? 4
 
 export const clipAt = (song: Song, ref: ClipRef): Clip | undefined => song.tracks[ref.track]?.clips[ref.clip]
 
@@ -71,7 +73,7 @@ export function trimEnd(clip: Clip, endBar: number, length = Infinity): Clip {
 }
 
 export function addTrack(song: Song, name: string): { song: Song; track: number } {
-  const track: Track = { name, volume: 0.8, pan: 0, mute: false, solo: false, clips: [] }
+  const track: Track = { name, volume: 1, pan: 0, mute: false, solo: false, clips: [] }
   return { song: { ...song, tracks: [...song.tracks, track] }, track: song.tracks.length }
 }
 
@@ -84,6 +86,25 @@ export const withBlock = (song: Song, id: string, bars: number): Song => ({
   ...song,
   blocks: { ...song.blocks, [id]: { bars } },
 })
+
+/** Two clips in place of one, cut at `bar`. Null if `bar` is not inside the clip. */
+export function splitClip(song: Song, ref: ClipRef, bar: number) {
+  const clip = clipAt(song, ref)!
+  if (bar < clip.startBar + SHORTEST || bar > clip.startBar + clip.bars - SHORTEST) return null
+  const id = blockIdOf(clip.src)
+  const front = replaceClip(song, ref, trimEnd(clip, bar))
+  return addClip(front, ref.track, trimStart(clip, bar, id ? song.blocks[id]!.bars : undefined))
+}
+
+export function renameBlock(song: Song, from: string, to: string): Song {
+  const { [from]: block, ...others } = song.blocks
+  const renamed = (clip: Clip) => (clip.src === blockSrc(from) ? { ...clip, src: blockSrc(to) } : clip)
+  return {
+    ...song,
+    blocks: { ...others, [to]: block! },
+    tracks: song.tracks.map((track) => ({ ...track, clips: track.clips.map(renamed) })),
+  }
+}
 
 /** Code follows the tempo. Outside audio keeps its length in seconds, so its length in bars changes. */
 export const withTempo = (song: Song, bpm: number): Song => ({

@@ -2,6 +2,9 @@ import type { RenderRequest, RoomMessage } from '../room/protocol'
 
 const TIME_LIMIT = 60_000
 
+/** Starts anywhere, so that a stuck room from before a reload is not met again. */
+let sites = Math.floor(Math.random() * 1e9)
+
 interface Room {
   frame: HTMLIFrameElement
   ready: Promise<void>
@@ -12,11 +15,17 @@ export type Rendered = Extract<RoomMessage, { type: 'done' }>
 /** Renders one block at a time. Each render gets a fresh room; the next one is warmed up in advance. */
 export class Renderer {
   private spare: Room | null = null
+  /**
+   * Rooms with the same host name can share a process. An endless loop keeps its process busy
+   * even after the room is gone, so the rooms after it move to a new name.
+   */
+  private site = ++sites
   private stop: (reason: Error) => void = () => {}
 
   async render(request: RenderRequest): Promise<Rendered> {
-    const room = this.spare ?? openRoom()
+    const room = this.spare ?? openRoom(this.site)
     this.spare = null
+    let answered = false
     try {
       const message = await this.withTimeLimit(
         room.ready.then(() => {
@@ -25,12 +34,14 @@ export class Renderer {
           return answer
         }),
       )
+      answered = true
       if (message.type === 'failed') throw new Error(message.error)
-      if (message.type !== 'done' || !isAudio(message)) throw new Error('渲染间返回了看不懂的内容')
+      if (message.type !== 'done' || !isAudio(message)) throw new Error('渲染结果读不出来。再应用一次试试')
       return message
     } finally {
       room.frame.remove()
-      this.spare = openRoom()
+      if (!answered) this.site = ++sites
+      this.spare = openRoom(this.site)
     }
   }
 
@@ -43,7 +54,7 @@ export class Renderer {
     return new Promise((resolve, reject) => {
       this.stop = reject
       const timer = setTimeout(
-        () => reject(new Error(`渲染超过 ${TIME_LIMIT / 1000} 秒，已经停下。检查一下有没有死循环，或者声音太多`)),
+        () => reject(new Error(`渲染超过 ${TIME_LIMIT / 1000} 秒，已停止。检查有没有死循环，或者同时发声的音太多`)),
         TIME_LIMIT,
       )
       work.then(resolve, reject).finally(() => clearTimeout(timer))
@@ -51,11 +62,11 @@ export class Renderer {
   }
 }
 
-function openRoom(): Room {
+function openRoom(site: number): Room {
   const frame = document.createElement('iframe')
   frame.sandbox.add('allow-scripts')
   frame.hidden = true
-  frame.src = '/room.html'
+  frame.src = `http://room-${site}.localhost:${location.port}/room.html`
   document.body.append(frame)
   return { frame, ready: nextMessage(frame).then(() => {}) }
 }

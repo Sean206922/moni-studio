@@ -49,6 +49,12 @@ it('turns an empty folder into a playable song', async () => {
   expect(project.blocks.beat.recipe).toBeNull()
 })
 
+it('reads files that git on Windows gave other line endings', async () => {
+  await writeFile(path.join(dir, 'blocks/beat.js'), 's("sbd*4")\r\n  .gain(.7)\r\n')
+  const project = JSON.parse((await call('GET', '/api/project')).body.toString())
+  expect(project.blocks.beat.code).toBe('s("sbd*4")\n  .gain(.7)\n')
+})
+
 it('refuses a folder that holds something else, and leaves it alone', async () => {
   const other = await mkdtemp(path.join(tmpdir(), 'music-ide-other-'))
   await writeFile(path.join(other, 'homework.txt'), 'x')
@@ -96,6 +102,14 @@ it('never lets the render room read the token or the network', async () => {
   expect(index.headers['access-control-allow-origin']).toBeUndefined()
   expect((await call('GET', '/app.js')).headers['access-control-allow-origin']).toBe('*')
   expect((await call('GET', '/room.html')).headers['content-security-policy']).toContain("connect-src 'none'")
+})
+
+it('gives the host names of the rooms nothing but the room', async () => {
+  const { port } = app.server.address() as AddressInfo
+  const from = async (name: string, url: string) => (await call('GET', url, { headers: { host: `${name}:${port}` } })).status
+  expect(await from('room-7.localhost', '/room.html')).toBe(200)
+  for (const url of ['/', '/index.html', '/api/project']) expect(await from('room-7.localhost', url), url).toBe(403)
+  for (const name of ['other.localhost', 'room-7.localhost.evil.example']) expect(await from(name, '/room.html'), name).toBe(403)
 })
 
 it('stays inside its folders', async () => {

@@ -58,6 +58,17 @@ describe('playback plan', () => {
     ])
   })
 
+  it('cuts what still plays at the end of a loop, and lets the rest ring on', () => {
+    // Bars 3 and 4 of a block that goes on: cut at the end of the loop.
+    expect(planCues(song([{ bars: 8 }]), nineSeconds, 4, { since: 4, until: 6 })).toEqual([
+      { track: 0, src: 'blocks/a.js', at: 0, offset: 4, length: 2 },
+    ])
+    // The block ends with the loop: its tail rings into the next pass.
+    expect(planCues(song([{ bars: 8 }]), nineSeconds, 0, { since: 0, until: 8 })).toEqual([{ track: 0, src: 'blocks/a.js', at: 0, offset: 0 }])
+    // So the tail of the block before the loop must not be played again.
+    expect(planCues(song([{ bars: 8 }]), nineSeconds, 8, { since: 8, until: 16 })).toEqual([{ track: 0, src: 'blocks/a.js', at: 0, offset: 0 }])
+  })
+
   it('lets solo silence the others, and mute win over solo', () => {
     const three = { ...song([]), tracks: [{ ...track, clips: [] }, { ...track, solo: true, clips: [] }, { ...track, solo: true, mute: true, clips: [] }] }
     expect(trackGains(three)).toEqual([0, 0.5, 0])

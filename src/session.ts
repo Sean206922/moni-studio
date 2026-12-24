@@ -10,6 +10,7 @@ import {
   MAX_BLOCK_BARS,
   secondsPerBar,
   songBars,
+  type Clip,
   type Song,
   type Track,
 } from '../shared/song'
@@ -18,12 +19,14 @@ import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
 import { Coauthor, type AiState } from './coauthor'
 import { mixdown } from './mixdown'
-import { Player } from './player'
+import { Player, type Range } from './player'
 import { Renderer } from './renderer'
 
 const ENGINE = `superdough@${superdoughPackage.version}`
 const NEW_BLOCK = { code: 'note("c3 e3 g3 b3").s("triangle").decay(.3).sustain(0)\n', bars: 4 }
 const UNDO_STEPS = 200
+const ZOOM = { min: 4, max: 384, start: 56 }
+const PANELS_KEY = 'panels'
 
 export interface BlockState {
   /** Saved code. The editor may hold a newer draft. */
@@ -31,7 +34,6 @@ export interface BlockState {
   draft: string
   status: 'waiting' | 'rendering' | 'ready' | 'failed'
   error?: string
-  milliseconds?: number
 }
 
 export interface SessionState {
@@ -41,9 +43,20 @@ export interface SessionState {
   /** Outside sounds that could not be loaded, by src. */
   missing: Record<string, string>
   selected: ClipRef | null
+  /** The track that keys and pasted clips go to. */
+  track: number
+  /** Pixels per bar. The grid follows from it. */
+  zoom: number
+  loop: Range & { on: boolean }
   playing: boolean
+  panels: Panels
   message: { text: string; bad: boolean } | null
   ai: AiState
+}
+
+export interface Panels {
+  code: boolean
+  ai: boolean
 }
 
 /** A block with its sound, whether it is part of the project or not. */
@@ -75,6 +88,8 @@ export class Session {
   private future: Song[] = []
   private lastMerge?: { key: string; time: number }
   private songTimer?: ReturnType<typeof setTimeout>
+  private messageTimer?: ReturnType<typeof setTimeout>
+  private copied: { clip: Clip; blockBars?: number } | null = null
 
   private constructor(
     public state: SessionState,
@@ -94,7 +109,11 @@ export class Session {
         blocks: Object.fromEntries(Object.entries(blocks).map(([id, { code }]) => [id, newBlock(code)])),
         missing: {},
         selected: firstTrack < 0 ? null : { track: firstTrack, clip: 0 },
+        track: Math.max(0, firstTrack),
+        zoom: ZOOM.start,
+        loop: { startBar: 1, bars: 4, on: false },
         playing: false,
+        panels: { code: true, ai: true, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') },
         message: null,
         ai: { log: [], step: null, needsKey: null, proposal: null },
       },
@@ -118,13 +137,13 @@ export class Session {
   // Arrangement
 
   /** Every change to the song goes through here: undo, saving, playback and rendering follow. */
-  commit(song: Song, { selected = this.state.selected, merge }: { selected?: ClipRef | null; merge?: string } = {}) {
+  commit(song: Song, { selected, merge }: { selected?: ClipRef | null; merge?: string } = {}) {
     const now = Date.now()
     const merged = merge !== undefined && this.lastMerge?.key === merge && now - this.lastMerge.time < 1000
     if (!merged) this.past = [...this.past, this.state.song].slice(-UNDO_STEPS)
     this.future = []
     this.lastMerge = merge === undefined ? undefined : { key: merge, time: now }
-    this.adopt(song, selected)
+    this.adopt(song, selected === undefined ? this.state.selected : selected, selected?.track)
   }
 
   undo() {
@@ -141,8 +160,12 @@ export class Session {
     this.adopt(song, this.state.selected)
   }
 
-  private adopt(song: Song, selected: ClipRef | null) {
-    this.update({ song, selected: selected && arrange.clipAt(song, selected) ? selected : null })
+  private adopt(song: Song, selected: ClipRef | null, track = this.state.track) {
+    this.update({
+      song,
+      selected: selected && arrange.clipAt(song, selected) ? selected : null,
+      track: Math.max(0, Math.min(track, song.tracks.length - 1)),
+    })
     this.player.setSong(song)
     this.update({ playing: this.player.playing })
     this.ai.songChanged()
@@ -151,20 +174,74 @@ export class Session {
     this.songTimer = setTimeout(() => this.attempt(api.saveSong(this.state.song)), 200)
   }
 
-  select(selected: ClipRef | null) {
-    this.update({ selected })
+  select(selected: ClipRef | null, track = selected?.track ?? this.state.track) {
+    this.update({ selected, track })
+  }
+
+  private get selectedClip() {
+    const { song, selected } = this.state
+    const clip = selected && arrange.clipAt(song, selected)
+    return clip && { clip, ref: selected }
+  }
+
+  usesOf(src: string) {
+    return this.state.song.tracks.flatMap((track) => track.clips).filter((clip) => clip.src === src).length
   }
 
   removeSelected() {
-    const { song, selected } = this.state
-    if (selected) this.commit(arrange.removeClip(song, selected), { selected: null })
+    if (this.selectedClip) this.commit(arrange.removeClip(this.state.song, this.selectedClip.ref), { selected: null })
   }
 
   repeatSelected() {
-    const { song, selected } = this.state
-    if (!selected) return
-    const next = arrange.repeatClip(song, selected)
-    this.commit(next.song, { selected: next.ref })
+    if (this.selectedClip) this.place(arrange.repeatClip(this.state.song, this.selectedClip.ref))
+  }
+
+  copySelected() {
+    if (!this.selectedClip) return
+    const { clip } = this.selectedClip
+    this.copied = { clip, blockBars: this.state.song.blocks[blockIdOf(clip.src) ?? '']?.bars }
+  }
+
+  cutSelected() {
+    this.copySelected()
+    this.removeSelected()
+  }
+
+  get canPaste() {
+    return this.copied !== null
+  }
+
+  /** Lands on the current track, at the playhead unless a bar is given. */
+  paste(startBar = this.bar) {
+    const { song, track } = this.state
+    if (!this.copied || !song.tracks[track]) return
+    const { clip, blockBars } = this.copied
+    const id = blockIdOf(clip.src)
+    // An undo can have taken the block out of the song since it was copied.
+    const ready = id ? arrange.withBlock(song, id, song.blocks[id]?.bars ?? blockBars!) : song
+    this.place(arrange.addClip(ready, track, { ...clip, startBar }))
+    // The next paste goes behind this one.
+    if (!this.player.playing) this.seekBar(startBar + clip.bars)
+  }
+
+  splitSelected() {
+    if (!this.selectedClip) return
+    const parts = arrange.splitClip(this.state.song, this.selectedClip.ref, this.bar)
+    if (parts) this.place(parts)
+    else this.tell('播放头不在选中的片段里。先点标尺，把播放头放到要分割的位置')
+  }
+
+  /** `steps` are grid steps in time, `tracks` go down. */
+  nudgeSelected(steps: number, tracks: number) {
+    if (!this.selectedClip) return
+    const { clip, ref } = this.selectedClip
+    const to = { track: ref.track + tracks, startBar: clip.startBar + steps * this.grid }
+    const next = arrange.moveClip(this.state.song, ref, to)
+    this.commit(next.song, { selected: next.ref, merge: 'nudge' })
+  }
+
+  private place({ song, ref }: { song: Song; ref: ClipRef }) {
+    this.commit(song, { selected: ref })
   }
 
   changeTrack(index: number, change: Partial<Track>) {
@@ -173,7 +250,9 @@ export class Session {
   }
 
   addTrack() {
-    this.commit(arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`).song)
+    const { song, track } = arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
+    this.commit(song)
+    this.select(null, track)
   }
 
   removeTrack(index: number) {
@@ -218,8 +297,7 @@ export class Session {
   newBlockAt(track: number, startBar: number) {
     const { bars, code } = NEW_BLOCK
     const id = this.createBlock('block', code)
-    const next = arrange.addClip(arrange.withBlock(this.state.song, id, bars), track, { src: blockSrc(id), startBar, bars })
-    this.commit(next.song, { selected: next.ref })
+    this.place(arrange.addClip(arrange.withBlock(this.state.song, id, bars), track, { src: blockSrc(id), startBar, bars }))
   }
 
   /** Gives the selected clip its own copy of the code, so editing it leaves the other clips alone. */
@@ -231,6 +309,23 @@ export class Session {
     const { bars } = song.blocks[from]!
     const id = this.createBlock(from.replace(/-\d+$/, ''), blocks[from]!.draft)
     this.commit(arrange.replaceClip(arrange.withBlock(song, id, bars), selected, { ...clip, src: blockSrc(id) }))
+  }
+
+  /** A new block takes over everywhere. The old files stay, so that undo can go back to them. */
+  renameBlock(id: string, name: string) {
+    const { song, blocks } = this.state
+    if (!name.trim() || name === id) return
+    const { code, ...rest } = blocks[id]!
+    const to = this.createBlock(name, code)
+    const recipe = this.recipes.get(id)
+    const sound = this.sounds.get(blockSrc(id))
+    if (recipe && sound) {
+      this.recipes.set(to, recipe)
+      this.sounds.set(blockSrc(to), sound)
+      void this.attempt(api.loadRender(id).then((wav) => api.saveRender(to, wav)))
+    }
+    this.updateBlock(to, rest)
+    this.commit(arrange.renameBlock(song, id, to))
   }
 
   private createBlock(wantedName: string, code: string): string {
@@ -252,11 +347,11 @@ export class Session {
   }
 
   private async importFile(file: File, track: number | null, startBar: number) {
-    if (!/\.wav$/i.test(file.name)) throw new Error(`${file.name}：现在只能拖入 WAV`)
+    if (!/\.wav$/i.test(file.name)) throw new Error(`没有导入 ${file.name}：目前只支持 WAV`)
     const title = file.name.replace(/\.wav$/i, '')
     const wav = new Uint8Array(await file.arrayBuffer())
     const sound = await this.decode(wav).catch(() => {
-      throw new Error(`${file.name}：读不出声音，文件可能坏了`)
+      throw new Error(`没有导入 ${file.name}：文件里读不出声音，可能已损坏`)
     })
     const recipe = readRecipe(wav)
     const isBlock = recipe !== null && Number.isInteger(recipe.bars) && recipe.bars >= 1 && recipe.bars <= MAX_BLOCK_BARS
@@ -269,8 +364,7 @@ export class Session {
     const id = blockIdOf(src)
     if (id) song = arrange.withBlock(song, id, bars)
     if (track === null || track >= song.tracks.length) ({ song, track } = arrange.addTrack(song, title))
-    const next = arrange.addClip(song, track, { src, startBar, bars })
-    this.commit(next.song, { selected: next.ref })
+    this.place(arrange.addClip(song, track, { src, startBar, bars }))
   }
 
   private restoreBlock(title: string, recipe: Recipe, sound: AudioBuffer, wav: Uint8Array<ArrayBuffer>) {
@@ -303,17 +397,22 @@ export class Session {
     const broken = (src: string) => src in missing || blocks[blockIdOf(src) ?? '']?.status === 'failed'
     const silent = sources.filter((src) => !this.sounds.has(src))
     if (this.waiting.size > 0 || this.job || !silent.every(broken))
-      return this.tell('还有声音没准备好，等渲染完再导出', true)
+      return this.tell('还在渲染，完成后再导出')
     await this.attempt(
       mixdown(song, this.sounds).then(({ wav, turnedDown }) => {
         download(`${name}.wav`, wav)
         const notes = [
-          turnedDown > 0 && `整首太响，导出时降低了 ${turnedDown.toFixed(1)} dB，避免破音`,
-          silent.length > 0 && `没有声音，所以没导出：${silent.join('、')}`,
+          turnedDown > 0 && `已导出。峰值超过 0 dBFS，整体降低了 ${turnedDown.toFixed(1)} dB`,
+          silent.length > 0 && `这些片段没有声音，不在导出的文件里：${silent.join('、')}`,
         ].filter((note) => note !== false)
         if (notes.length > 0) this.tell(notes.join('；'), silent.length > 0)
       }),
     )
+  }
+
+  canExport(id: string) {
+    const { draft, code, status } = this.state.blocks[id]!
+    return draft === code && status === 'ready'
   }
 
   async exportBlock(id: string) {
@@ -327,24 +426,63 @@ export class Session {
   }
 
   toggle() {
+    const { loop } = this.state
     if (this.player.playing) this.player.pause()
     else {
-      if (this.player.position >= this.length) this.player.seek(0)
+      const bar = this.playhead
+      if (loop.on && (bar < loop.startBar || bar >= loop.startBar + loop.bars)) this.seekBar(loop.startBar)
+      else if (this.player.position >= this.length) this.player.seek(0)
       void this.player.play()
     }
     this.update({ playing: this.player.playing })
   }
 
-  seek(seconds: number) {
-    this.player.seek(Math.min(seconds, this.length))
+  /** Where the playhead is, counted like `startBar`. */
+  get playhead() {
+    return 1 + this.player.position / secondsPerBar(this.state.song.bpm)
+  }
+
+  /** The bar an edit at the playhead goes to. A moving playhead cannot be placed exactly, so the grid helps. */
+  private get bar() {
+    return 1 + arrange.snap(this.playhead - 1, this.player.playing ? this.grid : arrange.FREE)
+  }
+
+  seekBar(bar: number) {
+    this.player.seek((bar - 1) * secondsPerBar(this.state.song.bpm))
+  }
+
+  setLoop(change: Partial<SessionState['loop']>) {
+    const loop = { ...this.state.loop, ...change }
+    this.update({ loop })
+    this.player.setLoop(loop.on ? loop : null)
+  }
+
+  loopSelected() {
+    if (this.selectedClip) this.setLoop({ startBar: this.selectedClip.clip.startBar, bars: this.selectedClip.clip.bars, on: true })
   }
 
   /** Called on every frame while playing, so the song stops by itself at the end. */
   stopAtEnd() {
-    if (!this.player.playing || this.player.position < this.length + 2) return
+    if (!this.player.playing || this.player.looping || this.player.position < this.length + 2) return
     this.player.pause()
     this.player.seek(0)
     this.update({ playing: false })
+  }
+
+  // View
+
+  get grid() {
+    return arrange.gridAt(this.state.zoom)
+  }
+
+  setZoom(pixelsPerBar: number) {
+    this.update({ zoom: Math.round(Math.min(ZOOM.max, Math.max(ZOOM.min, pixelsPerBar))) })
+  }
+
+  showPanel(panel: keyof Panels, shown: boolean) {
+    const panels = { ...this.state.panels, [panel]: shown }
+    localStorage.setItem(PANELS_KEY, JSON.stringify(panels))
+    this.update({ panels })
   }
 
   dismissMessage() {
@@ -367,7 +505,7 @@ export class Session {
       this.setSound(src, await this.decode(await api.loadAudio(audioNameOf(src)!)))
       this.update({})
     } catch {
-      this.update({ missing: { ...this.state.missing, [src]: `打不开 ${src}` } })
+      this.update({ missing: { ...this.state.missing, [src]: `找不到 ${src}。把文件放回工程文件夹，再刷新页面` } })
     }
   }
 
@@ -426,14 +564,11 @@ export class Session {
 
   private async runJob(job: NonNullable<Session['job']>) {
     const { id } = job
-    const begun = performance.now()
     this.updateBlock(id, { status: 'rendering', error: undefined })
     try {
       const block = await this.render(this.renderer, job)
       if (job.stale) return
-      const saved = this.keep(block)
-      this.updateBlock(id, { milliseconds: Math.round(performance.now() - begun) })
-      await this.attempt(saved)
+      await this.attempt(this.keep(block))
     } catch (e) {
       if (!job.stale) this.updateBlock(id, { status: 'failed', error: (e as Error).message })
     }
@@ -451,14 +586,17 @@ export class Session {
   private keep({ id, recipe, sound, wav }: FinishedBlock) {
     this.recipes.set(id, recipe)
     this.setSound(blockSrc(id), sound)
-    this.updateBlock(id, { status: 'ready', error: undefined, milliseconds: undefined })
+    this.updateBlock(id, { status: 'ready', error: undefined })
     return api.saveRender(id, wav)
   }
 
   // Plumbing
 
-  private tell(text: string, bad: boolean) {
+  /** Bad news stays until it is closed. */
+  private tell(text: string, bad = false) {
+    clearTimeout(this.messageTimer)
     this.update({ message: { text, bad } })
+    if (!bad) this.messageTimer = setTimeout(() => this.dismissMessage(), 6000)
   }
 
   private async attempt(work: Promise<unknown>) {
