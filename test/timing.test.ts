@@ -1,46 +1,61 @@
 import { describe, expect, it } from 'vitest'
 import { audibleEnd, duckCurve, ringTime, tailLength } from '../room/envelope'
-import type { Song } from '../shared/song'
+import type { Clip, Song } from '../shared/song'
 import { planCues, trackGains } from '../src/plan'
 
 const track = { name: 't', volume: 0.5, pan: 0, mute: false, solo: false }
 /** 120 bpm: one bar is 2 seconds. Block "a" is 4 bars, 8 seconds. */
-const song = (clips: { startBar: number; bars: number }[]): Song => ({
+const song = (clips: Partial<Clip>[]): Song => ({
   version: 1,
   bpm: 120,
   blocks: { a: { bars: 4 } },
-  tracks: [{ ...track, clips: clips.map((c) => ({ src: 'blocks/a.js', ...c })) }],
+  tracks: [{ ...track, clips: clips.map((c) => ({ src: 'blocks/a.js', startBar: 1, bars: 4, ...c })) }],
 })
 const nineSeconds = () => 9
 
 describe('playback plan', () => {
   it('loops a long clip and lets the last tail ring', () => {
     expect(planCues(song([{ startBar: 2, bars: 8 }]), nineSeconds, 0)).toEqual([
-      { track: 0, block: 'a', at: 2, offset: 0 },
-      { track: 0, block: 'a', at: 10, offset: 0 },
+      { track: 0, src: 'blocks/a.js', at: 2, offset: 0 },
+      { track: 0, src: 'blocks/a.js', at: 10, offset: 0 },
     ])
   })
 
   it('cuts a repeat that does not fit', () => {
     expect(planCues(song([{ startBar: 1, bars: 6 }]), nineSeconds, 0)).toEqual([
-      { track: 0, block: 'a', at: 0, offset: 0 },
-      { track: 0, block: 'a', at: 8, offset: 0, length: 4 },
+      { track: 0, src: 'blocks/a.js', at: 0, offset: 0 },
+      { track: 0, src: 'blocks/a.js', at: 8, offset: 0, length: 4 },
     ])
   })
 
   it('starts in the middle, still ringing tails included', () => {
     expect(planCues(song([{ startBar: 1, bars: 8 }]), nineSeconds, 8.5)).toEqual([
-      { track: 0, block: 'a', at: 0, offset: 8.5 },
-      { track: 0, block: 'a', at: 0, offset: 0.5 },
+      { track: 0, src: 'blocks/a.js', at: 0, offset: 8.5 },
+      { track: 0, src: 'blocks/a.js', at: 0, offset: 0.5 },
     ])
     expect(planCues(song([{ startBar: 1, bars: 2 }]), nineSeconds, 3)).toEqual([
-      { track: 0, block: 'a', at: 0, offset: 3, length: 1 },
+      { track: 0, src: 'blocks/a.js', at: 0, offset: 3, length: 1 },
     ])
   })
 
   it('skips blocks without a sound yet, and clips already over', () => {
     expect(planCues(song([{ startBar: 1, bars: 4 }]), () => undefined, 0)).toEqual([])
     expect(planCues(song([{ startBar: 1, bars: 4 }]), nineSeconds, 9)).toEqual([])
+  })
+
+  it('starts a trimmed clip inside the block, and loops on from there', () => {
+    expect(planCues(song([{ startBar: 2, bars: 5, offset: 1 }]), nineSeconds, 0)).toEqual([
+      { track: 0, src: 'blocks/a.js', at: 2, offset: 2 },
+      { track: 0, src: 'blocks/a.js', at: 8, offset: 0, length: 4 },
+    ])
+  })
+
+  it('plays outside audio once, and cuts it only where the clip ends early', () => {
+    const vocal = { src: 'audio/vocal.wav', startBar: 3 }
+    expect(planCues(song([{ ...vocal, bars: 4.5 }]), nineSeconds, 0)).toEqual([{ track: 0, src: vocal.src, at: 4, offset: 0 }])
+    expect(planCues(song([{ ...vocal, bars: 2, offset: 0.5 }]), nineSeconds, 0)).toEqual([
+      { track: 0, src: vocal.src, at: 4, offset: 1, length: 4 },
+    ])
   })
 
   it('lets solo silence the others, and mute win over solo', () => {

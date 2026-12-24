@@ -4,24 +4,51 @@ import { oneDark } from '@codemirror/theme-one-dark'
 import { EditorView, keymap } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { useEffect, useRef } from 'react'
+import { blockIdOf, MAX_BLOCK_BARS } from '../shared/song'
+import { clipAt } from './arrange'
 import type { Session, SessionState } from './session'
 
+const LENGTHS = Array.from({ length: MAX_BLOCK_BARS }, (_, i) => i + 1)
+
 export function CodePanel({ session, state }: { session: Session; state: SessionState }) {
-  const id = state.selected
-  if (!id) return <section className="code empty">点一个音频块，在这里改它的代码。</section>
+  const clip = state.selected && clipAt(state.song, state.selected)
+  if (!clip) return <section className="code empty">点一个音频块，在这里改它的代码。</section>
+  const id = blockIdOf(clip.src)
+  if (!id) return <OutsideAudio src={clip.src} session={session} state={state} />
+
   const block = state.blocks[id]!
   const changed = block.draft !== block.code
-  const { bars } = state.song.blocks[id]!
+  const uses = state.song.tracks.flatMap((t) => t.clips).filter((c) => c.src === clip.src).length
   return (
     <section className="code" aria-label="代码">
       <div className="code-bar">
         <strong>{id}</strong>
-        <span>{bars} 小节</span>
+        <label>
+          块长{' '}
+          <select value={state.song.blocks[id]!.bars} onChange={(e) => session.setBlockBars(id, Number(e.target.value))}>
+            {LENGTHS.map((n) => (
+              <option key={n} value={n}>
+                {n} 小节
+              </option>
+            ))}
+          </select>
+        </label>
+        {uses > 1 && (
+          <span>
+            用在 {uses} 处，改了都会变
+            <button className="plain" onClick={() => session.separateSelected()}>
+              把这一处拆成新块
+            </button>
+          </span>
+        )}
         <span className="code-state">
           {changed && '改动还没应用'}
           {!changed && block.status === 'rendering' && '渲染中'}
           {!changed && block.status === 'ready' && block.milliseconds !== undefined && `${block.milliseconds} 毫秒渲染完`}
         </span>
+        <button className="plain" disabled={changed || block.status !== 'ready'} onClick={() => session.exportBlock(id)}>
+          导出这一块
+        </button>
         <button className="apply" disabled={!changed && block.status !== 'failed'} onClick={() => session.apply(id)}>
           应用 <kbd>Ctrl Enter</kbd>
         </button>
@@ -30,7 +57,23 @@ export function CodePanel({ session, state }: { session: Session; state: Session
       {block.error && !changed && (
         <p className="code-error" role="alert">
           {block.error}
-          {session.sounds.has(id) && <small>时间线上还是上一版的声音</small>}
+          {session.sounds.has(clip.src) && <small>时间线上还是上一版的声音</small>}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function OutsideAudio({ src, session, state }: { src: string; session: Session; state: SessionState }) {
+  const sound = session.sounds.get(src)
+  return (
+    <section className="code empty" aria-label="外来音频">
+      {state.missing[src] ?? (
+        <p>
+          <strong>{src}</strong>
+          {sound && `，${sound.duration.toFixed(1)} 秒`}
+          <br />
+          外来音频原样保存，可以移动和裁剪，声音本身不会被改动。
         </p>
       )}
     </section>

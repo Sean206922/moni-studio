@@ -1,20 +1,13 @@
 import type { Song } from '../shared/song'
 import { planCues, trackGains, type Cue } from './plan'
+import { createStrip, FADE, startVoice, type Strip, type Voice } from './voices'
 
-const FADE = 0.012
 const LOOK_AHEAD = 0.06
-
-interface Voice {
-  block: string
-  source: AudioBufferSourceNode
-  gain: GainNode
-  endsAt: number
-}
 
 /** Plays finished WAVs on a timeline. It never runs block code. */
 export class Player {
   readonly context = new AudioContext({ sampleRate: 44100 })
-  private strips: { gain: GainNode; pan: StereoPannerNode }[] = []
+  private strips: Strip[] = []
   private voices = new Set<Voice>()
   private startedAt = 0
   private from = 0
@@ -32,19 +25,22 @@ export class Player {
     return this.playing ? Math.max(this.from, this.from + this.context.currentTime - this.startedAt) : this.from
   }
 
+  /** Follows an edit. A running song keeps going, and tracks that did not change are not touched. */
   setSong(song: Song) {
-    this.song = song
-    while (this.strips.length < song.tracks.length) {
-      const gain = this.context.createGain()
-      const pan = this.context.createStereoPanner()
-      gain.connect(pan).connect(this.context.destination)
-      this.strips.push({ gain, pan })
+    const old = this.song
+    if (song.bpm !== old.bpm) {
+      this.pause()
+      this.from *= old.bpm / song.bpm
     }
+    this.song = song
+    while (this.strips.length < song.tracks.length) this.strips.push(createStrip(this.context))
     const now = this.context.currentTime
     for (const [i, level] of trackGains(song).entries()) {
       this.strips[i]!.gain.gain.setTargetAtTime(level, now, 0.01)
       this.strips[i]!.pan.pan.setTargetAtTime(song.tracks[i]!.pan, now, 0.01)
     }
+    const changed = (track: number) => song.tracks[track]?.clips !== old.tracks[track]?.clips
+    if (song !== old) this.recue(({ track }) => changed(track))
   }
 
   async play() {
@@ -68,13 +64,16 @@ export class Player {
     this.startAt(this.from)
   }
 
-  /** Swaps in a block's new sound. If the song is running, it continues from the same spot. */
-  replace(block: string) {
+  /** Swaps in a new sound. If the song is running, it continues from the same spot. */
+  replace(src: string) {
+    this.recue((x) => x.src === src)
+  }
+
+  private recue(which: (x: { track: number; src: string }) => boolean) {
     if (!this.playing) return
     const at = this.context.currentTime + LOOK_AHEAD
-    const position = this.from + at - this.startedAt
-    this.silence((voice) => voice.block === block, at)
-    this.cue(planCues(this.song, this.length, position).filter((c) => c.block === block), at)
+    this.silence(which, at)
+    this.cue(planCues(this.song, this.length, this.from + at - this.startedAt).filter(which), at)
   }
 
   private startAt(position: number) {
@@ -82,30 +81,14 @@ export class Player {
     this.cue(planCues(this.song, this.length, position), this.startedAt)
   }
 
-  private length = (block: string) => this.sounds.get(block)?.duration
+  private length = (src: string) => this.sounds.get(src)?.duration
 
   private cue(cues: Cue[], base: number) {
-    for (const { track, block, at, offset, length } of cues) {
-      const source = new AudioBufferSourceNode(this.context, { buffer: this.sounds.get(block)! })
-      const gain = this.context.createGain()
-      const start = base + at
-      const endsAt = start + (length ?? source.buffer!.duration - offset)
-      // Starting mid-sound would click, and so would a hard cut.
-      if (offset > 0) {
-        gain.gain.setValueAtTime(0, start)
-        gain.gain.linearRampToValueAtTime(1, start + FADE)
-      }
-      if (length !== undefined) {
-        gain.gain.setValueAtTime(1, Math.max(start + (offset > 0 ? FADE : 0), endsAt - FADE))
-        gain.gain.linearRampToValueAtTime(0, endsAt)
-      }
-      source.connect(gain).connect(this.strips[track]!.gain)
-      source.start(start, offset)
-      source.stop(endsAt)
-      const voice = { block, source, gain, endsAt }
+    for (const cue of cues) {
+      const voice = startVoice(this.context, cue, this.sounds.get(cue.src)!, this.strips[cue.track]!, base)
       this.voices.add(voice)
-      source.onended = () => {
-        gain.disconnect()
+      voice.source.onended = () => {
+        voice.gain.disconnect()
         this.voices.delete(voice)
       }
     }

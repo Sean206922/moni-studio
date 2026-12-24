@@ -3,7 +3,7 @@ import { blockIdOf, secondsPerBar, type Song } from '../shared/song'
 /** One WAV to start. `at` counts from the moment playback begins. */
 export interface Cue {
   track: number
-  block: string
+  src: string
   at: number
   offset: number
   /** Seconds to play before a cut; undefined lets the tail ring out. */
@@ -11,28 +11,25 @@ export interface Cue {
 }
 
 /** Works out every WAV that still has something to play from `from` seconds into the song. */
-export function planCues(song: Song, soundLength: (block: string) => number | undefined, from: number): Cue[] {
+export function planCues(song: Song, soundLength: (src: string) => number | undefined, from: number): Cue[] {
   const bar = secondsPerBar(song.bpm)
   const cues: Cue[] = []
   for (const [track, { clips }] of song.tracks.entries()) {
-    for (const clip of clips) {
-      const block = blockIdOf(clip.src)!
-      const sound = soundLength(block)
+    for (const { src, startBar, bars, offset: skipped = 0 } of clips) {
+      const sound = soundLength(src)
       if (sound === undefined) continue
-      const blockBars = song.blocks[block]!.bars
-      for (let done = 0; done < clip.bars; done += blockBars) {
-        const start = (clip.startBar - 1 + done) * bar
-        const cut = done + blockBars > clip.bars ? (clip.bars - done) * bar : undefined
-        const audible = Math.min(sound, cut ?? Infinity)
-        const offset = Math.max(0, from - start)
-        if (offset >= audible) continue
-        cues.push({
-          track,
-          block,
-          at: Math.max(0, start - from),
-          offset,
-          ...(cut === undefined ? {} : { length: audible - offset }),
-        })
+      const id = blockIdOf(src)
+      const loop = id === null ? Infinity : song.blocks[id]!.bars
+      for (let begin = -skipped; begin < bars - 1e-9; begin += loop) {
+        const soundStart = (startBar - 1 + begin) * bar
+        const clipStart = (startBar - 1) * bar
+        const clipEnd = clipStart + bars * bar
+        // Code rings out past its last bar. Anything that ends early is cut at the edge of the clip.
+        const isCut = id === null ? soundStart + sound > clipEnd + 1e-6 : begin + loop > bars + 1e-9
+        const end = isCut ? Math.min(clipEnd, soundStart + sound) : soundStart + sound
+        const start = Math.max(soundStart, clipStart, from)
+        if (start >= end - 1e-9) continue
+        cues.push({ track, src, at: start - from, offset: start - soundStart, ...(isCut && { length: end - start }) })
       }
     }
   }

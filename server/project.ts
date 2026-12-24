@@ -7,6 +7,8 @@ export interface ProjectSnapshot {
   name: string
   song: Song
   blocks: Record<string, { code: string; recipe: Recipe | null }>
+  /** Every name on disk, used by the song or not, so that new files never replace old ones. */
+  names: { blocks: string[]; audio: string[] }
 }
 
 /** One song folder on disk. Nothing outside the folder is ever touched. */
@@ -44,14 +46,16 @@ export class Project {
       const wav = await this.readRender(id)
       blocks[id] = { code, recipe: wav && readRecipe(wav) }
     }
-    return { name: path.basename(this.dir), song, blocks }
+    const names = { blocks: await this.namesIn('blocks', '.js'), audio: await this.namesIn('audio', '.wav') }
+    return { name: path.basename(this.dir), song, blocks, names }
   }
 
-  readRender(id: string): Promise<Buffer | null> {
-    return readFile(this.renderFile(id)).catch((e: NodeJS.ErrnoException) => {
-      if (e.code === 'ENOENT') return null
-      throw e
-    })
+  readRender(id: string) {
+    return readOrNull(this.renderFile(id))
+  }
+
+  readAudio(name: string) {
+    return readOrNull(this.audioFile(name))
   }
 
   writeSong(song: Song) {
@@ -66,6 +70,23 @@ export class Project {
     return this.write(this.renderFile(id), wav)
   }
 
+  /** Sounds from outside are never changed, so an existing name is refused. */
+  async addAudio(name: string, wav: Uint8Array): Promise<boolean> {
+    await mkdir(this.file('audio'), { recursive: true })
+    try {
+      await writeFile(this.audioFile(name), wav, { flag: 'wx' })
+      return true
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false
+      throw e
+    }
+  }
+
+  private async namesIn(folder: string, extension: string) {
+    const files = await readdir(this.file(folder)).catch(() => [])
+    return files.filter((f) => f.toLowerCase().endsWith(extension)).map((f) => f.slice(0, -extension.length))
+  }
+
   private file(...parts: string[]) {
     return path.join(this.dir, ...parts)
   }
@@ -74,6 +95,10 @@ export class Project {
   }
   private renderFile(id: string) {
     return this.file('renders', `${checked(id)}.wav`)
+  }
+
+  private audioFile(name: string) {
+    return this.file('audio', `${checked(name)}.wav`)
   }
 
   /** Writes beside the target and renames, so a crash never leaves half a file. */
@@ -98,6 +123,13 @@ export class Project {
 }
 
 let writes = 0
+
+function readOrNull(file: string): Promise<Buffer | null> {
+  return readFile(file).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return null
+    throw e
+  })
+}
 
 function checked(id: string) {
   if (!isBlockId(id)) throw new Error(`块名不合法：${id}`)

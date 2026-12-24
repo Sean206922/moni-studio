@@ -17,10 +17,13 @@ export interface Track {
 }
 
 export interface Clip {
+  /** `blocks/<id>.js` for code, `audio/<name>.wav` for a sound from outside. */
   src: string
   startBar: number
-  /** Longer than the block loops it, shorter cuts it. */
+  /** Longer than the block loops it, shorter cuts it. Audio from outside never loops. */
   bars: number
+  /** Bars cut off at the front. */
+  offset?: number
 }
 
 export const MAX_BLOCK_BARS = 8
@@ -34,6 +37,22 @@ export const blockSrc = (id: string) => `blocks/${id}.js`
 export function blockIdOf(src: string): string | null {
   const id = /^blocks\/(.+)\.js$/.exec(src)?.[1]
   return id && isBlockId(id) ? id : null
+}
+
+export const audioSrc = (name: string) => `audio/${name}.wav`
+
+export function audioNameOf(src: string): string | null {
+  const name = /^audio\/(.+)\.wav$/.exec(src)?.[1]
+  return name && isBlockId(name) ? name : null
+}
+
+/** Turns any file name into a legal id that is not taken yet. */
+export function freeId(wanted: string, taken: (id: string) => boolean): string {
+  const base = wanted.normalize('NFC').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'block'
+  for (let n = 1; ; n++) {
+    const id = n === 1 ? base : `${base}-${n}`
+    if (!taken(id)) return id
+  }
 }
 
 export const songBars = (song: Song) =>
@@ -68,12 +87,14 @@ export function parseSong(data: unknown): Song {
         const c = object(clipValue, where)
         const src = string(c.src, `${where}.src`)
         const id = blockIdOf(src)
-        if (!id || !Object.hasOwn(blocks, id)) throw new Error(`${where}.src：找不到块 "${src}"`)
-        return {
+        if (id ? !Object.hasOwn(blocks, id) : !audioNameOf(src)) throw new Error(`${where}.src：找不到 "${src}"`)
+        const clip: Clip = {
           src,
           startBar: number(c.startBar, `${where}.startBar`, 1, 10_000),
-          bars: number(c.bars, `${where}.bars`, 1 / 16, 10_000),
+          bars: number(c.bars, `${where}.bars`, 1 / 64, 10_000),
         }
+        const offset = number(c.offset ?? 0, `${where}.offset`, 0, 10_000)
+        return offset > 0 ? { ...clip, offset } : clip
       }),
     }
   })

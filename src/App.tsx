@@ -10,16 +10,26 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     document.title = state.name
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as Element).closest('input, button, .cm-editor')
-      if (e.code !== 'Space' || typing) return
+      if ((e.target as Element).closest('input:not([type=range]), select, .cm-editor')) return
+      const key = e.ctrlKey || e.metaKey ? `mod ${e.shiftKey ? 'shift ' : ''}${e.key.toLowerCase()}` : e.key
+      const action = {
+        ' ': () => session.toggle(),
+        Delete: () => session.removeSelected(),
+        Backspace: () => session.removeSelected(),
+        'mod d': () => session.repeatSelected(),
+        'mod z': () => session.undo(),
+        'mod shift z': () => session.redo(),
+        'mod y': () => session.redo(),
+      }[key]
+      if (!action) return
       e.preventDefault()
-      session.toggle()
+      if (!e.repeat || key.startsWith('mod')) action()
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [session, state.name])
 
-  const busy = Object.values(state.blocks).filter((b) => b.status === 'waiting' || b.status === 'rendering').length
+  const busy = Object.keys(state.song.blocks).filter((id) => /waiting|rendering/.test(state.blocks[id]!.status)).length
 
   return (
     <div className="app">
@@ -35,23 +45,45 @@ export function App({ session }: { session: Session }) {
           </svg>
         </button>
         <Position session={session} />
-        <span className="fact">
-          {state.song.bpm} <small>BPM</small>
-        </span>
+        <Tempo key={state.song.bpm} bpm={state.song.bpm} onChange={(bpm) => session.setTempo(bpm)} />
         <h1>{state.name}</h1>
         <span className="work" role="status">
           {busy > 0 && `正在渲染，还剩 ${busy} 块`}
         </span>
+        <button className="plain" onClick={() => session.exportSong()}>
+          导出整首 WAV
+        </button>
       </header>
-      {state.problem && (
-        <div className="problem" role="alert">
-          {state.problem}
-          <button onClick={() => session.dismissProblem()}>知道了</button>
+      {state.message && (
+        <div className={state.message.bad ? 'message bad' : 'message'} role="alert">
+          {state.message.text}
+          <button className="plain" onClick={() => session.dismissMessage()}>
+            知道了
+          </button>
         </div>
       )}
       <Timeline session={session} state={state} />
       <CodePanel session={session} state={state} />
     </div>
+  )
+}
+
+function Tempo({ bpm, onChange }: { bpm: number; onChange: (bpm: number) => void }) {
+  return (
+    <label className="fact">
+      <input
+        type="number"
+        min={20}
+        max={400}
+        defaultValue={bpm}
+        onBlur={(e) => {
+          onChange(Number(e.target.value))
+          e.target.value = String(bpm)
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
+      <small>BPM</small>
+    </label>
   )
 }
 

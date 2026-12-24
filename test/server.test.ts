@@ -65,6 +65,17 @@ it('stores code and sound, and reports the recipe', async () => {
   expect(await readdir(path.join(dir, 'renders'))).toEqual(['beat.wav'])
 })
 
+it('stores outside audio once and never replaces it', async () => {
+  const wav = encodeBlockWav(new Float32Array(8), new Float32Array(8), 44100, { v: 1, code: '', bpm: 120, bars: 1, engine: 'e' })
+  const url = `/api/audio/${encodeURIComponent('人声')}`
+  expect((await call('PUT', url, { body: 'not a wav' })).status).toBe(400)
+  expect((await call('PUT', url, { body: wav })).status).toBe(200)
+  expect((await call('PUT', url, { body: wav.slice(0, 60) })).status).toBe(409)
+  expect((await call('GET', url)).body.equals(wav)).toBe(true)
+  const { names } = JSON.parse((await call('GET', '/api/project')).body.toString())
+  expect(names).toEqual({ blocks: ['beat'], audio: ['人声'] })
+})
+
 it('rejects a broken song and keeps the old file', async () => {
   const before = await readFile(path.join(dir, 'song.json'), 'utf8')
   const res = await call('PUT', '/api/song', { body: '{"version":1}' })
@@ -87,7 +98,7 @@ it('never lets the render room read the token or the network', async () => {
 })
 
 it('stays inside its folders', async () => {
-  for (const url of ['/../secret.js', '/%2e%2e/secret.js', '/..%2fsecret.js', '/api/render/..%2f..%2fsecret', '/api/code/..%2fsecret']) {
+  for (const url of ['/../secret.js', '/%2e%2e/secret.js', '/..%2fsecret.js', '/api/render/..%2f..%2fsecret', '/api/audio/..%2f..%2fsecret', '/api/code/..%2fsecret']) {
     const res = await (url.includes('code') ? call('PUT', url, { body: 'x' }) : call('GET', url))
     expect(res.status, url).toBe(404)
   }

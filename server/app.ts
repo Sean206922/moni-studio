@@ -79,8 +79,8 @@ export function createApp(project: Project, webDir: string) {
       await project.writeCode(id, (await body(req)).toString('utf8'))
       return json({})
     }
-    if (req.method === 'GET' && kind === 'render') {
-      const wav = await project.readRender(id)
+    if (req.method === 'GET' && (kind === 'render' || kind === 'audio')) {
+      const wav = await (kind === 'render' ? project.readRender(id) : project.readAudio(id))
       if (!wav) throw new HttpError(404, 'not found')
       return send(res, 200, 'audio/wav', wav)
     }
@@ -88,6 +88,13 @@ export function createApp(project: Project, webDir: string) {
       const wav = await body(req)
       if (!readRecipe(wav)) throw new HttpError(400, '不是带代码的 WAV')
       await project.writeRender(id, wav)
+      return json({})
+    }
+    if (req.method === 'PUT' && kind === 'audio') {
+      const wav = await body(req)
+      if (wav.toString('latin1', 0, 4) !== 'RIFF' || wav.toString('latin1', 8, 12) !== 'WAVE')
+        throw new HttpError(400, '不是 WAV 文件')
+      if (!(await project.addAudio(id, wav))) throw new HttpError(409, '已经有同名的音频')
       return json({})
     }
     throw new HttpError(404, 'not found')

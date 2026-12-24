@@ -2,48 +2,50 @@ import { useEffect, useRef } from 'react'
 
 interface Props {
   sound: AudioBuffer | undefined
-  repeats: number
-  blockSeconds: number
+  pixelsPerSecond: number
+  /** Code blocks repeat after this many pixels. Outside audio does not. */
+  loopPixels: number | undefined
+  /** Cut off at the front. */
+  skipPixels: number
   width: number
 }
 
 const HEIGHT = 40
+const MAX_CANVAS = 16_000
 
-/** Draws the block once per repeat, exactly where each repeat starts. */
-export function Waveform({ sound, repeats, blockSeconds, width }: Props) {
+/** Draws the sound where it will be heard, repeats and cuts included. */
+export function Waveform({ sound, pixelsPerSecond, loopPixels, skipPixels, width }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current!
-    const scale = devicePixelRatio
-    canvas.width = Math.round(width * scale)
+    const scale = Math.min(devicePixelRatio, MAX_CANVAS / width)
+    canvas.width = Math.max(1, Math.round(width * scale))
     canvas.height = HEIGHT * scale
     if (!sound) return
     const pen = canvas.getContext('2d')!
     pen.fillStyle = getComputedStyle(canvas).color
-    const blockPixels = canvas.width / repeats
-    const peaks = peaksOf(sound, blockSeconds, Math.max(1, Math.round(blockPixels)))
-    const middle = canvas.height / 2
+    const channels = Array.from({ length: sound.numberOfChannels }, (_, c) => sound.getChannelData(c))
+    const samplesPerPixel = sound.sampleRate / (pixelsPerSecond * scale)
+    const peaks = new Map<number, number>()
     for (let x = 0; x < canvas.width; x++) {
-      const peak = peaks[Math.floor(x % blockPixels)] ?? 0
+      const at = x + skipPixels * scale
+      const column = Math.floor(loopPixels === undefined ? at : at % (loopPixels * scale))
+      let peak = peaks.get(column)
+      if (peak === undefined) peaks.set(column, (peak = peakBetween(channels, column * samplesPerPixel, samplesPerPixel)))
+      if (peak < 0) continue
       const h = Math.max(scale, Math.min(1, peak) * canvas.height)
-      pen.fillRect(x, middle - h / 2, 1, h)
+      pen.fillRect(x, (canvas.height - h) / 2, 1, h)
     }
-  }, [sound, repeats, blockSeconds, width])
+  }, [sound, pixelsPerSecond, loopPixels, skipPixels, width])
   return <canvas ref={ref} style={{ width, height: HEIGHT }} aria-hidden="true" />
 }
 
-function peaksOf(sound: AudioBuffer, seconds: number, columns: number): Float32Array {
-  const peaks = new Float32Array(columns)
-  const step = (seconds * sound.sampleRate) / columns
-  for (let c = 0; c < sound.numberOfChannels; c++) {
-    const data = sound.getChannelData(c)
-    for (let x = 0; x < columns; x++) {
-      const end = Math.min(data.length, (x + 1) * step)
-      for (let i = Math.floor(x * step); i < end; i++) {
-        const v = Math.abs(data[i]!)
-        if (v > peaks[x]!) peaks[x] = v
-      }
-    }
+/** -1 past the end of the sound. */
+function peakBetween(channels: Float32Array[], from: number, count: number): number {
+  let peak = -1
+  for (const data of channels) {
+    const end = Math.min(data.length, from + count)
+    for (let i = Math.floor(from); i < end; i++) peak = Math.max(peak, Math.abs(data[i]!))
   }
-  return peaks
+  return peak
 }

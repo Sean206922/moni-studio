@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { encodeBlockWav, isFresh, readRecipe, type Recipe } from '../shared/blockWav'
-import { blockIdOf, parseSong, songBars } from '../shared/song'
+import { audioNameOf, blockIdOf, freeId, parseSong, songBars } from '../shared/song'
 
 const recipe: Recipe = { v: 1, code: 'note("c3 e3") // 贝斯 🎹', bpm: 128, bars: 4, engine: 'superdough@1.4.0' }
 const left = Float32Array.from([0, 0.5, -0.25, 1.5])
@@ -52,6 +52,12 @@ describe('song.json', () => {
     expect(songBars(parseSong(data))).toBe(8)
   })
 
+  it('keeps outside audio and front cuts', () => {
+    const data = song()
+    Object.assign(data.tracks[0]!.clips[0]!, { src: 'audio/人声.wav', offset: 0.25 })
+    expect(parseSong(data)).toEqual(data)
+  })
+
   it.each([
     ['version', { ...song(), version: 2 }],
     ['bpm', { ...song(), bpm: '120' }],
@@ -68,5 +74,15 @@ describe('song.json', () => {
     expect(blockIdOf('blocks/低音-a.js')).toBe('低音-a')
     expect(blockIdOf('blocks/a/b.js')).toBeNull()
     expect(blockIdOf('audio/vocal.wav')).toBeNull()
+    expect(audioNameOf('audio/vocal.wav')).toBe('vocal')
+    expect(audioNameOf('audio/../song.wav')).toBeNull()
+  })
+
+  it('makes a free, legal name out of any file name', () => {
+    const taken = (id: string) => ['kick', 'kick-2'].includes(id)
+    expect(freeId('kick', taken)).toBe('kick-3')
+    expect(freeId('Lead Vox (take 3)', taken)).toBe('Lead-Vox-take-3')
+    expect(freeId('人声 干声', taken)).toBe('人声-干声')
+    expect(freeId('../..', taken)).toBe('block')
   })
 })

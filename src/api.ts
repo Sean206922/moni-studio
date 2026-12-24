@@ -19,6 +19,10 @@ async function call(method: 'GET' | 'PUT', route: string, body?: BodyInit) {
 export const loadProject = async (): Promise<ProjectSnapshot> => (await call('GET', 'project')).json()
 export const loadRender = async (id: string) =>
   new Uint8Array(await (await call('GET', `render/${encodeURIComponent(id)}`)).arrayBuffer())
+export const loadAudio = async (name: string) =>
+  new Uint8Array(await (await call('GET', `audio/${encodeURIComponent(name)}`)).arrayBuffer())
+export const addAudio = (name: string, wav: Uint8Array<ArrayBuffer>) =>
+  call('PUT', `audio/${encodeURIComponent(name)}`, wav)
 export const saveSong = (song: Song) => call('PUT', 'song', JSON.stringify(song))
 export const saveCode = (id: string, code: string) => call('PUT', `code/${encodeURIComponent(id)}`, code)
 export const saveRender = (id: string, wav: Uint8Array<ArrayBuffer>) =>

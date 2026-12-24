@@ -1,0 +1,66 @@
+import { expect, it } from 'vitest'
+import type { Clip, Song } from '../shared/song'
+import { addClip, moveClip, removeClip, repeatClip, snap, trimEnd, trimStart, withTempo } from '../src/arrange'
+import { encode24 } from '../src/mixdown'
+
+const clip: Clip = { src: 'blocks/a.js', startBar: 5, bars: 4 }
+const track = { volume: 1, pan: 0, mute: false, solo: false }
+const song: Song = {
+  version: 1,
+  bpm: 120,
+  blocks: { a: { bars: 4 } },
+  tracks: [
+    { ...track, name: 'one', clips: [clip, { ...clip, startBar: 9 }] },
+    { ...track, name: 'two', clips: [] },
+  ],
+}
+const starts = (s: Song) => s.tracks.map((t) => t.clips.map((c) => c.startBar))
+
+it('snaps to beats, or to sixteenths', () => {
+  expect([snap(1.3), snap(1.3, true)]).toEqual([1.25, 1.3125])
+})
+
+it('moves, copies, repeats and removes without touching the old song', () => {
+  const before = structuredClone(song)
+  const moved = moveClip(song, { track: 0, clip: 0 }, { track: 1, startBar: 2 })
+  expect([starts(moved.song), moved.ref]).toEqual([[[9], [2]], { track: 1, clip: 0 }])
+  const outside = moveClip(song, { track: 0, clip: 0 }, { track: 7, startBar: -3 })
+  expect(starts(outside.song)).toEqual([[9], [1]])
+  const copied = moveClip(song, { track: 0, clip: 0 }, { track: 0, startBar: 1 }, true)
+  expect([starts(copied.song), copied.ref]).toEqual([[[5, 9, 1], []], { track: 0, clip: 2 }])
+  expect(starts(repeatClip(song, { track: 0, clip: 1 }).song)).toEqual([[5, 9, 13], []])
+  expect(starts(removeClip(song, { track: 0, clip: 0 }))).toEqual([[9], []])
+  expect(starts(addClip(song, 1, clip).song)).toEqual([[5, 9], [5]])
+  expect(song).toEqual(before)
+})
+
+it('trims the front without moving what is left', () => {
+  expect(trimStart(clip, 6, 4)).toEqual({ ...clip, startBar: 6, bars: 3, offset: 1 })
+  // Pulling a loop to the left shows the end of the pass before.
+  expect(trimStart(clip, 4, 4)).toEqual({ ...clip, startBar: 4, bars: 5, offset: 3 })
+  expect(trimStart(trimStart(clip, 6, 4), 5, 4)).toEqual(clip)
+  expect(trimStart(clip, 99, 4).bars).toBe(1 / 16)
+})
+
+it('never stretches outside audio past the sound it has', () => {
+  const vocal = { ...clip, src: 'audio/v.wav', offset: 1 }
+  expect(trimStart(vocal, 1)).toEqual({ src: vocal.src, startBar: 4, bars: 5 })
+  expect(trimEnd(vocal, 99, 6.5).bars).toBe(5.5)
+  expect(trimEnd(clip, 99).bars).toBe(94)
+  expect(trimEnd(clip, 1).bars).toBe(1 / 16)
+})
+
+it('keeps outside audio at its own speed when the tempo changes', () => {
+  const vocal = { src: 'audio/v.wav', startBar: 3, bars: 1.5, offset: 0.5 }
+  const faster = withTempo(addClip(song, 1, vocal).song, 240)
+  expect(faster.tracks[1]!.clips).toEqual([{ ...vocal, bars: 3, offset: 1 }])
+  expect(faster.tracks[0]).toEqual(song.tracks[0])
+})
+
+it('writes 24-bit samples', () => {
+  const wav = encode24(Float32Array.of(0.5, -1), Float32Array.of(0, 2), 1)
+  const view = new DataView(wav.buffer)
+  expect([view.getUint32(4, true), view.getUint32(40, true)]).toEqual([wav.length - 8, 12])
+  const sample = (i: number) => (view.getInt8(46 + i * 3) << 16) | view.getUint16(44 + i * 3, true)
+  expect([0, 1, 2, 3].map(sample)).toEqual([0x400000, 0, -0x7fffff, 0x7fffff])
+})
