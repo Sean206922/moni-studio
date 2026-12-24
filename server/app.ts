@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
 import { isBlockId, parseSong } from '../shared/song'
+import { AiError, type Ai } from './ai'
 import type { Project } from './project'
 
 const MAX_BODY = 200 * 1024 * 1024
@@ -33,15 +34,15 @@ class HttpError extends Error {
  * The local service. Only the app page may use /api: it carries a token that
  * is new on every start and that no other page, the render room included, can read.
  */
-export function createApp(project: Project, webDir: string) {
+export function createApp(project: Project, webDir: string, ai: Ai) {
   const token = randomBytes(24).toString('base64url')
 
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
-      const status = e instanceof HttpError ? e.status : 500
+      const status = e instanceof HttpError ? e.status : e instanceof AiError ? 502 : 500
       if (status === 500) console.error(e)
       if (res.headersSent) return res.destroy()
-      send(res, status, 'application/json', JSON.stringify({ error: (e as Error).message }))
+      send(res, status, 'application/json', JSON.stringify({ error: (e as Error).message, needsKey: e instanceof AiError && e.needsKey }))
     })
   })
 
@@ -73,6 +74,16 @@ export function createApp(project: Project, webDir: string) {
       const song = badRequest(await body(req), (b) => parseSong(JSON.parse(b.toString('utf8'))))
       await project.writeSong(song)
       return json({})
+    }
+    if (req.method === 'PUT' && route === 'ai-key') {
+      await ai.setKey((await body(req)).toString('utf8'))
+      return json({})
+    }
+    if (req.method === 'POST' && route === 'ai') {
+      const messages = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
+      const cancelled = new AbortController()
+      res.on('close', () => cancelled.abort())
+      return json(await ai.reply(messages, cancelled.signal))
     }
     if (id === undefined || !isBlockId(id) || route.split('/').length !== 2) throw new HttpError(404, 'not found')
     if (req.method === 'PUT' && kind === 'code') {

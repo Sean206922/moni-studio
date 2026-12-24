@@ -1,7 +1,8 @@
 import { javascript } from '@codemirror/lang-javascript'
-import { Prec } from '@codemirror/state'
+import { unifiedMergeView } from '@codemirror/merge'
+import { EditorState, Prec } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { EditorView, keymap } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { useEffect, useRef } from 'react'
 import { blockIdOf, MAX_BLOCK_BARS } from '../shared/song'
@@ -17,6 +18,8 @@ export function CodePanel({ session, state }: { session: Session; state: Session
   if (!id) return <OutsideAudio src={clip.src} session={session} state={state} />
 
   const block = state.blocks[id]!
+  const { proposal } = state.ai
+  if (proposal?.id === id) return <Changes key={id} id={id} before={proposal.before} after={proposal.block.recipe.code} />
   const changed = block.draft !== block.code
   const uses = state.song.tracks.flatMap((t) => t.clips).filter((c) => c.src === clip.src).length
   return (
@@ -53,13 +56,41 @@ export function CodePanel({ session, state }: { session: Session; state: Session
           应用 <kbd>Ctrl Enter</kbd>
         </button>
       </div>
-      <Editor key={id} initial={block.draft} onEdit={(d) => session.edit(id, d)} onApply={() => session.apply(id)} />
+      <Editor key={id} text={block.draft} onEdit={(d) => session.edit(id, d)} onApply={() => session.apply(id)} />
       {block.error && !changed && (
         <p className="code-error" role="alert">
           {block.error}
           {session.sounds.has(clip.src) && <small>时间线上还是上一版的声音</small>}
         </p>
       )}
+    </section>
+  )
+}
+
+function Changes({ id, before, after }: { id: string; before: string; after: string }) {
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const view = new EditorView({
+      doc: after,
+      parent: host.current!,
+      extensions: [
+        lineNumbers(),
+        javascript(),
+        oneDark,
+        EditorView.lineWrapping,
+        EditorState.readOnly.of(true),
+        unifiedMergeView({ original: before, mergeControls: false, gutter: false }),
+      ],
+    })
+    return () => view.destroy()
+  }, [before, after])
+  return (
+    <section className="code" aria-label="草稿改了什么">
+      <div className="code-bar">
+        <strong>{id}</strong>
+        <span>红色是删掉的，绿色是新写的。在右边接受或拒绝。</span>
+      </div>
+      <div ref={host} className="editor" />
     </section>
   )
 }
@@ -80,8 +111,9 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
   )
 }
 
-function Editor(props: { initial: string; onEdit: (draft: string) => void; onApply: () => void }) {
+function Editor(props: { text: string; onEdit: (draft: string) => void; onApply: () => void }) {
   const host = useRef<HTMLDivElement>(null)
+  const editor = useRef<EditorView>(null)
   const latest = useRef(props)
   latest.current = props
 
@@ -91,7 +123,7 @@ function Editor(props: { initial: string; onEdit: (draft: string) => void; onApp
       return true
     }
     const view = new EditorView({
-      doc: latest.current.initial,
+      doc: latest.current.text,
       parent: host.current!,
       extensions: [
         Prec.highest(keymap.of([{ key: 'Mod-Enter', run: apply }, { key: 'Mod-s', run: apply, preventDefault: true }])),
@@ -104,8 +136,16 @@ function Editor(props: { initial: string; onEdit: (draft: string) => void; onApp
         }),
       ],
     })
+    editor.current = view
     return () => view.destroy()
   }, [])
+
+  // Text that did not come from typing, such as a draft that was taken back.
+  useEffect(() => {
+    const view = editor.current!
+    const { doc } = view.state
+    if (doc.toString() !== props.text) view.dispatch({ changes: { from: 0, to: doc.length, insert: props.text } })
+  }, [props.text])
 
   return <div ref={host} className="editor" />
 }

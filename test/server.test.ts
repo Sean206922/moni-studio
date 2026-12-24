@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { Ai } from '../server/ai'
 import { createApp } from '../server/app'
 import { Project } from '../server/project'
 import { encodeBlockWav, readRecipe } from '../shared/blockWav'
@@ -21,7 +22,7 @@ beforeEach(async () => {
   await writeFile(path.join(web, 'index.html'), '<meta content="__SESSION_TOKEN__">')
   await writeFile(path.join(web, 'room.html'), 'room')
   await writeFile(path.join(web, 'app.js'), 'app')
-  app = createApp(await Project.open(dir), web)
+  app = createApp(await Project.open(dir), web, new Ai(path.join(base, 'key')))
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
 })
 afterEach(() => void app.server.close())

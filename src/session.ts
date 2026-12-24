@@ -16,6 +16,7 @@ import {
 import * as api from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
+import { Coauthor, type AiState } from './coauthor'
 import { mixdown } from './mixdown'
 import { Player } from './player'
 import { Renderer } from './renderer'
@@ -42,6 +43,15 @@ export interface SessionState {
   selected: ClipRef | null
   playing: boolean
   message: { text: string; bad: boolean } | null
+  ai: AiState
+}
+
+/** A block with its sound, whether it is part of the project or not. */
+export interface FinishedBlock {
+  id: string
+  recipe: Recipe
+  sound: AudioBuffer
+  wav: Uint8Array<ArrayBuffer>
 }
 
 /**
@@ -52,6 +62,7 @@ export class Session {
   /** Finished sounds by src, for code blocks and outside audio alike. */
   readonly sounds = new Map<string, AudioBuffer>()
   readonly player: Player
+  readonly ai = new Coauthor(this, (change) => this.update({ ai: { ...this.state.ai, ...change } }))
   private readonly renderer = new Renderer()
   private readonly listeners = new Set<() => void>()
 
@@ -85,6 +96,7 @@ export class Session {
         selected: firstTrack < 0 ? null : { track: firstTrack, clip: 0 },
         playing: false,
         message: null,
+        ai: { log: [], step: null, needsKey: null, proposal: null },
       },
       names,
     )
@@ -133,6 +145,7 @@ export class Session {
     this.update({ song, selected: selected && arrange.clipAt(song, selected) ? selected : null })
     this.player.setSong(song)
     this.update({ playing: this.player.playing })
+    this.ai.songChanged()
     for (const id of Object.keys(song.blocks)) this.refresh(id)
     clearTimeout(this.songTimer)
     this.songTimer = setTimeout(() => this.attempt(api.saveSong(this.state.song)), 200)
@@ -185,6 +198,16 @@ export class Session {
     this.updateBlock(id, { code })
     void this.attempt(api.saveCode(id, code))
     this.queue(id)
+  }
+
+  /** Takes over code and sound that were made outside the project, such as an accepted draft. */
+  adoptBlock(block: FinishedBlock) {
+    const { id, recipe } = block
+    this.updateBlock(id, { code: recipe.code, draft: recipe.code })
+    void this.attempt(api.saveCode(id, recipe.code))
+    this.waiting.delete(id)
+    if (this.job?.id === id) this.abandonJob()
+    void this.attempt(this.keep(block))
   }
 
   setBlockBars(id: string, bars: number) {
@@ -396,28 +419,40 @@ export class Session {
       // An undo can take a block out of the song while it waits.
       if (bars === undefined) continue
       this.job = { id, code: this.state.blocks[id]!.code, bpm: this.state.song.bpm, bars, stale: false }
-      await this.render(this.job)
+      await this.runJob(this.job)
     }
     this.job = null
   }
 
-  private async render(job: NonNullable<Session['job']>) {
-    const { id, code, bpm, bars } = job
+  private async runJob(job: NonNullable<Session['job']>) {
+    const { id } = job
     const begun = performance.now()
     this.updateBlock(id, { status: 'rendering', error: undefined })
     try {
-      const { left, right, sampleRate } = await this.renderer.render({ code, bpm, bars })
-      const recipe: Recipe = { v: 1, code, bpm, bars, engine: ENGINE }
-      const wav = encodeBlockWav(left, right, sampleRate, recipe)
-      const sound = await this.decode(wav)
+      const block = await this.render(this.renderer, job)
       if (job.stale) return
-      this.recipes.set(id, recipe)
-      this.setSound(blockSrc(id), sound)
-      this.updateBlock(id, { status: 'ready', milliseconds: Math.round(performance.now() - begun) })
-      await this.attempt(api.saveRender(id, wav))
+      const saved = this.keep(block)
+      this.updateBlock(id, { milliseconds: Math.round(performance.now() - begun) })
+      await this.attempt(saved)
     } catch (e) {
       if (!job.stale) this.updateBlock(id, { status: 'failed', error: (e as Error).message })
     }
+  }
+
+  /** Makes the sound of a block and changes nothing else. */
+  async render(renderer: Renderer, { id, code, bpm, bars }: { id: string; code: string; bpm: number; bars: number }): Promise<FinishedBlock> {
+    const { left, right, sampleRate } = await renderer.render({ code, bpm, bars })
+    const recipe: Recipe = { v: 1, code, bpm, bars, engine: ENGINE }
+    const wav = encodeBlockWav(left, right, sampleRate, recipe)
+    return { id, recipe, wav, sound: await this.decode(wav) }
+  }
+
+  /** From here on, this is how the block sounds. */
+  private keep({ id, recipe, sound, wav }: FinishedBlock) {
+    this.recipes.set(id, recipe)
+    this.setSound(blockSrc(id), sound)
+    this.updateBlock(id, { status: 'ready', error: undefined, milliseconds: undefined })
+    return api.saveRender(id, wav)
   }
 
   // Plumbing

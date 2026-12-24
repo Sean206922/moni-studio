@@ -4,6 +4,12 @@ import { createStrip, FADE, startVoice, type Strip, type Voice } from './voices'
 
 const LOOK_AHEAD = 0.06
 
+/** Heard in place of the sound the song has for `src`, to compare versions. */
+interface StandIn {
+  src: string
+  sound: AudioBuffer
+}
+
 /** Plays finished WAVs on a timeline. It never runs block code. */
 export class Player {
   readonly context = new AudioContext({ sampleRate: 44100 })
@@ -11,6 +17,7 @@ export class Player {
   private voices = new Set<Voice>()
   private startedAt = 0
   private from = 0
+  private standIn: StandIn | null = null
   playing = false
 
   constructor(
@@ -69,6 +76,15 @@ export class Player {
     this.recue((x) => x.src === src)
   }
 
+  setStandIn(standIn: StandIn | null) {
+    const src = standIn?.src ?? this.standIn?.src
+    this.standIn = standIn
+    if (src) this.replace(src)
+  }
+
+  /** What `src` sounds like right now. */
+  heard = (src: string) => (this.standIn?.src === src ? this.standIn.sound : this.sounds.get(src))
+
   private recue(which: (x: { track: number; src: string }) => boolean) {
     if (!this.playing) return
     const at = this.context.currentTime + LOOK_AHEAD
@@ -81,11 +97,11 @@ export class Player {
     this.cue(planCues(this.song, this.length, position), this.startedAt)
   }
 
-  private length = (src: string) => this.sounds.get(src)?.duration
+  private length = (src: string) => this.heard(src)?.duration
 
   private cue(cues: Cue[], base: number) {
     for (const cue of cues) {
-      const voice = startVoice(this.context, cue, this.sounds.get(cue.src)!, this.strips[cue.track]!, base)
+      const voice = startVoice(this.context, cue, this.heard(cue.src)!, this.strips[cue.track]!, base)
       this.voices.add(voice)
       voice.source.onended = () => {
         voice.gain.disconnect()

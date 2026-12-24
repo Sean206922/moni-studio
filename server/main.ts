@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { Ai } from './ai'
 import { createApp } from './app'
 import { Project } from './project'
 
@@ -11,7 +12,7 @@ const firstPort = Number(process.env.PORT ?? 4600)
 
 try {
   const project = await Project.open(folder)
-  const { server } = createApp(project, path.join(root, 'dist', 'web'))
+  const { server } = createApp(project, path.join(root, 'dist', 'web'), new Ai())
   let port = firstPort
   server.on('error', (e: NodeJS.ErrnoException) => {
     if (e.code !== 'EADDRINUSE' || port >= firstPort + 20) throw e

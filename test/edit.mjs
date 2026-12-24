@@ -5,7 +5,7 @@ import { openDemo } from './browser.mjs'
 
 /** Everything here is done with the mouse and keyboard, on a song at 120 bpm: a bar is 88200 samples. */
 const BAR = 88200
-const { page, url, song, errors, close } = await openDemo()
+const { page, url, song, errors, close } = await openDemo({ record: true })
 const step = (name) => console.log(`ok  ${name}`)
 const readSong = async () => JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8'))
 const clips = (index) => async () => (await readSong()).tracks[index]?.clips.map(({ src, startBar, bars, offset }) => [src.replace(/.*\/|\.\w+$/g, ''), startBar, bars, offset ?? 0])
@@ -73,7 +73,6 @@ const pluck2 = ['pluck', 9, 8, 0]
 
 try {
   await writeFile(path.join(song, 'song.json'), JSON.stringify({ ...(await readSong()), bpm: 120 }))
-  await page.addInitScript(recordPlayback)
   await page.goto(url)
   await settled()
 
@@ -209,24 +208,6 @@ try {
   process.exitCode = 1
 } finally {
   await close()
-}
-
-/** Runs in the page before anything else. Keeps the left channel of all that goes to the speakers. */
-function recordPlayback() {
-  globalThis.recorded = []
-  const connect = AudioNode.prototype.connect
-  let recorder
-  AudioNode.prototype.connect = function (to, ...rest) {
-    if (to === this.context.destination && this.context instanceof AudioContext && this !== recorder) {
-      if (!recorder) {
-        recorder = this.context.createScriptProcessor(8192, 2, 2)
-        recorder.onaudioprocess = (e) => recorded.push(e.inputBuffer.getChannelData(0).slice())
-        recorder.connect(to)
-      }
-      connect.call(this, recorder)
-    }
-    return connect.call(this, to, ...rest)
-  }
 }
 
 /** Mixes the song a second time with plain arithmetic, away from the 12 ms fades, and returns the largest difference. */

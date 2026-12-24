@@ -3,6 +3,8 @@ import { defineConfig } from 'vite'
 
 export default defineConfig(({ isSsrBuild }) => ({
   plugins: isSsrBuild ? [] : [react()],
+  // The service ships as one file that needs nothing but Node.
+  ssr: { noExternal: true },
   build: isSsrBuild
     ? { target: 'node20', emptyOutDir: true }
     : {

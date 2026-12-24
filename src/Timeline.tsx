@@ -40,6 +40,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     let frame = requestAnimationFrame(function tick() {
       const at = (session.player.position / secondsPerBar(session.state.song.bpm)) * BAR
       playhead.current!.style.transform = `translateX(${at}px)`
+      // Scrolled out to the left, it would run across the track heads.
+      playhead.current!.hidden = at < grid.current!.parentElement!.scrollLeft
       frame = requestAnimationFrame(tick)
     })
     return () => cancelAnimationFrame(frame)
@@ -194,7 +196,7 @@ function ClipView(props: {
 }) {
   const { clip, song, session, state, selected, related, onGrab, onSelect } = props
   const id = blockIdOf(clip.src)
-  const sound = session.sounds.get(clip.src)
+  const sound = session.player.heard(clip.src)
   const status = id ? state.blocks[id]!.status : state.missing[clip.src] ? 'failed' : sound ? 'ready' : 'waiting'
   const label = { waiting: id ? '等待渲染' : '读取中', rendering: '渲染中', failed: '有错误', ready: '' }[status]
   const width = clip.bars * BAR - 1

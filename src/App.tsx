@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { secondsPerBar } from '../shared/song'
+import { AiPanel } from './AiPanel'
 import { CodePanel } from './CodePanel'
 import type { Session } from './session'
 import { Timeline } from './Timeline'
@@ -10,7 +11,7 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     document.title = state.name
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as Element).closest('input:not([type=range]), select, .cm-editor')) return
+      if ((e.target as Element).closest('input:not([type=range]), textarea, select, .cm-editor')) return
       const key = e.ctrlKey || e.metaKey ? `mod ${e.shiftKey ? 'shift ' : ''}${e.key.toLowerCase()}` : e.key
       const action = {
         ' ': () => session.toggle(),
@@ -64,6 +65,7 @@ export function App({ session }: { session: Session }) {
       )}
       <Timeline session={session} state={state} />
       <CodePanel session={session} state={state} />
+      <AiPanel session={session} state={state} />
     </div>
   )
 }
