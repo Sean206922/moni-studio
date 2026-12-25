@@ -1,4 +1,4 @@
-import type { RenderRequest, RoomMessage, RoomNote } from '../room/protocol'
+import type { RenderRequest, RoomEvent, RoomMessage, RoomNote } from '../room/protocol'
 
 const TIME_LIMIT = 60_000
 
@@ -71,6 +71,51 @@ export class Renderer {
       )
       work.then(resolve, reject).finally(() => clearTimeout(timer))
     })
+  }
+}
+
+/** Code that takes longer than this to work out its notes is not played live. */
+const EVENTS_LIMIT = 4000
+
+/** Works out what code plays, again and again in the same room, because opening a room would take longer than the work itself. */
+export class EventReader {
+  private room: Room | null = null
+  private last: Promise<unknown> = Promise.resolve()
+
+  /** One after the other. */
+  read(request: Omit<RenderRequest, 'samples'>): Promise<RoomEvent[]> {
+    const work = this.last.then(() => this.ask(request))
+    this.last = work.catch(() => {})
+    return work
+  }
+
+  /** So that the first question is answered as fast as the others. */
+  warmUp() {
+    this.room ??= openRoom(++sites)
+  }
+
+  private async ask(request: Omit<RenderRequest, 'samples'>): Promise<RoomEvent[]> {
+    this.warmUp()
+    const { frame, ready } = this.room!
+    let timer
+    try {
+      const message = await Promise.race([
+        ready.then(() => {
+          const answer = nextMessage(frame)
+          frame.contentWindow!.postMessage({ ...request, samples: {}, onlyEvents: true }, '*')
+          return answer
+        }),
+        new Promise<never>((_, reject) => (timer = setTimeout(reject, EVENTS_LIMIT, new Error('太慢')))),
+      ])
+      if (message.type === 'events') return message.events
+      throw new Error(message.type === 'failed' ? message.error : '无法读取音符')
+    } catch (e) {
+      frame.remove()
+      this.room = null
+      throw e
+    } finally {
+      clearTimeout(timer)
+    }
   }
 }
 

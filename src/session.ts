@@ -35,7 +35,7 @@ import { mixdown } from './mixdown'
 import { midiOf } from './notes'
 import { Player, type Range } from './player'
 import { Input } from './recorder'
-import { Renderer } from './renderer'
+import { EventReader, Renderer } from './renderer'
 import { Saver, type SaveState } from './saver'
 import { encode24, peakOf, SAMPLE_RATE } from './sound'
 import { delayOfMaster } from './mixer'
@@ -199,6 +199,10 @@ export class Session {
   readonly ai = new Coauthor(this, (change) => this.update({ ai: { ...this.state.ai, ...change } }))
   private readonly saver = new Saver((save) => this.update({ save }))
   private readonly renderer = new Renderer()
+  private readonly events = new EventReader()
+  /** The newest code of blocks that are to be played live, while the one before it is worked out. */
+  private readonly toPerform = new Map<string, string>()
+  private isPreparing = false
   /** For the notes of a MIDI file, so that nothing has to wait for a render. */
   private reader?: Renderer
   private readonly listeners = new Set<() => void>()
@@ -345,6 +349,7 @@ export class Session {
       if (old.code === code) continue
       blocks[id] = { code, draft: old.draft === old.code ? code : old.draft, status: 'waiting' }
       this.saveCode(id, code)
+      this.performLive(id, code)
     }
     return blocks
   }
@@ -731,6 +736,10 @@ export class Session {
     // Code with changes that are not applied yet stays that way: only its owner knows whether it is ready.
     const clean = Object.keys(codes).filter((id) => id.startsWith(TRACK) || this.state.blocks[id]!.code === codes[id])
     this.held = { codes, clean, name: `knob ${newId()}` }
+    if (clean.some((id) => !id.startsWith(TRACK))) {
+      this.events.warmUp()
+      void this.player.live.start()
+    }
   }
 
   /** `by` is counted from where the knob was when it was taken, in parts of its whole way. */
@@ -740,8 +749,11 @@ export class Session {
 
   letGoOfKnob() {
     if (!this.held) return
-    this.write(Object.fromEntries(Object.keys(this.held.codes).map((id) => [id, this.codeAt(id)])), true)
+    const { codes, clean } = this.held
+    this.write(Object.fromEntries(Object.keys(codes).map((id) => [id, this.codeAt(id)])), true)
     this.held = null
+    // Back where it was, there is nothing to render.
+    for (const id of clean) if (this.state.blocks[id]?.status === 'ready') this.stopPerforming(id)
   }
 
   clearKnob(parts: Part[], knob: KnobName) {
@@ -750,13 +762,13 @@ export class Session {
     this.held = null
   }
 
-  /** The code follows the knob at once, and the sound as fast as it can be rendered. */
+  /** The code follows the knob at once, and so does the sound: it is played live. The render comes when the knob is let go. */
   private write(codes: Record<string, string>, isFinal: boolean) {
     const { clean, name } = this.held!
     const blocks = Object.keys(codes).filter((id) => !id.startsWith(TRACK))
-    const busy = blocks.some((id) => /waiting|rendering/.test(this.state.blocks[id]!.status))
     for (const id of blocks) if (codes[id] !== this.state.blocks[id]!.draft) this.edit(id, codes[id]!)
-    const ready = Object.fromEntries(blocks.filter((id) => clean.includes(id) && (isFinal || !busy)).map((id) => [id, codes[id]!]))
+    for (const id of blocks) if (clean.includes(id)) this.performLive(id, codes[id]!)
+    const ready = Object.fromEntries(blocks.filter((id) => clean.includes(id) && isFinal).map((id) => [id, codes[id]!]))
     let { song } = this.state
     const master = codes[MASTER_EFFECTS]
     if (master !== undefined && master !== this.codeAt(MASTER_EFFECTS)) song = { ...song, master: { ...(song.master ?? NO_MASTER), fx: master } }
@@ -766,6 +778,42 @@ export class Session {
     }
     const isNew = song !== this.state.song || Object.keys(ready).some((id) => ready[id] !== this.state.blocks[id]!.code)
     if (isNew) this.commit(song, { codes: ready, merge: name, pause: Infinity })
+  }
+
+  /** Plays a block with this code right away, without waiting for a render. */
+  private performLive(id: string, code: string) {
+    // Nobody hears it now, and the render will be there first.
+    if (!this.state.playing) return
+    this.toPerform.set(id, code)
+    void this.prepare()
+  }
+
+  private stopPerforming(id: string) {
+    this.toPerform.delete(id)
+    this.player.replace(blockSrc(id))
+  }
+
+  private async prepare() {
+    if (this.isPreparing) return
+    this.isPreparing = true
+    for (const [id, code] of this.toPerform) {
+      this.toPerform.delete(id)
+      const { song, audio } = this.state
+      const bars = song.blocks[id]?.bars
+      if (bars === undefined) continue
+      try {
+        const [events] = await Promise.all([this.events.read({ code, bpm: song.bpm, bars }), this.player.live.start()])
+        // Its worklet would have to evaluate text, which this page does not allow.
+        if (events.some(({ value }) => value.s === 'bytebeat')) continue
+        const named = audio.filter((name) => this.sounds.has(audioSrc(name)) && events.some(({ value }) => String(value.s).toLowerCase() === name.toLowerCase()))
+        await this.player.live.provide(Object.fromEntries(named.map((name) => [name, this.sounds.get(audioSrc(name))!])))
+        const isOver = this.recipes.get(id)?.code === code && !this.held
+        if (!isOver) this.player.playLive(blockSrc(id), events)
+      } catch {
+        // The render tells what is wrong with the code.
+      }
+    }
+    this.isPreparing = false
   }
 
   private saveCode(id: string, code: string) {
@@ -1331,6 +1379,10 @@ export class Session {
 
   private setSound(src: string, sound: AudioBuffer) {
     this.sounds.set(src, sound)
+    const id = blockIdOf(src)
+    // While a knob is turned, what it does is heard, and not a render from before.
+    if (id && this.held?.clean.includes(id)) return
+    if (id) this.toPerform.delete(id)
     this.player.replace(src)
   }
 
@@ -1434,7 +1486,9 @@ export class Session {
       if (job.stale) return
       this.keep(block)
     } catch (e) {
-      if (!job.stale) this.updateBlock(id, { status: 'failed', error: (e as Error).message })
+      if (job.stale) return
+      this.stopPerforming(id)
+      this.updateBlock(id, { status: 'failed', error: (e as Error).message })
     }
   }
 

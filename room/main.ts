@@ -18,7 +18,7 @@ import {
 import { encodeBlockWav } from '../shared/blockWav'
 import { DRUM_RATE, DRUMS } from '../shared/drums'
 import { audibleEnd, duckCurve, ringTime, tailLength, type Duck } from './envelope'
-import type { RenderRequest, RoomMessage, RoomNote, Sample } from './protocol'
+import type { RenderRequest, RoomEvent, RoomMessage, RoomNote, Sample } from './protocol'
 
 /**
  * The render room: code in, samples out. It is loaded in a sandboxed frame,
@@ -40,6 +40,7 @@ addEventListener('message', async (event: MessageEvent<RenderRequest>) => {
   if (event.source !== parent) return
   try {
     await scopeReady
+    if (event.data.onlyEvents) return post({ type: 'events', events: await eventsOf(event.data) })
     if (event.data.onlyNotes) return post({ type: 'notes', notes: await notesOf(event.data) })
     const { left, right, events } = await render(event.data)
     post({ type: 'done', left, right, sampleRate: SAMPLE_RATE, events }, [left.buffer, right.buffer])
@@ -54,6 +55,13 @@ async function hapsOf({ code, bpm, bars }: RenderRequest): Promise<Hap[]> {
     .queryArc(0, bars, { _cps: bpm / 240 })
     .filter((hap: Hap) => hap.hasOnset())
     .toSorted((a: Hap, b: Hap) => a.whole.begin.valueOf() - b.whole.begin.valueOf())
+}
+
+async function eventsOf(request: RenderRequest): Promise<RoomEvent[]> {
+  return (await hapsOf(request)).map((hap) => {
+    hap.ensureObjectValue()
+    return { start: hap.whole.begin.valueOf(), bars: hap.duration.valueOf(), value: { ...hap.value } }
+  })
 }
 
 async function notesOf(request: RenderRequest): Promise<RoomNote[]> {

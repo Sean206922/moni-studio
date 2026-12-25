@@ -94,5 +94,5 @@ it('writes a ZIP that other programs can read', async () => {
   const bytes = (text: string) => new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>
   writeFileSync(file, new Uint8Array(await zip([{ name: '01 鼓.wav', bytes: bytes('drums') }, { name: '02.wav', bytes: bytes('') }]).arrayBuffer()))
   const read = 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print([(i.filename,z.read(i).decode()) for i in z.infolist()])'
-  expect(execFileSync('python3', ['-X', 'utf8', '-c', read, file], { encoding: 'utf8' }).trim()).toBe("[('01 鼓.wav', 'drums'), ('02.wav', '')]")
+  expect(execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-X', 'utf8', '-c', read, file], { encoding: 'utf8' }).trim()).toBe("[('01 鼓.wav', 'drums'), ('02.wav', '')]")
 })

@@ -1,13 +1,17 @@
-import { secondsPerBar, type Song } from '../shared/song'
+import type { RoomEvent } from '../room/protocol'
+import { blockIdOf, secondsPerBar, type Song } from '../shared/song'
 import { closest } from '../shared/warp'
 import { Metronome } from './metronome'
 import { Mixer, prepare } from './mixer'
 import { planCues } from './plan'
-import { FADE, startVoice, type Voice } from './voices'
+import { Live } from './live'
+import { FADE, silence, startVoice, type Voice } from './voices'
 
 const LOOK_AHEAD = 0.06
 /** How far ahead the passes of a loop are lined up. A page in the background gets one timer a second. */
 const PASSES_AHEAD = 2
+/** How long a block that is played live may ring out, in seconds. */
+const LIVE_TAIL = 8
 
 /** The part of the song that repeats, in bars, counted like a clip. */
 export interface Range {
@@ -35,6 +39,7 @@ type Which = (x: { track: string; src: string }) => boolean
 /** Plays finished WAVs on a timeline. It never runs block code. */
 export class Player {
   readonly mixer: Mixer
+  readonly live: Live
   private readonly metronome: Metronome
   private voices = new Set<Voice>()
   private passes: Pass[] = []
@@ -52,6 +57,7 @@ export class Player {
     private readonly sounds: ReadonlyMap<string, AudioBuffer>,
   ) {
     this.mixer = new Mixer(context, true)
+    this.live = new Live(context)
     this.metronome = new Metronome(context)
     this.setSong(song)
   }
@@ -142,8 +148,18 @@ export class Player {
 
   /** Swaps in a new sound. If the song is running, it continues from the same spot. */
   replace(src: string) {
+    this.live.drop(src)
     this.recue((x) => x.src === src)
   }
+
+  /** From now on the block is played note by note, until its finished sound comes. */
+  playLive(src: string, events: RoomEvent[]) {
+    const isNew = !this.live.has(src)
+    this.live.set(src, events)
+    if (isNew) this.recue((x) => x.src === src)
+  }
+
+  private isLive = (src: string) => this.live.has(src) && !this.standIns.has(src)
 
   setStandIns(standIns: StandIn[]) {
     const srcs = new Set([...this.standIns.keys(), ...standIns.map(({ src }) => src)])
@@ -251,16 +267,25 @@ export class Player {
     for (const cue of planCues(this.song, this.length, from + late, { since, until })) {
       const track = this.song.tracks[cue.track]!.id
       if (!which({ track, src: cue.src })) continue
-      const voice = startVoice(this.context, cue, this.heard(cue.src)!, track, this.mixer.input(track), at + late)
+      const isLive = this.isLive(cue.src) && cue.reverse === undefined
+      const sound = isLive ? silence(this.context, this.length(cue.src)!) : this.heard(cue.src)
+      if (!sound) continue
+      const voice = startVoice(this.context, cue, sound, track, this.mixer.input(track), at + late)
       this.voices.add(voice)
+      if (isLive) this.live.perform(voice, cue.src, voice.startsAt - cue.offset, secondsPerBar(this.song.bpm))
       voice.source.onended = () => {
+        if (isLive) this.live.end(voice)
         voice.end.disconnect()
         this.voices.delete(voice)
       }
     }
   }
 
-  private length = (src: string) => this.heard(src)?.duration
+  private length = (src: string) => {
+    const id = blockIdOf(src)
+    if (id === null || !this.isLive(src)) return this.heard(src)?.duration
+    return this.song.blocks[id]!.bars * secondsPerBar(this.song.bpm) + LIVE_TAIL
+  }
 
   private silence(which: Which, at = this.context.currentTime) {
     for (const voice of this.voices) {

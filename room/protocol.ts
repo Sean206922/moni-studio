@@ -12,6 +12,15 @@ export interface RenderRequest {
   samples: Record<string, Sample>
   /** Only tells the notes and renders no sound. */
   onlyNotes?: boolean
+  /** Only tells everything that is to be played, for playing it live. */
+  onlyEvents?: boolean
+}
+
+/** One sound of a block as the synthesizer takes it, in bars from the start of the block. */
+export interface RoomEvent {
+  start: number
+  bars: number
+  value: Record<string, unknown>
 }
 
 /** One note of a block, in bars from its start. */
@@ -29,4 +38,5 @@ export type RoomMessage =
   | { type: 'ready' }
   | { type: 'done'; left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer>; sampleRate: number; events: number }
   | { type: 'notes'; notes: RoomNote[] }
+  | { type: 'events'; events: RoomEvent[] }
   | { type: 'failed'; error: string }

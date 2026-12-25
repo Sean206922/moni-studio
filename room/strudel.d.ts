@@ -24,13 +24,15 @@ declare module '@strudel/transpiler' {
 }
 declare module 'superdough' {
   export function setAudioContext(context: BaseAudioContext): void
-  export function initAudio(options: { maxPolyphony: number }): Promise<void>
+  export function initAudio(options: { maxPolyphony: number; disableWorklets?: boolean }): Promise<void>
   export function registerSynthSounds(): void
   export function registerWorklet(url: string): void
   export function registerZZFXSounds(): void
   export function samples(sounds: Record<string, string[]>, baseUrl: string): Promise<void>
   export function setLogger(log: (...args: unknown[]) => void): void
   export function getSound(name: string): unknown
+  export function loadBuffer(url: string, context: BaseAudioContext, name: string, n: number): Promise<AudioBuffer>
+  export function setSuperdoughAudioController(controller: object): void
   export function superdough(
     value: Record<string, unknown>,
     time: number,

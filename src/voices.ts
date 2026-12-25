@@ -12,6 +12,7 @@ export interface Voice {
   gain: GainNode
   /** The last node, to take the voice out of the mix again. */
   end: AudioNode
+  startsAt: number
   endsAt: number
 }
 
@@ -45,7 +46,7 @@ export function startVoice(context: BaseAudioContext, cue: Cue, buffer: AudioBuf
   end.connect(to)
   source.start(start, offset)
   source.stop(endsAt)
-  return { track, src: cue.src, source, gain, end, endsAt }
+  return { track, src: cue.src, source, gain, end, startsAt: start, endsAt }
 }
 
 /** A gain that follows the shape of a fade, or what is left of it at `start`. */
@@ -56,6 +57,16 @@ function faded(context: BaseAudioContext, [from, to]: [number, number], start: n
   const curve = Float32Array.from({ length: steps + 1 }, (_, i) => shape((begin + ((to - begin) * i) / steps - from) / (to - from)))
   if (to - begin > 1e-3) node.gain.setValueCurveAtTime(curve, begin, to - begin)
   return node
+}
+
+const silences = new Map<number, AudioBuffer>()
+
+/** Holds the place of a sound that is played live. */
+export function silence(context: BaseAudioContext, seconds: number): AudioBuffer {
+  const length = Math.ceil(seconds * context.sampleRate)
+  let buffer = silences.get(length)
+  if (!buffer) silences.set(length, (buffer = new AudioBuffer({ length, sampleRate: context.sampleRate })))
+  return buffer
 }
 
 const backwards = new WeakMap<AudioBuffer, Map<number, AudioBuffer>>()
