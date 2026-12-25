@@ -55,7 +55,7 @@ describe('conversation', () => {
     const cut = { ...call('try_draft', { code: 'half' }), stop_reason: 'max_tokens' } as AiReply
     const { assistant, sent } = script(cut, text('好'))
     const can = abilities()
-    await expect(assistant.ask('one', can, never)).rejects.toThrow('没有写完')
+    await expect(assistant.ask('one', can, never)).rejects.toThrow('未完成')
     expect(can.tryDraft).not.toHaveBeenCalled()
     await assistant.ask('two', can, never)
     expect(sent[1]).toEqual([{ role: 'user', content: 'two' }])

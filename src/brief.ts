@@ -44,8 +44,8 @@ export function brief({ song, startBar, bars, blocks, track, codeOf, loudnessOf,
   }
   return [
     lastOutcome && `上一份草稿，用户${lastOutcome}。`,
-    // The ids only matter to the program.
-    `<song.json>\n${JSON.stringify(song, (key, value) => (key === 'id' ? undefined : value))}\n</song.json>`,
+    // The ids and colors only matter to the program.
+    `<song.json>\n${JSON.stringify(song, (key, value) => (key === 'id' || key === 'color' ? undefined : value))}\n</song.json>`,
     ...others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`),
     blocks.length === 0 && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
     ...blocks.flatMap(({ id, bars, code, lines, like, error }) => [

@@ -10,10 +10,12 @@ import {
   type PointerEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { blockIdOf, blockSrc, secondsPerBar, songBars, type Clip, type Song } from '../shared/song'
+import { audioNameOf, blockIdOf, blockSrc, HUES, secondsPerBar, songBars, type Clip, type Song } from '../shared/song'
 import { AddHere, waysToAdd } from './AddHere'
 import { clipAt, findClip, FREE, moveClips, replaceClip, snap, trimEnd, trimStart } from './arrange'
+import { SOURCE } from './Browser'
 import { ClipView } from './ClipView'
+import { trackHue } from './hue'
 import { isTyping, MOD, nameOf, wantsCopy, wantsFree } from './keys'
 import { Menu, type MenuState } from './Menu'
 import { Ruler } from './Ruler'
@@ -48,6 +50,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const [preview, setPreview] = useState<Preview | null>(null)
   const [dropping, setDropping] = useState(false)
   const [menu, setMenu] = useState<MenuState | null>(null)
+  /** The clip whose name is being typed. */
+  const [naming, setNaming] = useState<string | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
 
   const { zoom } = state
@@ -142,6 +146,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       if (key === '+' || key === '=') zoomTo(session.state.zoom * ZOOM_STEP)
       if (key === '-') zoomTo(session.state.zoom / ZOOM_STEP)
       if (key === 'z') zoomToSong()
+      if (key === 'F2') setNaming(session.state.picked[0] ?? null)
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
@@ -199,7 +204,9 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     e.preventDefault()
     setDropping(false)
     const { track, startBar } = placeOf(e)
-    void session.importFiles([...e.dataTransfer.files], track, startBar)
+    const src = e.dataTransfer.getData(SOURCE)
+    if (src) void session.addClip(src, track, startBar)
+    else void session.importFiles([...e.dataTransfer.files], track, startBar)
   }
 
   /** Like a click in the empty part of a track: the next thing lands here. */
@@ -226,13 +233,18 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
           { label: '重复', keys: `${MOD} D`, run: () => session.repeatSelected() },
           { label: '删除', keys: 'Delete', run: () => session.removeSelected() },
         ],
+        [{ label: '重命名', keys: 'F2', run: () => setNaming(clip.id) }],
+        [
+          ...Array.from({ length: HUES }, (_, i) => ({ label: `颜色 ${i + 1}`, swatch: `hue-${i}`, run: () => session.colorPicked(i) })),
+          { label: '轨道颜色', swatch: `${trackHue(track)} own`, run: () => session.colorPicked(null) },
+        ],
         [
           { label: '在播放头处分割', keys: `${MOD} E`, disabled: !inside, run: () => session.splitSelected() },
           { label: many ? '循环这一段' : '循环这个片段', run: () => session.loopSelected() },
         ],
         [
-          { label: '选中同样的片段', disabled: session.usesOf(src) < 2, run: () => session.pickAll({ src }) },
-          { label: '选中这条轨道的全部片段', run: () => session.pickAll({ track }) },
+          { label: '选择共用此代码的片段', disabled: session.usesOf(src) < 2, run: () => session.pickAll({ src }) },
+          { label: '选择轨道上的全部片段', run: () => session.pickAll({ track }) },
         ],
         id && !many
           ? [
@@ -253,7 +265,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       y: e.clientY,
       groups: [
         [
-          ...waysToAdd(session).map(({ label, run }) => ({ label, run, ...(label === '写代码' && { keys: '双击' }) })),
+          ...waysToAdd(session).map(({ label, run }) => ({ label, run, ...(label === '新建片段' && { keys: '双击' }) })),
         ],
         [
           { label: '粘贴', keys: `${MOD} V`, disabled: !session.canPaste, run: () => session.paste(startBar) },
@@ -290,18 +302,18 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
           <button className="icon" aria-label="放大" data-hint={`放大时间线　+　或 ${MOD} 加滚轮`} onClick={() => zoomTo(zoom * ZOOM_STEP)}>
             <ZoomIn size={16} />
           </button>
-          <button className="plain" data-hint="缩放到看见整首歌　Z" onClick={zoomToSong}>
+          <button className="plain" data-hint="显示整首歌　Z" onClick={zoomToSong}>
             全曲
           </button>
         </div>
         <Ruler session={session} state={state} bars={bars} />
         {song.tracks.map((track, i) => (
-          <div key={track.id} className={`track hue-${i % 6}${i === state.track ? ' current' : ''}`}>
+          <div key={track.id} className={`track ${trackHue(i)}${i === state.track ? ' current' : ''}`}>
             <TrackHead session={session} song={song} index={i} onMenu={setMenu} />
             <div
               className="lane"
               style={{ width }}
-              data-hint="点击选新片段的位置，双击写代码，拖入音频文件，右键更多"
+              data-hint="双击 新建片段　拖入 音频文件　右键 更多"
               onPointerDown={(e) => e.button === 0 && e.target === e.currentTarget && goTo(e, i)}
               onDoubleClick={(e) => {
                 if (e.target === e.currentTarget) {
@@ -322,6 +334,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
                   key={clip.id}
                   draft={isDraft(clip.src)}
                   clip={clip}
+                  track={i}
                   song={song}
                   session={session}
                   state={state}
@@ -333,6 +346,21 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
                   onMenu={(e) => openClipMenu(e, clip, i)}
                 />
               ))}
+              {track.clips.map(
+                (clip) =>
+                  clip.id === naming && (
+                    <ClipName
+                      key={clip.id}
+                      name={clip.name ?? blockIdOf(clip.src) ?? audioNameOf(clip.src)!}
+                      left={(clip.startBar - 1) * zoom}
+                      width={clip.bars * zoom}
+                      onDone={(name) => {
+                        setNaming(null)
+                        if (name !== null) session.renamePicked(name)
+                      }}
+                    />
+                  ),
+              )}
             </div>
           </div>
         ))}
@@ -350,6 +378,33 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       </div>
       {menu && <Menu {...menu} onClose={closeMenu} />}
     </main>
+  )
+}
+
+/** Lies over the title of a clip. Enter keeps the name, Esc does not, and an empty one brings the default back. */
+function ClipName({ name, left, width, onDone }: { name: string; left: number; width: number; onDone: (name: string | null) => void }) {
+  const isOver = useRef(false)
+  const finish = (value: string | null) => {
+    if (isOver.current) return
+    isOver.current = true
+    onDone(value === name ? null : value)
+  }
+  return (
+    <input
+      className="clip-name"
+      aria-label="片段名称"
+      defaultValue={name}
+      autoFocus
+      maxLength={64}
+      style={{ left, width: Math.max(90, width) }}
+      onFocus={(e) => e.target.select()}
+      onBlur={(e) => finish(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return
+        if (e.key === 'Enter') finish(e.currentTarget.value)
+        if (e.key === 'Escape') finish(null)
+      }}
+    />
   )
 }
 

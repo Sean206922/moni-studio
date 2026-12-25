@@ -17,7 +17,7 @@ export function Ruler({ session, state, bars }: { session: Session; state: Sessi
       <LoopStrip session={session} state={state} />
       <div
         className="ruler"
-        data-hint={`点击或拖动，移动播放头。按住 ${FREE_KEY} 不吸附网格`}
+        data-hint={`移动播放头　${FREE_KEY} 忽略网格`}
         onPointerDown={(e) => {
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -71,7 +71,7 @@ function LoopStrip({ session, state }: { session: Session; state: SessionState }
   return (
     <div
       className="loop-strip"
-      data-hint="拖动画出循环区域。拖两端改长度，拖中间移动，点一下开关　C"
+      data-hint="循环区域　拖动设定，点击开关"
       onPointerDown={grab}
       onPointerMove={(e) => {
         if (!drag.current) return

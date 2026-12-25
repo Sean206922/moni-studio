@@ -139,7 +139,7 @@ async function replaceFile(target: string, data: string | Uint8Array) {
       }
       await rm(temp, { force: true })
       if (!isInUse) throw e
-      throw new Error(`没有保存 ${path.basename(target)}：文件一直被别的程序占用。改动还在页面里，先别关。过一会儿再改一次，就会重新保存`)
+      throw new Error(`没有保存 ${path.basename(target)}：文件被其他程序占用。请勿关闭页面`)
     }
   }
 }

@@ -35,7 +35,7 @@ it('says so when the file stays in use, leaves nothing behind, and can save agai
   const before = await readFile(path.join(blocks, 'beat.js'), 'utf8')
   const real = rename.getMockImplementation()!
   rename.mockImplementation(inUse)
-  await expect(project.writeCode('beat', 'lost')).rejects.toThrow('没有保存 beat.js：文件一直被别的程序占用')
+  await expect(project.writeCode('beat', 'lost')).rejects.toThrow('没有保存 beat.js：文件被其他程序占用')
   rename.mockImplementation(real)
   expect(await readFile(path.join(blocks, 'beat.js'), 'utf8')).toBe(before)
   expect(await readdir(blocks)).toEqual(['beat.js'])

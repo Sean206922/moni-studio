@@ -72,7 +72,7 @@ try {
   await write('note("a4*4").nope()')
   await page.keyboard.press('ControlOrMeta+Enter')
   await page.locator('.code-error').waitFor()
-  assert.match(await page.locator('.code-error').textContent(), /没有 \.nope\(\) 这个方法时间线上仍是上一版的声音/)
+  assert.match(await page.locator('.code-error').textContent(), /没有 \.nope\(\) 这个方法播放的是上一版/)
   assert.equal((await wavTimes()).pluck, second.pluck)
   step('broken code shows an error and keeps the last sound')
 

@@ -24,7 +24,7 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
       y: e.clientY,
       groups: [
         [
-          { label: '选中全部片段', disabled: track.clips.length === 0, run: () => session.pickAll({ track: index }) },
+          { label: '选择全部片段', disabled: track.clips.length === 0, run: () => session.pickAll({ track: index }) },
           { label: '轨道效果', run: () => session.showEffects(index) },
           { label: '重命名', run: () => name.select() },
           { label: '删除轨道', run: () => session.removeTrack(index) },
@@ -38,7 +38,7 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
         <NameField
           name={track.name}
           label="轨道名称"
-          hint="点击改名。右键选中全部片段或删除轨道"
+          hint="轨道名称　右键 更多"
           onRename={(name) => session.changeTrack(index, { name })}
         />
         <button
@@ -63,7 +63,7 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
           className={track.fx && track.fx !== NO_EFFECTS ? 'toggle fx used' : 'toggle fx'}
           aria-pressed={isOpen}
           aria-label={`${track.name}：轨道效果`}
-          data-hint="整条轨道的滤波、失真、混响和延迟。边听边调，导入的音频也算"
+          data-hint="轨道效果"
           onClick={() => session.showEffects(index, !isOpen)}
         >
           FX
@@ -71,7 +71,7 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
       </div>
       <Slider
         label="音量"
-        hint="音量。双击回到 0 dB"
+        hint="音量　双击复位"
         min={0}
         value={faderOf(track.volume)}
         readout={`${inDb(track.volume)} dB`}
@@ -80,7 +80,7 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
       />
       <Slider
         label="声像"
-        hint="声像，声音偏左还是偏右。双击回到正中"
+        hint="声像　双击复位"
         min={-1}
         value={track.pan}
         readout={inSides(track.pan)}

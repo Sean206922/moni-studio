@@ -124,6 +124,29 @@ export const withBlock = (song: Song, id: string, bars: number): Song => ({
   blocks: { ...song.blocks, [id]: { bars } },
 })
 
+/** Clips that play the same source, in the order of the song. */
+export const usesOf = (song: Song, src: string): Clip[] =>
+  song.tracks.flatMap((t) => t.clips.filter((c) => c.src === src)).sort((a, b) => a.startBar - b.startBar)
+
+const withPicked = (song: Song, ids: string[], change: (clip: Clip) => Clip): Song => ({
+  ...song,
+  tracks: song.tracks.map((t) => (t.clips.some((c) => ids.includes(c.id)) ? { ...t, clips: t.clips.map((c) => (ids.includes(c.id) ? change(c) : c)) } : t)),
+})
+
+/** No name brings the default back. A number at the end counts up over several clips, as in Logic. */
+export function renameClips(song: Song, ids: string[], name: string): Song {
+  const [, base, number] = /^(.*?)(\d*)$/s.exec(name.trim())!
+  const order = song.tracks.flatMap((t) => t.clips.filter((c) => ids.includes(c.id)).sort((a, b) => a.startBar - b.startBar)).map((c) => c.id)
+  return withPicked(song, ids, ({ name: _, ...clip }) => {
+    const title = number && ids.length > 1 ? `${base}${Number(number) + order.indexOf(clip.id)}` : name.trim()
+    return title ? { ...clip, name: title } : clip
+  })
+}
+
+/** Null brings the color of the track back. */
+export const colorClips = (song: Song, ids: string[], color: number | null): Song =>
+  withPicked(song, ids, ({ color: _, ...clip }) => (color === null ? clip : { ...clip, color }))
+
 /** Two clips in place of one, cut at `bar`. Null if `bar` is not inside the clip. */
 export function splitClip(song: Song, ref: ClipRef, bar: number) {
   const clip = clipAt(song, ref)!

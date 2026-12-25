@@ -131,7 +131,7 @@ try {
 
   const dry = await loudness(10, 20)
   await button('鼓和贝斯：轨道效果').click()
-  await page.getByText('鼓和贝斯的轨道效果').first().waitFor()
+  await page.getByText('鼓和贝斯 · 轨道效果').first().waitFor()
   await turn('低通', -120)
   await turn('混响', 60)
   await settled()
@@ -154,7 +154,7 @@ try {
   await settled()
   assert.equal((await readSong()).tracks[0].fx, 'track.hpf(300)')
   assert.equal(await knob('高通').getAttribute('aria-valuetext'), '300 Hz')
-  await button('改里面的 1 个代码块').click()
+  await button('编辑 1 个代码块').click()
   await page.locator('.chips').waitFor()
   step('typed effects move the knobs, and a mistake changes nothing')
 

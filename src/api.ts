@@ -14,13 +14,13 @@ async function call(method: 'GET' | 'PUT' | 'POST', route: string, body?: BodyIn
     res = await fetch(`/api/${route}`, { method, body, signal, headers: { 'x-session-token': token } })
   } catch {
     signal?.throwIfAborted()
-    throw new Error('连不上本机服务，新的改动还没有保存。重新打开 start.bat，这一页会自动接着保存，不用刷新')
+    throw new Error('本机服务已断开，改动尚未保存。运行 start.bat 后自动恢复')
   }
   if (res.ok) return res
-  if (res.status === 403) throw new Error('本机服务现在开着另一首歌，这一页的改动没有保存。刷新页面继续')
+  if (res.status === 403) throw new Error('改动未保存：服务已打开另一首歌。请刷新页面')
   // Files can be missing, but not whole functions: then the page is newer than the service that is still running.
-  if (res.status === 404 && !route.includes('/')) throw new Error('软件更新过，要重新启动：关掉 start.bat 的黑色窗口，再双击 start.bat')
-  const { error, needsKey } = await res.json().catch(() => ({ error: `本机服务出错（${res.status}），这一步没有保存` }))
+  if (res.status === 404 && !route.includes('/')) throw new Error('软件已更新。请关闭 start.bat 窗口后重新运行')
+  const { error, needsKey } = await res.json().catch(() => ({ error: `服务出错（${res.status}），未保存` }))
   throw needsKey ? new NeedsKey(error) : new Error(error)
 }
 

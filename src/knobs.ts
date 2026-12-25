@@ -32,19 +32,19 @@ const hertz = (v: number) => (v >= 1000 ? `${short(v / 1000)} kHz` : `${short(v)
 const short = (v: number) => String(Number(v.toPrecision(3)))
 
 export const KNOBS: Record<KnobName, Knob> = {
-  attack: { label: '起音', hint: '声音从无到最响要多久', min: 0, max: 2, curve: 3, otherwise: 0.001, names: ['attack', 'att'], show: seconds },
-  decay: { label: '衰减', hint: '从最响落到保持的电平要多久', min: 0.01, max: 4, curve: 3, otherwise: 0.05, names: ['decay', 'dec'], show: seconds },
-  sustain: { label: '保持', hint: '音符按住时停在多响。0 就是一碰即收', min: 0, max: 1, curve: 1, otherwise: 0.6, names: ['sustain', 'sus'], show: short },
-  release: { label: '释放', hint: '音符结束后多久消失', min: 0.01, max: 4, curve: 3, otherwise: 0.01, names: ['release', 'rel'], show: seconds },
-  lpf: { label: '低通', hint: '只留下这个频率以下的声音，越小越暗', min: 40, max: 20000, curve: 'log', otherwise: 20000, names: ['lpf', 'cutoff', 'ctf', 'lp'], show: hertz },
-  lpq: { label: '共振', hint: '低通频率附近有多尖', min: 0, max: 25, curve: 2, otherwise: 1, names: ['lpq', 'resonance'], show: short },
-  hpf: { label: '高通', hint: '只留下这个频率以上的声音，越大越薄', min: 20, max: 12000, curve: 'log', otherwise: 20, names: ['hpf', 'hcutoff', 'hp'], show: hertz },
-  distort: { label: '失真', hint: '越大越脏，也会变响', min: 0, max: 4, curve: 1, otherwise: 0, names: ['distort', 'dist'], show: short },
-  crush: { label: '位深', hint: '越小越粗糙，16 就是没有', min: 1, max: 16, curve: 1, otherwise: 16, names: ['crush'], show: (v) => `${short(v)} 位` },
-  room: { label: '混响', hint: '送多少声音进混响', min: 0, max: 1, curve: 1, otherwise: 0, names: ['room'], show: short },
-  delay: { label: '延迟', hint: '送多少声音进回声', min: 0, max: 1, curve: 1, otherwise: 0, names: ['delay'], show: short },
-  gain: { label: '音量', hint: '这个声音自己的音量', min: 0, max: 2, curve: 2, otherwise: 0.8, names: ['gain'], show: short },
-  pan: { label: '声像', hint: '0 在最左，0.5 在正中，1 在最右', min: 0, max: 1, curve: 1, otherwise: 0.5, names: ['pan'], show: short },
+  attack: { label: '起音', hint: '起音时间', min: 0, max: 2, curve: 3, otherwise: 0.001, names: ['attack', 'att'], show: seconds },
+  decay: { label: '衰减', hint: '衰减时间', min: 0.01, max: 4, curve: 3, otherwise: 0.05, names: ['decay', 'dec'], show: seconds },
+  sustain: { label: '延音', hint: '延音电平', min: 0, max: 1, curve: 1, otherwise: 0.6, names: ['sustain', 'sus'], show: short },
+  release: { label: '释放', hint: '释放时间', min: 0.01, max: 4, curve: 3, otherwise: 0.01, names: ['release', 'rel'], show: seconds },
+  lpf: { label: '低通', hint: '低通截止频率', min: 40, max: 20000, curve: 'log', otherwise: 20000, names: ['lpf', 'cutoff', 'ctf', 'lp'], show: hertz },
+  lpq: { label: '共振', hint: '低通共振', min: 0, max: 25, curve: 2, otherwise: 1, names: ['lpq', 'resonance'], show: short },
+  hpf: { label: '高通', hint: '高通截止频率', min: 20, max: 12000, curve: 'log', otherwise: 20, names: ['hpf', 'hcutoff', 'hp'], show: hertz },
+  distort: { label: '失真', hint: '失真量', min: 0, max: 4, curve: 1, otherwise: 0, names: ['distort', 'dist'], show: short },
+  crush: { label: '位深', hint: '位深　16 为关闭', min: 1, max: 16, curve: 1, otherwise: 16, names: ['crush'], show: (v) => `${short(v)} 位` },
+  room: { label: '混响', hint: '混响发送', min: 0, max: 1, curve: 1, otherwise: 0, names: ['room'], show: short },
+  delay: { label: '延迟', hint: '延迟发送', min: 0, max: 1, curve: 1, otherwise: 0, names: ['delay'], show: short },
+  gain: { label: '音量', hint: '声音的音量', min: 0, max: 2, curve: 2, otherwise: 0.8, names: ['gain'], show: short },
+  pan: { label: '声像', hint: '声像　0.5 居中', min: 0, max: 1, curve: 1, otherwise: 0.5, names: ['pan'], show: short },
 }
 
 export const GROUPS: { label: string; knobs: KnobName[] }[] = [

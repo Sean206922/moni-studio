@@ -3,7 +3,7 @@ import { MOD } from './keys'
 import type { Session, SessionState } from './session'
 
 const GRID_NAMES: Record<number, string> = { [1 / 16]: '1/16', [1 / 8]: '1/8', [1 / 4]: '1/4', 1: '1 小节', 4: '4 小节' }
-const START = `空格 播放　·　点轨道空白处 选新片段的位置　·　右键 更多操作　·　${MOD} 加滚轮 缩放`
+const START = `空格 播放　${MOD}+滚轮 缩放　右键 更多`
 
 /** Explains whatever is under the mouse or has the focus, so that the panels themselves need no explanations. */
 export function StatusBar({ session, state }: { session: Session; state: SessionState }) {
@@ -21,18 +21,18 @@ export function StatusBar({ session, state }: { session: Session; state: Session
   return (
     <footer className="status">
       <span className="hint">{hint ?? START}</span>
-      <span role="status">{busy > 0 && `正在渲染，还剩 ${busy} 个`}</span>
+      <span role="status">{busy > 0 && `渲染中 ${busy}`}</span>
       <Save state={state.save} />
-      <span data-hint="拖动和裁剪对齐到这个网格。放大时间线，网格会变细">网格 {GRID_NAMES[session.grid]}</span>
+      <span data-hint="吸附网格　随缩放变化">网格 {GRID_NAMES[session.grid]}</span>
     </footer>
   )
 }
 
 function Save({ state }: { state: SessionState['save'] }) {
-  if (typeof state === 'string') return <span data-hint="每次改动都会自动保存">{state === 'saved' ? '已保存' : '正在保存'}</span>
+  if (typeof state === 'string') return <span data-hint="自动保存">{state === 'saved' ? '已保存' : '保存中'}</span>
   return (
     <span className="unsaved" role="alert" data-hint={state.failed}>
-      没有保存，正在重试：{state.failed}
+      未保存，重试中：{state.failed}
     </span>
   )
 }

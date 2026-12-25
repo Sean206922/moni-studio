@@ -1,11 +1,15 @@
+import { Link2 } from 'lucide-react'
 import type { MouseEvent, PointerEvent } from 'react'
 import { audioNameOf, blockIdOf, secondsPerBar, type Clip, type Song } from '../shared/song'
+import { usesOf } from './arrange'
+import { clipHue } from './hue'
 import { COPY_KEY, FREE_KEY } from './keys'
 import type { Session, SessionState } from './session'
 import { Waveform } from './Waveform'
 
 interface Props {
   clip: Clip
+  track: number
   /** The song as it looks during a drag. */
   song: Song
   session: Session
@@ -20,7 +24,7 @@ interface Props {
   onMenu: (e: MouseEvent) => void
 }
 
-export function ClipView({ clip, song, session, state, selected, related, draft, onGrab, onSelect, onOpen, onMenu }: Props) {
+export function ClipView({ clip, track, song, session, state, selected, related, draft, onGrab, onSelect, onOpen, onMenu }: Props) {
   const { zoom } = state
   const id = blockIdOf(clip.src)
   const block = (id && state.blocks[id]) || null
@@ -29,13 +33,14 @@ export function ClipView({ clip, song, session, state, selected, related, draft,
   const unsaved = block && block.draft !== block.code
   const label = { waiting: id ? '等待渲染' : '载入中', rendering: '渲染中', failed: '出错', ready: '' }[status]
   const isTried = state.ai.proposal?.drafts.some((d) => d.id === id) ?? false
+  const uses = id ? usesOf(song, clip.src) : []
   const width = Math.max(2, clip.bars * zoom - 1)
   return (
     <button
       disabled={draft}
-      className={`clip ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}`}
+      className={`clip ${clipHue(clip, track)} ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}`}
       aria-pressed={selected}
-      data-hint={`拖动移动，按住 ${COPY_KEY} 复制，按住 ${FREE_KEY} 不吸附网格。Shift 点击多选。拖左右边缘${id ? '裁剪或循环' : '裁剪'}。双击${id ? '编辑代码' : '看文件信息'}`}
+      data-hint={`${uses.length > 1 ? `${uses.length} 个片段共用 ${id}　` : ''}${COPY_KEY} 拖动复制　${FREE_KEY} 忽略网格　拖边缘${id ? '裁剪或循环' : '裁剪'}　F2 重命名`}
       style={{ left: (clip.startBar - 1) * zoom, width }}
       onPointerDown={onGrab}
       // The mouse selects on the way down. This is for the keyboard.
@@ -45,7 +50,12 @@ export function ClipView({ clip, song, session, state, selected, related, draft,
     >
       <span className="clip-title">
         <span>
-          {id ?? audioNameOf(clip.src)}
+          {clip.name ?? id ?? audioNameOf(clip.src)}
+          {uses.length > 1 && (
+            <small>
+              <Link2 size={11} /> {uses.findIndex((c) => c.id === clip.id) + 1}/{uses.length}
+            </small>
+          )}
           {(label || unsaved || isTried) && <em>{isTried ? '草稿' : unsaved ? '未应用' : label}</em>}
         </span>
       </span>

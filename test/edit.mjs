@@ -174,7 +174,7 @@ try {
   const tone = Array.from({ length: 3 * 44100 }, (_, i) => 0.5 * Math.cos(i / 20))
   await dropFiles([asFile('My Vocal.wav', pcm16(tone)), asFile('notes.txt', [1])], 1, 21)
   await becomes(clips(1), [['chords', 1, 16, 0], ['My-Vocal', 21, 1.5, 0]])
-  await page.getByText('没有导入 notes.txt：读不出声音').waitFor()
+  await page.getByText('无法导入 notes.txt').waitFor()
   assert.deepEqual(await readFile(path.join(song, 'audio/My-Vocal.wav')), pcm16(tone))
   await drag(clip(1, 1), { edge: 'end', bars: 3 })
   await drag(clip(1, 1), { edge: 'start', bars: 0.5 })

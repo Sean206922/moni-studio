@@ -35,9 +35,9 @@ export class Assistant {
       for (let turn = 0; turn < MAX_TURNS * blocks; turn++) {
         const { content, stop_reason } = await this.send(this.messages, signal)
         const calls = content.filter((block) => block.type === 'tool_use')
-        if (stop_reason === 'refusal') throw new Error('Claude 拒绝了这个请求，换个说法试试')
-        if (stop_reason === 'max_tokens') throw new Error('Claude 写得太长，没有写完。把要求拆小一点再试')
-        if (stop_reason !== (calls.length > 0 ? 'tool_use' : 'end_turn')) throw new Error(`Claude 中途停下了（${stop_reason}），再试一次`)
+        if (stop_reason === 'refusal') throw new Error('Claude 拒绝了这个请求')
+        if (stop_reason === 'max_tokens') throw new Error('回复过长，未完成。请缩小范围重试')
+        if (stop_reason !== (calls.length > 0 ? 'tool_use' : 'end_turn')) throw new Error(`Claude 中断（${stop_reason}），请重试`)
         this.messages.push({ role: 'assistant', content })
         if (calls.length === 0) return content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n').trim()
 
@@ -52,7 +52,7 @@ export class Assistant {
         }
         this.messages.push({ role: 'user', content: results })
       }
-      throw new Error('来回试了太多次，先停下了。把要求说得具体一点再试')
+      throw new Error('尝试次数过多，已停止')
     } catch (e) {
       this.messages.length = before
       throw e

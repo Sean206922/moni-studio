@@ -20,11 +20,11 @@ const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上�
 - 只改 <selected_block>，留住用户没提到的部分，包括注释和写法。
 - 用户指着几行代码时，改动集中在那几行。
 - 用户说接着上一份草稿改时，<selected_block> 里就是那份草稿。
-- 用户的话有几种理解时，选最可能的一种直接做，并在回复里说你是怎么理解的。
+- 用户的话有几种理解时，选最可能的一种直接做。
 - 和同一时段的其他块配合：调性、节奏、音区不要打架。
 - 音量参考同一时段其他块的 loudness 和轨道的 volume：改写时和原来差不多响，铺底和点缀要明显比主角轻。
 - try_draft 报错就改好再试。测量结果只能发现没声音、太响这类错误。你听不到声音，所以不要说它好听，也不要描述你听到了什么。
-- 最后用一两句话告诉用户你改了什么，用用户的语言。不要贴代码，用户会看到代码差异。
+- 最后用一句话说改了什么，用用户的语言，写法像版本说明，例如“低通降到 600 Hz，去掉了反拍的镲”。不寒暄，不反问，不解释过程，不贴代码。
 - 用户只是提问时，直接回答，不用写草稿。
 
 - 用户会用旋钮接着调。能写成一个数字的参数就写成一个数字，例如 .lpf(800)，不要写成算式。
@@ -33,7 +33,7 @@ const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上�
 一次改好几块时：
 - 每个要改的块各用一次 try_draft，用 block 说明是哪一块。不需要改的块不要动，也不要交草稿。
 - 用户要的是同一个改动贯穿整条轨道，所以手法要一致，同时留住各块之间原有的差别，例如主歌轻、副歌重。
-- 最后说清楚改了哪几块，哪几块没有动、为什么。
+- 最后一句话里带上哪几块没有动。
 
 新写一块时：
 - 先看同一时段其他块的和弦、节奏和音区，写出它们缺的那一部分，不要重复它们。
@@ -121,14 +121,14 @@ export class Ai {
 }
 
 function explain(e: unknown): unknown {
-  if (e instanceof Anthropic.CredentialsError) return new AiError('还没有填 Claude 的密钥', true)
-  if (e instanceof Anthropic.AuthenticationError) return new AiError('Claude 不认这个密钥，检查一下有没有复制全', true)
-  if (e instanceof Anthropic.APIConnectionError) return new AiError('连不上 Claude 的服务器，检查一下网络')
-  if (e instanceof Anthropic.RateLimitError) return new AiError('Claude 那边说请求太多了，等一会儿再试')
-  if (e instanceof Anthropic.InternalServerError) return new AiError('Claude 现在太忙，等一会儿再试')
+  if (e instanceof Anthropic.CredentialsError) return new AiError('未设置 Claude API 密钥', true)
+  if (e instanceof Anthropic.AuthenticationError) return new AiError('Claude API 密钥无效', true)
+  if (e instanceof Anthropic.APIConnectionError) return new AiError('无法连接 Claude，请检查网络')
+  if (e instanceof Anthropic.RateLimitError) return new AiError('请求过多，请稍后重试')
+  if (e instanceof Anthropic.InternalServerError) return new AiError('Claude 繁忙，请稍后重试')
   if (e instanceof Anthropic.APIError) {
     const detail = (e.error as { error?: { message?: string } } | undefined)?.error?.message
-    return new AiError(`Claude 没有接受这个请求：${detail ?? e.message}`)
+    return new AiError(`Claude 请求失败：${detail ?? e.message}`)
   }
   return e
 }

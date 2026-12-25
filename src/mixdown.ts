@@ -17,7 +17,7 @@ export async function mixdown(song: Song, sounds: ReadonlyMap<string, AudioBuffe
   const cues = planCues(song, (src) => sounds.get(src)?.duration, 0)
   const effects = song.tracks.map((track) => effectsIn(track.fx))
   const seconds = Math.max(0, ...cues.map((c) => c.at + (c.length ?? sounds.get(c.src)!.duration - c.offset) + ringOut(effects[c.track]!, song.bpm)))
-  if (seconds === 0) throw new Error('没有可导出的声音。先在时间线上放一个片段')
+  if (seconds === 0) throw new Error('时间线上没有可导出的声音')
   const context = new OfflineAudioContext(2, Math.ceil(seconds * SAMPLE_RATE), SAMPLE_RATE)
   const gains = trackGains(song)
   const strips = song.tracks.map((track, i) => {

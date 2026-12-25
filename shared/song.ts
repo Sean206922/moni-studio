@@ -22,6 +22,10 @@ export interface Track {
 
 export interface Clip {
   id: string
+  /** Set by the user. Without it, a clip is called after its code or its file. */
+  name?: string
+  /** One of `HUES`. Without it, the clip has the color of its track. */
+  color?: number
   /** `blocks/<id>.js` for code, `audio/<name>.wav` for a sound from outside. */
   src: string
   startBar: number
@@ -34,6 +38,9 @@ export interface Clip {
 export const newId = () => crypto.randomUUID().slice(0, 8)
 
 export const MAX_BLOCK_BARS = 8
+
+/** How many colors there are, for tracks and clips. */
+export const HUES = 6
 
 export const secondsPerBar = (bpm: number) => 240 / bpm
 
@@ -109,6 +116,8 @@ export function parseSong(data: unknown): Song {
           src,
           startBar: number(c.startBar, `${where}.startBar`, 1, 10_000),
           bars: number(c.bars, `${where}.bars`, 1 / 64, 10_000),
+          ...(c.name !== undefined && { name: string(c.name, `${where}.name`) }),
+          ...(c.color !== undefined && { color: number(c.color, `${where}.color`, 0, HUES - 1) }),
         }
         const offset = number(c.offset ?? 0, `${where}.offset`, 0, 10_000)
         return offset > 0 ? { ...clip, offset } : clip

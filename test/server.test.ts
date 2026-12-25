@@ -137,7 +137,7 @@ it('makes and opens songs, and remembers the last one', async () => {
   const songs = async () => JSON.parse((await call('GET', '/api/songs')).body.toString()) as { id: string; name: string; open: boolean }[]
   expect(await songs()).toMatchObject([{ name: 'song', open: true }])
   expect((await call('POST', '/api/new-song', { body: ' 夜 车 ' })).status).toBe(200)
-  expect(await songs()).toMatchObject([{ name: 'song', open: false }, { name: '夜 车', open: true }])
+  expect(await songs()).toMatchObject([{ name: '夜 车', open: true }, { name: 'song', open: false }])
   for (const name of ['夜 车', '../x', 'a/b', ' ']) expect((await call('POST', '/api/new-song', { body: name })).status, name).toBe(400)
   // The page of the first song still saves into the first song.
   expect(JSON.parse((await call('GET', '/api/project')).body.toString()).name).toBe('song')

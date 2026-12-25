@@ -10,6 +10,8 @@ export interface SongEntry {
   /** Where it is, if another song has the same name. */
   place?: string
   open: boolean
+  /** When it was last changed, in milliseconds. */
+  changed: number
 }
 
 /** The songs this computer has, and which one is open. New songs go to one folder, like in other music software. */
@@ -44,31 +46,35 @@ export class Library {
     return [...this.projects.values()].find((project) => isIt(this.tokenOf(project)))
   }
 
+  /** The one that was changed last comes first. */
   async list(): Promise<SongEntry[]> {
-    const dirs = await this.dirs()
+    const songs = await this.songs()
+    songs.sort((a, b) => b.changed - a.changed)
+    const dirs = songs.map(({ dir }) => dir)
     const names = dirs.map((dir) => path.basename(dir))
     return dirs.map((dir, i) => ({
       id: idOf(dir),
       name: names[i]!,
       open: dir === this.current.dir,
+      changed: songs[i]!.changed,
       ...(names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!) && { place: path.dirname(dir) }),
     }))
   }
 
   async select(id: string) {
-    const dir = (await this.dirs()).find((d) => idOf(d) === id)
-    if (!dir) throw new Error('找不到这首歌，它的文件夹可能被移走了')
+    const dir = (await this.songs()).find(({ dir }) => idOf(dir) === id)?.dir
+    if (!dir) throw new Error('找不到这首歌的文件夹')
     await this.use(dir)
   }
 
   async create(wanted: string) {
     const name = wanted.trim().replace(/\s+/g, ' ')
     // The same letters as in file names of blocks, plus spaces: safe on every system.
-    if (!isBlockId(name.replaceAll(' ', '-'))) throw new Error('歌名只能用文字、数字、空格、- 和 _，最长 64 个字')
+    if (!isBlockId(name.replaceAll(' ', '-'))) throw new Error('歌名只能包含文字、数字、空格、- 和 _')
     const dir = path.join(this.songsDir, name)
     await mkdir(this.songsDir, { recursive: true })
     await mkdir(dir).catch((e: NodeJS.ErrnoException) => {
-      throw e.code === 'EEXIST' ? new Error(`已经有一首叫“${name}”的歌，换个名字`) : e
+      throw e.code === 'EEXIST' ? new Error(`“${name}”已存在`) : e
     })
     await this.use(dir)
   }
@@ -80,11 +86,11 @@ export class Library {
     await writeFile(path.join(this.settingsDir, 'last-song'), dir)
   }
 
-  private async dirs() {
+  private async songs() {
     const names = await readdir(this.songsDir).catch(() => [])
     const all = [...new Set([...this.extra, ...names.map((name) => path.join(this.songsDir, name))])]
-    const isSong = await Promise.all(all.map((dir) => stat(path.join(dir, 'song.json')).then(() => true, () => false)))
-    return all.filter((_, i) => isSong[i])
+    const found = await Promise.all(all.map((dir) => stat(path.join(dir, 'song.json')).then(({ mtimeMs }) => [{ dir, changed: mtimeMs }], () => [])))
+    return found.flat()
   }
 }
 

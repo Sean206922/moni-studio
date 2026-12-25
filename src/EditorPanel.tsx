@@ -8,6 +8,7 @@ import { audioNameOf, blockIdOf, MAX_BLOCK_BARS } from '../shared/song'
 import { AddHere } from './AddHere'
 import { CodeEditor } from './CodeEditor'
 import type { Proposal } from './coauthor'
+import { clipHue, trackHue } from './hue'
 import { MOD } from './keys'
 import { KnobPanel } from './KnobPanel'
 import { voicesOf, type Span } from './knobs'
@@ -18,8 +19,10 @@ import { NO_EFFECTS, readEffects, TRACK_KNOBS } from './trackEffects'
 const LENGTHS = Array.from({ length: MAX_BLOCK_BARS }, (_, i) => i + 1)
 
 export function EditorPanel({ session, state }: { session: Session; state: SessionState }) {
+  const selected = session.selectedClip
+  const hue = selected ? clipHue(selected.clip, selected.ref.track) : trackHue(state.track)
   return (
-    <section className="code" aria-label="编辑器" hidden={!state.panels.editor}>
+    <section className={`code ${hue}`} aria-label="编辑器" hidden={!state.panels.editor}>
       <Divider session={session} height={state.panels.height} />
       <Content session={session} state={state} />
     </section>
@@ -34,7 +37,7 @@ function Content({ session, state }: { session: Session; state: SessionState }) 
   if (!clip)
     return (
       <div className="nothing">
-        <p>新片段放在：{session.target.title}</p>
+        <p>{session.target.title}</p>
         <AddHere session={session} />
       </div>
     )
@@ -56,8 +59,8 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
   return (
     <>
       <div className="code-bar">
-        <NameField name={id} label="代码块名称" hint="点击改名。文件名跟着变" onRename={(name) => session.renameBlock(id, name)} />
-        <label data-hint="代码块的长度，最长 8 小节。片段拉得更长就会循环">
+        <NameField name={id} label="代码块名称" hint="代码块名称" onRename={(name) => session.renameBlock(id, name)} />
+        <label data-hint="代码块长度　片段更长时循环">
           长度{' '}
           <select value={state.song.blocks[id]!.bars} onChange={(e) => session.setBlockBars(id, Number(e.target.value))}>
             {LENGTHS.map((n) => (
@@ -71,7 +74,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
           <span>
             {uses} 个片段共用
             {picked < uses && (
-              <button className="plain" data-hint="给选中的片段一份自己的代码，改它不影响另外几个" onClick={() => session.separateSelected()}>
+              <button className="plain" data-hint="复制一份代码，只用于选中的片段" onClick={() => session.separateSelected()}>
                 {picked > 1 ? `选中的 ${picked} 个设为独立` : '设为独立'}
               </button>
             )}
@@ -80,7 +83,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
         <span className="code-state">
           {changed ? '未应用' : block.status === 'rendering' && '渲染中'}
           {changed && (
-            <button className="plain" data-hint="丢掉没有应用的改动" onClick={() => session.edit(id, block.code)}>
+            <button className="plain" data-hint="放弃未应用的改动" onClick={() => session.edit(id, block.code)}>
               还原
             </button>
           )}
@@ -88,7 +91,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
         <button
           className="plain"
           disabled={!session.canExport(id)}
-          data-hint="导出带代码的 WAV。别的软件能直接用，拖回这里还能改代码"
+          data-hint="导出 WAV　内含代码，可再次导入编辑"
           onClick={() => session.exportBlock(id)}
         >
           导出代码块
@@ -96,7 +99,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
         <button
           className="apply"
           disabled={!changed && block.status !== 'failed'}
-          data-hint={`保存代码，只重新渲染这个代码块　${MOD} Enter`}
+          data-hint={`应用并渲染　${MOD} Enter`}
           onClick={() => session.apply(id)}
         >
           应用 <kbd>{MOD} Enter</kbd>
@@ -120,16 +123,16 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
       {block.error && !changed && (
         <p className="code-error" role="alert">
           {block.error}
-          {session.sounds.has(src) && <small>时间线上仍是上一版的声音</small>}
+          {session.sounds.has(src) && <small>播放的是上一版</small>}
           <button
             className="plain"
             disabled={state.ai.step !== null}
             onClick={() => {
               session.showPanel('agent', true)
-              void session.ai.ask({ text: '这段代码报错了。修好它，听感尽量不变' })
+              void session.ai.ask({ text: '修复报错，声音不变' })
             }}
           >
-            让 Agent 修
+            用 Agent 修复
           </button>
         </p>
       )}
@@ -142,16 +145,15 @@ function Many({ srcs, session }: { srcs: string[]; session: Session }) {
   const ids = srcs.flatMap((src) => blockIdOf(src) ?? [])
   const outside = srcs.length - ids.length
   const clips = session.pickedClips
-  const track = session.state.song.tracks[session.state.track]!
   return (
     <>
       <div className="code-bar">
         <strong>
           {clips.length} 个片段，{ids.length} 个代码块
         </strong>
-        {outside > 0 && <span>{outside} 个导入的音频没有代码，要用轨道效果</span>}
-        <button className="plain push" data-hint="对整条轨道起作用，导入的音频也算" onClick={() => session.showEffects(session.state.track)}>
-          {track.name}的轨道效果
+        {outside > 0 && <span>另有 {outside} 个音频片段</span>}
+        <button className="plain push" data-hint="整条轨道的效果" onClick={() => session.showEffects(session.state.track)}>
+          轨道效果
         </button>
       </div>
       {ids.length > 0 ? (
@@ -161,7 +163,7 @@ function Many({ srcs, session }: { srcs: string[]; session: Session }) {
               <section key={id}>
                 <button
                   className="plain"
-                  data-hint="只打开这一个代码块"
+                  data-hint="单独打开"
                   onClick={() => session.pick(clips.filter(({ src }) => blockIdOf(src) === id).map((c) => c.id))}
                 >
                   {id}
@@ -174,7 +176,7 @@ function Many({ srcs, session }: { srcs: string[]; session: Session }) {
         </div>
       ) : (
         <div className="nothing">
-          <p>选中的都是导入的音频。要一起处理它们，用轨道效果</p>
+          <p>音频片段没有代码</p>
         </div>
       )}
     </>
@@ -211,11 +213,10 @@ function TrackEffects({ session, state }: { session: Session; state: SessionStat
   return (
     <>
       <div className="code-bar">
-        <strong>{track.name}的轨道效果</strong>
-        <span>对这条轨道上的一切起作用，包括导入的音频</span>
+        <strong>{track.name} · 轨道效果</strong>
         {blocks > 0 && (
-          <button className="plain push" data-hint="选中这条轨道的全部片段，直接改它们代码里的包络、音量和效果" onClick={() => session.pickAll({ track: state.track })}>
-            改里面的 {blocks} 个代码块
+          <button className="plain push" data-hint="选择轨道上的全部片段" onClick={() => session.pickAll({ track: state.track })}>
+            编辑 {blocks} 个代码块
           </button>
         )}
       </div>
@@ -243,8 +244,8 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
     <>
       <div className="code-bar draft-bar">
         <strong>{isMany ? `${drafts.length} 个代码块` : `${id}.js`}</strong>
-        <span>{piece.before === null ? '新片段的草稿' : task.isNew ? '草稿，只改这一处' : '草稿'}</span>
-        <div className="ab" role="group" aria-label="对比试听" data-hint="播放歌曲，来回切换对比。两版已调到同样响度">
+        <span>{piece.before === null ? '新片段' : task.isNew ? '仅此片段' : '草稿'}</span>
+        <div className="ab" role="group" aria-label="对比试听" data-hint="A/B 对比　响度已匹配">
           {(['before', 'after'] as const).map((version) => (
             <button
               key={version}
@@ -258,13 +259,13 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
         </div>
         {amount >= 0.5 && (
           <span>
-            草稿{louder! > 0 ? '响' : '轻'} {amount.toFixed(1)} dB，试听时已拉平
+            {louder! > 0 ? '+' : '−'}{amount.toFixed(1)} dB，试听已匹配
           </span>
         )}
-        <button className="plain push" disabled={busy} data-hint={`丢掉草稿，歌曲不变　${MOD} Shift Backspace`} onClick={() => session.ai.reject()}>
+        <button className="plain push" disabled={busy} data-hint={`拒绝草稿　${MOD} Shift Backspace`} onClick={() => session.ai.reject()}>
           {isMany ? '全部拒绝' : '拒绝'}
         </button>
-        <button className="apply" disabled={busy} data-hint={`写进工程　${MOD} Enter`} onClick={() => session.ai.accept()}>
+        <button className="apply" disabled={busy} data-hint={`接受草稿　${MOD} Enter`} onClick={() => session.ai.accept()}>
           {isMany ? '全部接受' : '接受'} <kbd aria-hidden>{MOD} Enter</kbd>
         </button>
       </div>
@@ -277,8 +278,8 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
               </button>
             ))}
           </div>
-          <button className="plain" disabled={busy} data-hint={`${id} 保持原样，其余的草稿还在`} onClick={() => session.ai.drop(id)}>
-            不改 {id}
+          <button className="plain" disabled={busy} data-hint={`从草稿中移除 ${id}`} onClick={() => session.ai.drop(id)}>
+            排除 {id}
           </button>
         </div>
       )}
@@ -300,7 +301,7 @@ function Divider({ session, height }: { session: Session; height: number }) {
       aria-label="编辑器的高度"
       aria-valuenow={height}
       tabIndex={0}
-      data-hint="拖动改变编辑器的高度"
+      data-hint="调整编辑器高度"
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId)
         from.current = e.clientY + height
@@ -348,12 +349,12 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
           <>
             <strong>{audioNameOf(src)}</strong>
             <br />
-            导入的音频{sound && `，${sound.duration.toFixed(1)} 秒`}。可以移动、裁剪和分割，原文件不会改动
+            音频{sound && ` · ${sound.duration.toFixed(1)} 秒`}
           </>
         )}
       </p>
-      <button className="plain" data-hint="Agent 改不了导入的音频，但可以在同一段时间另写一条轨道" onClick={() => session.goToAgent()}>
-        让 Agent 写一段配它
+      <button className="plain" data-hint="在新轨道上编写同一段" onClick={() => session.goToAgent()}>
+        用 Agent 配一轨
       </button>
     </div>
   )

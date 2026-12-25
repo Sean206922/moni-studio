@@ -1,5 +1,7 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { ChevronDown, ChevronRight, PanelRightClose, SlidersVertical } from 'lucide-react'
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { GROUPS, KNOBS, placeOf, voicesOf, type KnobName, type Part, type Span, type Voice } from './knobs'
+import { EnvelopeView, FilterView } from './KnobViews'
 import type { Session } from './session'
 
 const TURN = 270
@@ -25,8 +27,20 @@ interface Sound extends Part {
   settings: Voice['settings']
 }
 
+/** Folded away, the panel leaves a narrow bar at the same edge, like a device in Ableton Live. */
+export function KnobPanel(props: Props) {
+  const { session } = props
+  if (session.state.panels.knobs) return <Rack {...props} />
+  return (
+    <button className="rack-bar" aria-expanded={false} data-hint="展开旋钮　B" onClick={() => session.showPanel('knobs', true)}>
+      <SlidersVertical size={14} />
+      <span>旋钮</span>
+    </button>
+  )
+}
+
 /** The usual controls of a synth, for code. They stand beside it and always say what it says. */
-export function KnobPanel({ session, ids, only, voice = null, onVoice, onShow }: Props) {
+function Rack({ session, ids, only, voice = null, onVoice, onShow }: Props) {
   const [name, setName] = useState<string | null>(null)
   const isOne = ids.length === 1
   const read = ids.map((id) => ({ id, voices: voicesOf(session.codeAt(id)) }))
@@ -41,33 +55,56 @@ export function KnobPanel({ session, ids, only, voice = null, onVoice, onShow }:
   const shown = chosen.length > 0 ? chosen : sounds
   const groups = GROUPS.map(({ label, knobs }) => ({ label, knobs: knobs.filter((knob) => !only || only.includes(knob)) })).filter(({ knobs }) => knobs.length > 0)
 
-  if (broken.length > 0 && sounds.length === 0) return <div className="knobs empty">代码里有一处没有写完，写完旋钮就回来</div>
-  if (sounds.length === 0) return <div className="knobs empty">这段代码里还没有声音</div>
+  const { folded } = session.state.panels
+  const fold = (label: string) =>
+    session.setPanels({ folded: folded.includes(label) ? folded.filter((other) => other !== label) : [...folded, label] })
   return (
     <div className="knobs" role="group" aria-label="旋钮">
-      {chips.length > 1 && (
-        <div className="chips" role="group" aria-label="调哪个声音">
-          <button aria-pressed={shown.length === sounds.length} data-hint="旋钮对这里所有的声音一起起作用" onClick={() => (isOne ? onVoice?.(null) : setName(null))}>
+      <div className="rack-top">
+        <div className="chips" role="group" aria-label="声音" hidden={chips.length < 2}>
+          <button aria-pressed={shown.length === sounds.length} data-hint="全部声音" onClick={() => (isOne ? onVoice?.(null) : setName(null))}>
             全部
           </button>
           {chips.map(({ key, label, on, pick }) => (
-            <button key={key} aria-pressed={on} data-hint={isOne ? '只调这个声音' : `只调选中的代码块里的 ${label}`} onClick={pick}>
+            <button key={key} aria-pressed={on} data-hint={`只调整 ${label}`} onClick={pick}>
               {label}
             </button>
           ))}
         </div>
-      )}
-      <div className="knob-groups">
-        {groups.map(({ label, knobs }) => (
-          <fieldset key={label}>
-            <legend>{label}</legend>
-            {knobs.map((knob) => (
-              <KnobView key={knob} session={session} knob={knob} sounds={shown} onShow={onShow} />
-            ))}
-          </fieldset>
-        ))}
+        <button className="icon push" aria-label="收起旋钮" data-hint="收起旋钮　B" onClick={() => session.showPanel('knobs', false)}>
+          <PanelRightClose size={14} />
+        </button>
       </div>
-      {broken.length > 0 && <small>{broken.join('、')} 里有代码没有写完，这次不会改到</small>}
+      {sounds.length === 0 ? (
+        <p className="no-knobs">{broken.length > 0 ? '代码有语法错误' : '没有声音'}</p>
+      ) : (
+        <div className="devices">
+          {groups.map(({ label, knobs }) => {
+            const isOpen = !folded.includes(label)
+            const isUsed = shown.some(({ settings }) => knobs.some((knob) => settings[knob].kind === 'set' || settings[knob].kind === 'code'))
+            const Icon = isOpen ? ChevronDown : ChevronRight
+            return (
+              <section key={label} className="device" aria-label={label}>
+                <button className="device-title" aria-expanded={isOpen} data-hint={isOpen ? `收起${label}` : `展开${label}`} onClick={() => fold(label)}>
+                  <i className={isUsed ? 'lamp on' : 'lamp'} />
+                  {label}
+                  <Icon size={12} />
+                </button>
+                {isOpen && label === '包络' && <EnvelopeView voices={shown} />}
+                {isOpen && label === '滤波' && <FilterView voices={shown} />}
+                {isOpen && (
+                  <div className="device-knobs">
+                    {knobs.map((knob) => (
+                      <KnobView key={knob} session={session} knob={knob} sounds={shown} onShow={onShow} />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      )}
+      {broken.length > 0 && sounds.length > 0 && <small>{broken.join('、')} 有语法错误</small>}
     </div>
   )
 }
@@ -90,15 +127,16 @@ function KnobView({ session, knob, sounds, onShow }: { session: Session; knob: K
     return (
       <div className="knob off">
         <button
+          className="dial"
           disabled={!first || !onShow}
           aria-label={`${label}：由代码控制`}
-          data-hint={first ? `${label}在代码里是花样或算式，拧旋钮会毁掉它。${onShow ? '点击看是哪一处' : ''}` : `这个声音没有${label}`}
+          data-hint={first ? `${label}由代码控制${onShow ? '　点击定位' : ''}` : `此声音没有${label}`}
           onClick={() => first?.kind === 'code' && onShow?.(first.at)}
         >
-          {first ? '代码' : '无'}
+          <Cap place={null} />
         </button>
         <span>{label}</span>
-        <output />
+        <output>{first ? '代码' : '–'}</output>
       </div>
     )
   }
@@ -129,7 +167,7 @@ function KnobView({ session, knob, sounds, onShow }: { session: Session; knob: K
     e.preventDefault()
     e.stopPropagation()
   }
-  const kept = byCode.length > 0 ? `。${byCode.length} 个声音的${label}由代码控制，不会动` : ''
+  const kept = byCode.length > 0 ? `　${byCode.length} 个由代码控制` : ''
   return (
     <div className={isWritten ? 'knob' : 'knob unwritten'}>
       <div
@@ -141,7 +179,7 @@ function KnobView({ session, knob, sounds, onShow }: { session: Session; knob: K
         aria-valuemax={100}
         aria-valuenow={Math.round(middle * 100)}
         aria-valuetext={readout}
-        data-hint={`${hint}。上下拖动，Shift 微调，双击从代码里去掉${kept}`}
+        data-hint={`${hint}　Shift 微调　双击复位${kept}`}
         onPointerDown={(e: PointerEvent<HTMLElement>) => {
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -160,15 +198,26 @@ function KnobView({ session, knob, sounds, onShow }: { session: Session; knob: K
         onDoubleClick={() => session.clearKnob(parts, knob)}
         onKeyDown={onKeyDown}
       >
-        <svg viewBox="0 0 40 40" aria-hidden>
-          <path className="way" d={arc(0, 1)} />
-          <path className="amount" d={low === high ? arc(...ordered(placeOf(knob, isWay(knob) ? otherwise : KNOBS[knob].min), places[1])) : arc(...places)} />
-          <line x1="20" y1="20" {...point(middle, 11)} />
-        </svg>
+        <Cap place={middle} lit={low === high ? ordered(placeOf(knob, isWay(knob) ? otherwise : KNOBS[knob].min), places[1]) : [...places]} />
       </div>
       <span>{label}</span>
       <output>{readout}</output>
     </div>
+  )
+}
+
+/** A ring that lights up as far as the value goes, and in it the cap with its mark. */
+function Cap({ place, lit }: { place: number | null; lit?: [number, number] }) {
+  return (
+    <>
+      <svg viewBox="0 0 40 40" aria-hidden>
+        <path className="way" d={arc(0, 1)} />
+        {lit && lit[1] - lit[0] > 0.002 && <path className="amount" d={arc(...lit)} />}
+      </svg>
+      <i className="cap" style={{ '--turn': `${((place ?? 0.5) - 0.5) * TURN}deg` } as CSSProperties}>
+        {place !== null && <b />}
+      </i>
+    </>
   )
 }
 
@@ -187,6 +236,6 @@ function point(place: number, radius: number) {
 }
 
 function arc(from: number, to: number): string {
-  const [a, b] = [point(from, 16), point(to, 16)]
-  return `M ${a.x2} ${a.y2} A 16 16 0 ${(to - from) * TURN > 180 ? 1 : 0} 1 ${b.x2} ${b.y2}`
+  const [a, b] = [point(from, 17.5), point(to, 17.5)]
+  return `M ${a.x2} ${a.y2} A 17.5 17.5 0 ${(to - from) * TURN > 180 ? 1 : 0} 1 ${b.x2} ${b.y2}`
 }

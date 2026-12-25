@@ -36,7 +36,7 @@ export class Renderer {
       )
       answered = true
       if (message.type === 'failed') throw new Error(message.error)
-      if (message.type !== 'done' || !isAudio(message)) throw new Error('渲染结果读不出来。再应用一次试试')
+      if (message.type !== 'done' || !isAudio(message)) throw new Error('渲染失败，请重试')
       return message
     } finally {
       room.frame.remove()
@@ -54,7 +54,7 @@ export class Renderer {
     return new Promise((resolve, reject) => {
       this.stop = reject
       const timer = setTimeout(
-        () => reject(new Error(`渲染超过 ${TIME_LIMIT / 1000} 秒，已停止。检查有没有死循环，或者同时发声的音太多`)),
+        () => reject(new Error(`渲染超过 ${TIME_LIMIT / 1000} 秒，已停止。可能有死循环，或同时发声的音过多`)),
         TIME_LIMIT,
       )
       work.then(resolve, reject).finally(() => clearTimeout(timer))
@@ -65,7 +65,9 @@ export class Renderer {
 function openRoom(site: number): Room {
   const frame = document.createElement('iframe')
   frame.sandbox.add('allow-scripts')
-  frame.hidden = true
+  frame.className = 'room'
+  frame.tabIndex = -1
+  frame.ariaHidden = 'true'
   frame.src = `http://room-${site}.localhost:${location.port}/room.html`
   document.body.append(frame)
   return { frame, ready: nextMessage(frame).then(() => {}) }

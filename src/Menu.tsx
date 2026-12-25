@@ -4,6 +4,8 @@ export interface MenuItem {
   label: string
   keys?: string
   disabled?: boolean
+  /** Shows a field of this color instead of the label. */
+  swatch?: string
   run: () => void
 }
 
@@ -48,7 +50,7 @@ export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => voi
       e.preventDefault()
       return leave()
     }
-    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
     if (!step) return
     e.preventDefault()
     const items = [...box.current!.querySelectorAll<HTMLElement>('button:enabled')]
@@ -59,18 +61,20 @@ export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => voi
   return (
     <div ref={box} className="menu" role="menu" onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
       {groups.map((items, i) => (
-        <div key={i} role="group">
-          {items.map(({ label, keys, disabled, run }) => (
+        <div key={i} role="group" className={items[0]?.swatch ? 'swatches' : undefined}>
+          {items.map(({ label, keys, disabled, swatch, run }) => (
             <button
               key={`${label} ${keys}`}
               role="menuitem"
+              className={swatch}
+              aria-label={swatch && label}
               disabled={disabled}
               onClick={() => {
                 leave()
                 run()
               }}
             >
-              {label}
+              {!swatch && label}
               {keys && <kbd>{keys}</kbd>}
             </button>
           ))}

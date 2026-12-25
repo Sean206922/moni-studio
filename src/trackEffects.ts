@@ -23,6 +23,8 @@ export function effectsIn(code = NO_EFFECTS): Effects {
 }
 
 const ROOM_SECONDS = 2
+/** Long enough that a change of the chain does not click. */
+const FADE_SECONDS = 0.02
 const FEEDBACK = 0.5
 /** The same rhythm as `.delay()` in a block. */
 const echoSeconds = (bpm: number) => (3 / 16) * secondsPerBar(bpm)
@@ -46,12 +48,13 @@ export class EffectChain {
     delay?: GainNode
     echo?: DelayNode
   } = {}
-  private nodes: AudioNode[] = []
+  /** The nodes as they are now. When they change, the ones before fade out beside the new ones. */
+  private chain?: { head: GainNode; end: GainNode; nodes: AudioNode[] }
 
   constructor(private readonly context: BaseAudioContext) {
     this.input = context.createGain()
     this.output = context.createGain()
-    this.input.connect(this.output)
+    this.build({})
   }
 
   set(effects: Effects, bpm: number) {
@@ -84,35 +87,53 @@ export class EffectChain {
 
   private build({ lpf, lpq = KNOBS.lpq.otherwise, hpf, distort, room = 0, delay = 0 }: Effects) {
     const { context } = this
-    this.input.disconnect()
-    for (const node of this.nodes) node.disconnect()
-    this.parts.distort?.shaper.disconnect()
-    this.nodes = []
+    const old = this.chain
+    const oldDistort = this.parts.distort
+    const now = context.currentTime
+    const head = context.createGain()
+    const end = context.createGain()
+    this.input.connect(head)
+    end.connect(this.output)
+    const tearDown = () => {
+      if (!old) return
+      this.input.disconnect(old.head)
+      for (const node of [...old.nodes, old.head, old.end]) node.disconnect()
+      oldDistort?.shaper.disconnect()
+    }
+    // Before the clock runs, as in an export, nothing is heard yet and nothing has to fade.
+    if (now > 0 && old) {
+      end.gain.setValueAtTime(0, now).linearRampToValueAtTime(1, now + FADE_SECONDS)
+      old.end.gain.cancelScheduledValues(now)
+      old.end.gain.setValueAtTime(old.end.gain.value, now).linearRampToValueAtTime(0, now + FADE_SECONDS)
+      setTimeout(tearDown, 200)
+    } else tearDown()
+    const nodes: AudioNode[] = []
+    this.chain = { head, end, nodes }
     this.parts = {}
     const add = <T extends AudioNode>(node: T, after: AudioNode) => {
       after.connect(node)
-      this.nodes.push(node)
+      nodes.push(node)
       return node
     }
-    let last: AudioNode = this.input
+    let last: AudioNode = head
     if (lpf !== undefined) last = this.parts.lpf = add(new BiquadFilterNode(context, { type: 'lowpass', frequency: lpf, Q: lpq }), last)
     if (hpf !== undefined) last = this.parts.hpf = add(new BiquadFilterNode(context, { type: 'highpass', frequency: hpf }), last)
     if (distort) {
       const after = context.createGain()
-      this.nodes.push(after)
+      nodes.push(after)
       this.shape(last, after, distort)
       last = after
     }
-    last.connect(this.output)
+    last.connect(end)
     if (room > 0) {
       const wet = (this.parts.room = add(new GainNode(context, { gain: room }), last))
-      add(new ConvolverNode(context, { buffer: roomFor(context) }), wet).connect(this.output)
+      add(new ConvolverNode(context, { buffer: roomFor(context) }), wet).connect(end)
     }
     if (delay > 0) {
       const wet = (this.parts.delay = add(new GainNode(context, { gain: delay }), last))
       const echo = (this.parts.echo = add(new DelayNode(context, { maxDelayTime: 3 }), wet))
       add(new GainNode(context, { gain: FEEDBACK }), echo).connect(echo)
-      echo.connect(this.output)
+      echo.connect(end)
     }
   }
 }

@@ -75,8 +75,8 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
       .map((id) => {
         const { draft, code, status } = state.blocks[id]!
         if (proposal) return null
-        if (draft !== code) return `${id} 有未应用的改动，先应用或还原`
-        return /waiting|rendering/.test(status) ? `${id} 渲染完就能发送` : null
+        if (draft !== code) return `${id} 有未应用的改动`
+        return /waiting|rendering/.test(status) ? `${id} 渲染中` : null
       })
       .find((reason) => reason !== null) ?? null
   const send = () => {
@@ -85,18 +85,18 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
     setText('')
   }
   const example = proposal
-    ? '接着改这份草稿，例如：再暗一点'
+    ? '继续修改'
     : mode === 'ask'
-      ? '只回答，不改歌，例如：这里为什么显得挤？'
+      ? '提问'
       : ids.length > 1
-        ? '一句话改这几个代码块，例如：都收短一点，副歌那块留着不动'
+        ? `修改 ${ids.length} 个代码块`
         : ids.length > 0
-        ? '描述要改什么，例如：更亮一点，节奏留空一些'
-        : '描述想要什么，例如：一层很轻的铺底'
+        ? `修改 ${ids[0]}`
+        : '描述新片段'
   return (
     <div className="ai-ask">
       <div className="ai-about">
-        <span className="target">{proposal ? `${proposal.drafts.length === 1 ? proposal.drafts[0]!.id : `${proposal.drafts.length} 个代码块`} 的草稿` : target.kind === 'block' ? `${target.id}.js` : target.title}</span>
+        <span className="target">{proposal ? `${proposal.drafts.length === 1 ? proposal.drafts[0]!.id : `${proposal.drafts.length} 个代码块`}  · 草稿` : target.kind === 'block' ? `${target.id}.js` : target.title}</span>
         {!proposal && pointed && (
           <span className="target">
             第 {pointed.from} 到 {pointed.to} 行
@@ -108,7 +108,7 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
         {!proposal && target.kind === 'place' && target.track && (
           <select
             aria-label="新片段的长度"
-            data-hint="新片段的长度，最长 8 小节"
+            data-hint="新片段长度"
             value={target.bars}
             onChange={(e) => session.setTargetBars(Number(e.target.value))}
           >
@@ -122,12 +122,12 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
         {!proposal && uses > 1 && (
           <select
             aria-label="改哪几处"
-            data-hint="几个片段共用这段代码。只改这一处，会给选中的片段一份自己的代码"
+            data-hint="修改范围　仅此片段会复制一份代码"
             value={onlyThis ? 'one' : 'all'}
             onChange={(e) => setOnlyThis(e.target.value === 'one')}
           >
-            <option value="all">改全部 {uses} 处</option>
-            <option value="one">只改这一处</option>
+            <option value="all">全部 {uses} 个片段</option>
+            <option value="one">仅此片段</option>
           </select>
         )}
       </div>
@@ -147,7 +147,7 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
       <div className="ai-buttons">
         <select
           aria-label="模式"
-          data-hint="Agent 会写草稿给你试听。Ask 只回答问题"
+          data-hint="Agent 编写和修改　Ask 只回答"
           value={mode}
           onChange={(e) => setMode(e.target.value as typeof mode)}
         >
@@ -175,11 +175,10 @@ function KeyForm({ reason, unsent, onSave }: { reason: string; unsent: boolean; 
     >
       <p>{reason}</p>
       <label>
-        Claude API 密钥
-        <input type="password" autoComplete="off" value={key} placeholder="sk-ant-…" onChange={(e) => setKey(e.target.value)} />
+        <input type="password" aria-label="Claude API 密钥" autoComplete="off" value={key} placeholder="sk-ant-…" onChange={(e) => setKey(e.target.value)} />
       </label>
       <small>
-        在 platform.claude.com 创建，按用量付费。只存在这台电脑的用户文件夹里，不进工程文件夹。
+        从 platform.claude.com 获取，按用量计费。仅保存在本机
       </small>
       <button className="apply" disabled={!key.trim()}>
         {unsent ? '保存并发送' : '保存'}

@@ -1,11 +1,11 @@
-import { PanelBottom, PanelRight, Pause, Play, Repeat, SkipBack, X } from 'lucide-react'
+import { PanelBottom, PanelLeft, PanelRight, Pause, Play, Repeat, SkipBack, X } from 'lucide-react'
 import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react'
 import { secondsPerBar } from '../shared/song'
 import { AgentPanel } from './AgentPanel'
+import { Browser } from './Browser'
 import { EditorPanel } from './EditorPanel'
 import { isTyping, MOD, nameOf } from './keys'
 import type { Session, SessionState } from './session'
-import { SongMenu } from './SongMenu'
 import { StatusBar } from './StatusBar'
 import { Timeline } from './Timeline'
 
@@ -32,7 +32,7 @@ export function App({ session }: { session: Session }) {
   const { panels, message } = state
   return (
     <div
-      className={`app${panels.editor ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}`}
+      className={`app${panels.browser ? '' : ' no-browser'}${panels.editor ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}`}
       style={{ '--editor': `${panels.height}px` } as CSSProperties}
     >
       <TopBar session={session} state={state} />
@@ -44,6 +44,7 @@ export function App({ session }: { session: Session }) {
           </button>
         </div>
       )}
+      <Browser session={session} state={state} />
       <Timeline session={session} state={state} />
       <EditorPanel session={session} state={state} />
       <AgentPanel session={session} state={state} />
@@ -64,6 +65,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
     m: () => current && session.changeTrack(track, { mute: !current.mute }),
     s: () => current && session.changeTrack(track, { solo: !current.solo }),
     e: () => session.showPanel('editor', !panels.editor),
+    b: () => session.showPanel('knobs', !panels.knobs),
     Delete: () => session.removeSelected(),
     Backspace: () => session.removeSelected(),
     ArrowLeft: () => session.nudgeSelected(-1, 0),
@@ -87,6 +89,7 @@ function anywhere(session: Session, key: string): (() => void) | undefined {
   const { ai, panels } = session.state
   const isThere = panels.agent && document.activeElement === document.querySelector('.ai textarea')
   if (key === 'mod i') return () => (isThere ? session.showPanel('agent', false) : session.goToAgent())
+  if (key === 'mod b') return () => session.showPanel('browser', !panels.browser)
   if (key === 'mod l' || key === 'mod k') return () => session.goToAgent()
   if (!ai.proposal) return
   if (key === 'mod Enter') return () => session.ai.accept()
@@ -97,7 +100,18 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
   const { song, loop, panels, playing } = state
   return (
     <header className="top">
-      <SongMenu session={session} state={state} />
+      <div className="views start">
+        <button
+          className="icon"
+          aria-label="浏览器"
+          aria-pressed={panels.browser}
+          data-hint={`浏览器　${MOD} B`}
+          onClick={() => session.showPanel('browser', !panels.browser)}
+        >
+          <PanelLeft size={16} />
+        </button>
+        <h1>{state.name}</h1>
+      </div>
       <div className="transport" role="group" aria-label="走带">
         <button className="icon" aria-label="回到开头" data-hint="回到开头　Home" onClick={() => session.seekBar(1)}>
           <SkipBack size={16} fill="currentColor" />
@@ -115,7 +129,7 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
           className="icon loop"
           aria-label="循环"
           aria-pressed={loop.on}
-          data-hint="循环播放标尺上的黄色区域　C"
+          data-hint="循环　C"
           onClick={() => session.setLoop({ on: !loop.on })}
         >
           <Repeat size={16} />
@@ -130,7 +144,7 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
           className="icon"
           aria-label="编辑器"
           aria-pressed={panels.editor}
-          data-hint="显示或收起编辑器　E"
+          data-hint="编辑器　E"
           onClick={() => session.showPanel('editor', !panels.editor)}
         >
           <PanelBottom size={16} />
@@ -139,12 +153,12 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
           className="icon"
           aria-label="Agent"
           aria-pressed={panels.agent}
-          data-hint={`显示或收起 Agent　${MOD} I`}
+          data-hint={`Agent　${MOD} I`}
           onClick={() => session.showPanel('agent', !panels.agent)}
         >
           <PanelRight size={16} />
         </button>
-        <button className="plain" data-hint="把整首歌导出成 24 位立体声 WAV，和播放时听到的一样" onClick={() => session.exportSong()}>
+        <button className="plain" data-hint="导出整首歌　24 位 WAV" onClick={() => session.exportSong()}>
           导出 WAV
         </button>
       </div>
@@ -154,7 +168,7 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
 
 function Tempo({ bpm, onChange }: { bpm: number; onChange: (bpm: number) => void }) {
   return (
-    <label className="tempo" data-hint="速度，20 到 400。代码片段会按新速度重新渲染，导入的音频保持原速">
+    <label className="tempo" data-hint="速度　20 到 400 BPM。音频片段不变速">
       <input
         type="number"
         aria-label="速度"
@@ -191,8 +205,8 @@ function Position({ session }: { session: Session }) {
   }, [session])
   return (
     <>
-      <output ref={bars} className="position" aria-label="位置" data-hint="播放头的位置：小节 . 拍 . 十六分音符" />
-      <small ref={time} className="time" data-hint="播放头的位置：分 : 秒" />
+      <output ref={bars} className="position" aria-label="位置" data-hint="位置　小节.拍.十六分音符" />
+      <small ref={time} className="time" data-hint="位置　分:秒" />
     </>
   )
 }

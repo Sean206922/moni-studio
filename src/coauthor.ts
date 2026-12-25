@@ -117,7 +117,7 @@ export class Coauthor {
     running.signal.addEventListener('abort', () => this.renderer.cancel())
     this.say({ from: 'user', text: request.text, title })
     const step = (text: string) => this.update({ step: { title, text } })
-    step('正在思考')
+    step('思考中')
     this.update({ needsKey: null, unsent: false, lines: null })
 
     const finished = new Map<Piece, FinishedBlock>()
@@ -161,7 +161,7 @@ export class Coauthor {
             const target = given.length === 1 ? given[0]! : given.find(({ id }) => id === which)
             if (!target) throw new Error(`用 block 说明这是哪一块的新代码：${given.map(({ id }) => id).join('、')}`)
             const { piece } = target
-            step(given.length === 1 ? `正在渲染第 ${++count} 稿` : `正在渲染 ${target.id}，已写好 ${finished.size} 个`)
+            step(given.length === 1 ? `渲染草稿 ${++count}` : `渲染 ${target.id}（${finished.size}/${given.length}）`)
             try {
               const block = await this.session.render(this.renderer, { id: '', code: text, bpm, bars: piece.bars })
               const result = measure(channelsOf(block.sound), block.sound.sampleRate, piece.bars, secondsPerBar(bpm))
@@ -170,7 +170,7 @@ export class Coauthor {
               name ??= wantedName ?? null
               return `渲染成功。${report(result)}`
             } finally {
-              step('正在思考')
+              step('思考中')
             }
           },
         },
@@ -235,7 +235,7 @@ export class Coauthor {
     const { bars } = song.blocks[origin]!
     const isNew = onlyThis && this.session.usesOf(clip.src) > 1
     return {
-      title: isNew ? `${origin}，只改第 ${Math.floor(clip.startBar)} 小节这一处` : origin,
+      title: isNew ? `${origin} · 第 ${Math.floor(clip.startBar)} 小节` : origin,
       pieces: [{ origin, before: blocks[origin]!.code, bars }],
       isNew,
       startBar: clip.startBar,
@@ -256,7 +256,7 @@ export class Coauthor {
   cancel() {
     if (!this.running) return
     this.running.abort()
-    this.say({ from: 'ai', text: '已停止，工程没有变' })
+    this.say({ from: 'ai', text: '已停止' })
   }
 
   startOver() {
@@ -269,7 +269,7 @@ export class Coauthor {
 
   /** Told in advance, so that nobody writes a request first and then finds out. */
   askForKey() {
-    this.update({ needsKey: '还没有填 Claude 的密钥' })
+    this.update({ needsKey: '未设置 Claude API 密钥' })
   }
 
   /** Saves the key, then sends the request that was waiting for it. */
@@ -299,7 +299,7 @@ export class Coauthor {
       const id = last?.id ?? (task.isNew ? this.session.reserveBlock((wantedName ?? 'block').replace(/-\d+$/, '')) : piece.origin!)
       return [{ id, piece, block: { ...block, id } }]
     })
-    if (!this.fits(task, drafts)) return this.say({ from: 'error', text: `草稿作废：${task.title} 在这期间被改过或者删掉了。工程没有变，可以再发一次` })
+    if (!this.fits(task, drafts)) return this.say({ from: 'error', text: `草稿已失效：${task.title} 已被修改或删除` })
     this.show(task, drafts, 'after')
     // The drafts are heard from now on, so the way to decide must be in sight.
     this.session.showPanel('editor', true)
@@ -366,7 +366,7 @@ export class Coauthor {
     const clip = arrange.clipAt(placed.song, placed.ref)!.id
     this.say({
       from: 'ai',
-      text: `已写入 ${drafts.map((d) => d.id).join('、')}${left > 0 ? `，另外 ${left} 个没有改` : ''}`,
+      text: `已接受 ${drafts.map((d) => d.id).join('、')}${left > 0 ? `，${left} 个未改` : ''}`,
       accepted: { codes: drafts.map(({ id, piece, block }) => ({ id, before: piece.before, after: block.recipe.code })), clip },
     })
   }
@@ -387,7 +387,7 @@ export class Coauthor {
     if (!proposal || this.fits(proposal.task, proposal.drafts)) return
     this.running?.abort()
     this.close(null)
-    this.say({ from: 'error', text: `草稿作废：速度或长度变了，或者 ${proposal.task.title} 已经不在了。可以再发一次` })
+    this.say({ from: 'error', text: `草稿已失效：${proposal.task.title} 的速度、长度或内容已更改` })
   }
 
   private fits({ pieces, place }: Task, drafts: Draft[]) {

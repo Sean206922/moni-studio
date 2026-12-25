@@ -8,9 +8,10 @@ const root = path.resolve(import.meta.dirname, '..')
 
 /**
  * Starts the built app on a private copy of the demo song and opens it in Chrome.
+ * With `plain`, the browser slows down what is out of sight, as it does for a user.
  * With `record`, the page keeps in `recorded` what goes to the speakers.
  */
-export async function openDemo({ env = process.env, record = false } = {}) {
+export async function openDemo({ env = process.env, record = false, plain = false } = {}) {
   const song = path.join(await mkdtemp(path.join(tmpdir(), 'music-ide-')), 'demo-song')
   await cp(path.join(root, 'demo-song'), song, { recursive: true, filter: (f) => !f.endsWith('.wav') })
   const port = String(5100 + Math.floor(Math.random() * 900))
@@ -32,9 +33,10 @@ export async function openDemo({ env = process.env, record = false } = {}) {
   const url = await start()
   const browser = await chromium.launch({
     executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
+    ignoreDefaultArgs: plain ? ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling'] : undefined,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   })
-  const context = await browser.newContext({ viewport: { width: 1660, height: 820 }, bypassCSP: record })
+  const context = await browser.newContext({ viewport: { width: 1860, height: 820 }, bypassCSP: record })
   const page = await context.newPage()
   if (record) await page.addInitScript(recordPlayback)
   const errors = []

@@ -45,6 +45,8 @@ export interface SessionState {
   name: string
   song: Song
   blocks: Record<string, BlockState>
+  /** The audio files in the song folder, used or not, by name. */
+  audio: string[]
   /** Outside sounds that could not be loaded, by src. */
   missing: Record<string, string>
   /** Ids of the selected clips. The editor and the agent work on the first one. */
@@ -72,9 +74,14 @@ export type Target =
   | { kind: 'place'; track: Track | null; startBar: number; bars: number; title: string }
 
 export interface Panels {
+  browser: boolean
   editor: boolean
   agent: boolean
-  /** Height of both, in pixels. */
+  /** Whether the knobs stand beside the code. */
+  knobs: boolean
+  /** The groups of knobs that are folded up. */
+  folded: string[]
+  /** Height of the editor, in pixels. */
   height: number
 }
 
@@ -148,6 +155,7 @@ export class Session {
         name,
         song,
         blocks: Object.fromEntries(Object.entries(blocks).map(([id, { code }]) => [id, newBlock(code)])),
+        audio: names.audio,
         missing: {},
         picked: firstTrack < 0 ? [] : [song.tracks[firstTrack]!.clips[0]!.id],
         effects: false,
@@ -156,7 +164,7 @@ export class Session {
         zoom: ZOOM.start,
         loop: { startBar: 1, bars: 4, on: false },
         playing: false,
-        panels: { editor: true, agent: true, height: 300, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') },
+        panels: { browser: true, editor: true, agent: true, knobs: true, folded: [], height: 320, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') },
         message: null,
         ai: NO_AI,
         save: 'saved',
@@ -290,7 +298,7 @@ export class Session {
         ids,
         startBar,
         bars: Math.max(...coded.map((c) => c.startBar + c.bars)) - startBar,
-        title: `${on.length === 1 ? `${on[0]!.name}的` : ''} ${ids.length} 个代码块`.trim(),
+        title: `${on.length === 1 ? `${on[0]!.name} · ` : ''}${ids.length} 个代码块`.trim(),
       }
     }
     const clip = effects || ids.length > 0 ? coded[0] : this.selectedClip?.clip
@@ -299,10 +307,10 @@ export class Session {
     if (clip) {
       const startBar = Math.floor(clip.startBar + 1e-9)
       const bars = Math.min(MAX_BLOCK_BARS, Math.max(1, Math.ceil(clip.bars - 1e-9)))
-      return { kind: 'place', track: null, startBar, bars, title: `新轨道，第 ${startBar} 小节起，配 ${audioNameOf(clip.src)}` }
+      return { kind: 'place', track: null, startBar, bars, title: `新轨道 · 第 ${startBar} 小节` }
     }
     const track = song.tracks[index] ?? null
-    return { kind: 'place', track, ...spot, title: `${track?.name ?? '新轨道'}，第 ${spot.startBar} 小节起` }
+    return { kind: 'place', track, ...spot, title: `${track?.name ?? '新轨道'} · 第 ${spot.startBar} 小节` }
   }
 
   /** Marks the place for the next clip. New clips begin on a bar and stop before the next clip. */
@@ -325,7 +333,15 @@ export class Session {
   }
 
   usesOf(src: string) {
-    return this.state.song.tracks.flatMap((track) => track.clips).filter((clip) => clip.src === src).length
+    return arrange.usesOf(this.state.song, src).length
+  }
+
+  renamePicked(name: string) {
+    this.commit(arrange.renameClips(this.state.song, this.state.picked, name))
+  }
+
+  colorPicked(color: number | null) {
+    this.commit(arrange.colorClips(this.state.song, this.state.picked, color))
   }
 
   /** What replaces a single clip would most likely go to the same place. */
@@ -403,7 +419,7 @@ export class Session {
       return arrange.clipAt(song, parts.ref)!.id
     })
     if (behind.length > 0) this.commit(song, { picked: behind })
-    else this.tell('播放头不在选中的片段里。先点标尺，把播放头放到要分割的位置')
+    else this.tell('播放头不在选中的片段内')
   }
 
   /** `steps` are grid steps in time, `tracks` go down. */
@@ -432,7 +448,7 @@ export class Session {
   removeTrack(index: number) {
     const { name, clips } = this.state.song.tracks[index]!
     this.commit(arrange.removeTrack(this.state.song, index))
-    if (clips.length > 0) this.tell(`已删除轨道“${name}”和上面的 ${clips.length} 个片段。撤销可以恢复`)
+    if (clips.length > 0) this.tell(`已删除轨道“${name}”和 ${clips.length} 个片段`)
   }
 
   setTempo(bpm: number) {
@@ -628,7 +644,7 @@ export class Session {
     const title = file.name.replace(/\.\w+$/, '')
     const original = new Uint8Array(await file.arrayBuffer())
     const sound = await this.decode(original).catch(() => {
-      throw new Error(`没有导入 ${file.name}：读不出声音。能用的有 WAV、MP3、M4A、FLAC 和 OGG`)
+      throw new Error(`无法导入 ${file.name}。支持 WAV、MP3、M4A、FLAC 和 OGG`)
     })
     // A WAV is stored untouched. Everything else becomes one, so that any music program can open the folder.
     const isWav = /^RIFF....WAVE/s.test(String.fromCharCode(...original.subarray(0, 12)))
@@ -644,6 +660,18 @@ export class Session {
     const id = blockIdOf(src)
     if (id) song = arrange.withBlock(song, id, bars)
     if (track === null || track >= song.tracks.length) ({ song, track } = arrange.addTrack(song, title))
+    this.place(arrange.addClip(song, track, { src, startBar, bars }))
+  }
+
+  /** Puts code or audio that the song folder already has on the timeline. */
+  async addClip(src: string, track: number | null, startBar: number) {
+    if (!this.sounds.has(src) && audioNameOf(src)) await this.loadOutsideAudio(src)
+    const id = blockIdOf(src)
+    let { song } = this.state
+    const sound = this.sounds.get(src)
+    const bars = id ? song.blocks[id]?.bars : sound && sound.duration / secondsPerBar(song.bpm)
+    if (bars === undefined) return this.tell(this.state.missing[src] ?? `找不到 ${src}`, true)
+    if (track === null || track >= song.tracks.length) ({ song, track } = arrange.addTrack(song, id ?? audioNameOf(src)!))
     this.place(arrange.addClip(song, track, { src, startBar, bars }))
   }
 
@@ -667,6 +695,7 @@ export class Session {
     const name = freeId(title, (n) => this.names.audio.has(folded(n)))
     this.names.audio.add(folded(name))
     await api.addAudio(name, wav)
+    this.update({ audio: [...this.state.audio, name] })
     this.sounds.set(audioSrc(name), sound)
     return { src: audioSrc(name), bars: sound.duration / secondsPerBar(this.state.song.bpm) }
   }
@@ -677,13 +706,13 @@ export class Session {
     const broken = (src: string) => src in missing || blocks[blockIdOf(src) ?? '']?.status === 'failed'
     const silent = sources.filter((src) => !this.sounds.has(src))
     if (this.waiting.size > 0 || this.job || !silent.every(broken))
-      return this.tell('还在渲染，完成后再导出')
+      return this.tell('渲染完成后才能导出')
     await this.attempt(
       mixdown(song, this.sounds).then(({ wav, turnedDown }) => {
         download(`${name}.wav`, wav)
         const notes = [
-          turnedDown > 0 && `已导出。峰值超过 0 dBFS，整体降低了 ${turnedDown.toFixed(1)} dB`,
-          silent.length > 0 && `这些片段没有声音，不在导出的文件里：${silent.join('、')}`,
+          turnedDown > 0 && `已导出。为避免削波，电平降低了 ${turnedDown.toFixed(1)} dB`,
+          silent.length > 0 && `未导出的片段：${silent.join('、')}`,
         ].filter((note) => note !== false)
         if (notes.length > 0) this.tell(notes.join('；'), silent.length > 0)
       }),
@@ -722,6 +751,11 @@ export class Session {
   /** Where the playhead is, counted like `startBar`. */
   get playhead() {
     return 1 + this.player.position / secondsPerBar(this.state.song.bpm)
+  }
+
+  /** Where a clip from the browser goes: the marked place, or else the playhead. */
+  get nextBar() {
+    return this.state.picked.length === 0 && !this.state.effects ? this.state.spot.startBar : this.bar
   }
 
   /** The bar an edit at the playhead goes to. A moving playhead cannot be placed exactly, so the grid helps. */
@@ -767,7 +801,7 @@ export class Session {
     this.saver.stop()
     this.player.pause()
     this.update({ playing: false })
-    this.tell('这首歌已经在另一个页面打开，这一页不再保存。请关掉这一页', true)
+    this.tell('这首歌已在另一个页面打开，本页已停止保存', true)
   }
 
   // View
@@ -780,7 +814,7 @@ export class Session {
     this.update({ zoom: Math.round(Math.min(ZOOM.max, Math.max(ZOOM.min, pixelsPerBar))) })
   }
 
-  showPanel(panel: 'editor' | 'agent', shown: boolean) {
+  showPanel(panel: 'browser' | 'editor' | 'agent' | 'knobs', shown: boolean) {
     this.setPanels({ [panel]: shown })
   }
 
@@ -816,7 +850,7 @@ export class Session {
       this.setSound(src, await this.decode(await api.loadAudio(audioNameOf(src)!)))
       this.update({})
     } catch {
-      this.update({ missing: { ...this.state.missing, [src]: `找不到 ${src}。把文件放回工程文件夹，再刷新页面` } })
+      this.update({ missing: { ...this.state.missing, [src]: `找不到 ${src}。放回工程文件夹后刷新页面` } })
     }
   }
 
