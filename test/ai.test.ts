@@ -81,7 +81,7 @@ it('tells the AI about the selected block and what plays at the same time', () =
       { ...track, clips: [clip('bass', 1, 16), { id: 'v', src: 'audio/v.wav', startBar: 5, bars: 2 }] },
     ],
   }
-  const situation = { song, startBar: 5, bars: 4, codeOf: (id: string) => `code of ${id}`, loudnessOf: () => -20 }
+  const situation = { song, audio: [], startBar: 5, bars: 4, codeOf: (id: string) => `code of ${id}`, loudnessOf: () => -20 }
   const block = { id: 'lead', bars: 4, code: 'LEAD', like: { lufs: -18.04, peakDb: -3, silentBars: [2] } }
   const said = brief({ ...situation, blocks: [block], lastOutcome: '拒绝了', request: '亮一点' })
   expect(said).toContain('<selected_block id="lead" bars="4">\nLEAD\n</selected_block>')

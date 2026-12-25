@@ -14,11 +14,12 @@ export interface Recipe {
 const CHUNK = 'sclp'
 const BYTES_PER_FRAME = 8
 
-export function encodeBlockWav(left: Float32Array, right: Float32Array, sampleRate: number, recipe: Recipe) {
-  const json = new TextEncoder().encode(JSON.stringify(recipe))
+/** Without a recipe it is just a WAV. */
+export function encodeBlockWav(left: Float32Array, right: Float32Array, sampleRate: number, recipe: Recipe | null) {
+  const json = new TextEncoder().encode(recipe ? JSON.stringify(recipe) : '')
   const jsonPadded = json.length + (json.length & 1)
   const dataBytes = left.length * BYTES_PER_FRAME
-  const bytes = new Uint8Array(12 + (8 + 18) + (8 + 4) + (8 + jsonPadded) + 8 + dataBytes)
+  const bytes = new Uint8Array(12 + (8 + 18) + (8 + 4) + (recipe ? 8 + jsonPadded : 0) + 8 + dataBytes)
   const view = new DataView(bytes.buffer)
   let at = 0
   const tag = (s: string) => {
@@ -30,9 +31,11 @@ export function encodeBlockWav(left: Float32Array, right: Float32Array, sampleRa
   tag('RIFF'), u32(bytes.length - 8), tag('WAVE')
   tag('fmt '), u32(18), u16(3), u16(2), u32(sampleRate), u32(sampleRate * BYTES_PER_FRAME), u16(BYTES_PER_FRAME), u16(32), u16(0)
   tag('fact'), u32(4), u32(left.length)
-  tag(CHUNK), u32(json.length)
-  bytes.set(json, at)
-  at += jsonPadded
+  if (recipe) {
+    tag(CHUNK), u32(json.length)
+    bytes.set(json, at)
+    at += jsonPadded
+  }
   tag('data'), u32(dataBytes)
   for (let i = 0; i < left.length; i++) {
     view.setFloat32(at, left[i]!, true)

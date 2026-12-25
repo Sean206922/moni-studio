@@ -204,7 +204,7 @@ button { border: 0; background: none; cursor: pointer; }
 .playhead { width: 1px; height: 100%; padding-top: 16px; background: linear-gradient(var(--head), var(--head)) 0 100% / 1px calc(100% - 16px) no-repeat; }
 .playhead i { position: sticky; top: 16px; display: block; width: 11px; height: 9px; margin-left: -5px; background: var(--head); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 
-.menu { position: fixed; z-index: 10; min-width: 190px; padding: 4px; border-radius: 6px; background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 8px 24px #0008; }
+.menu { position: fixed; z-index: 10; min-width: 190px; padding: 4px; border-radius: 6px; background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 8px 24px #0008; max-height: calc(100vh - 8px); overflow: auto; }
 .menu [role='group'] + [role='group']:not(:empty) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
 .menu .swatches { display: flex; gap: 2px; }
 .menu .swatches button { width: 24px; height: 24px; padding: 4px; }
@@ -239,7 +239,7 @@ button { border: 0; background: none; cursor: pointer; }
 .draft-files .chips { margin: 0; }
 .push { margin-left: auto; }
 .code-bar { display: flex; align-items: center; gap: 14px; padding: 6px 12px; }
-.code-bar select { padding: 2px 4px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; }
+.code-bar select, .roll-bar select { padding: 2px 4px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; }
 .code-bar label { color: var(--quiet); font-size: 12px; }
 .code-bar span .plain { margin-left: 8px; color: var(--text); }
 .code-bar span { color: var(--quiet); font-size: 12px; }
@@ -267,6 +267,35 @@ button { border: 0; background: none; cursor: pointer; }
 .whole-sound { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--page); color: var(--lit); }
 .whole-sound canvas { position: absolute; }
 .whole-sound i { position: absolute; top: 0; bottom: 0; background: #1d1e20c0; }
+.roll { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--page); outline: none; }
+.roll-bar { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--line); background: #1a1b1d; color: var(--quiet); font-size: 12px; }
+.sheet { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: max-content; grid-template-rows: 20px max-content 1fr auto; outline: none; }
+.sheet:focus-visible { box-shadow: inset 0 0 0 1px var(--lit); }
+.sheet > svg { display: block; touch-action: none; }
+.roll-head { grid-area: 1 / 1; position: sticky; top: 0; z-index: 3; background: #1a1b1d; }
+.roll-head text { fill: var(--quiet); font-size: 11px; }
+.roll-notes { grid-area: 2 / 1; }
+.lane-row { fill: #26272a; }
+.lane-row.dark { fill: #202124; }
+.sheet line { stroke: #ffffff0d; }
+.sheet line.beat { stroke: #ffffff20; }
+.sheet line.bar { stroke: #ffffff48; }
+.sheet .roll-playhead { stroke: var(--head); stroke-width: 1.5; pointer-events: none; }
+.note, .level { fill: var(--lit); }
+.note { stroke: #0009; cursor: grab; }
+.note.picked { fill: var(--head); }
+.select-box { fill: #ffffff18; stroke: #ffffff70; }
+.step { fill: #3a3b40; cursor: pointer; }
+.step.odd { fill: #303135; }
+.step.on { fill: var(--lit); }
+.velocity { grid-area: 4 / 1; position: sticky; bottom: 0; z-index: 1; border-top: 1px solid var(--line); background: #1a1b1d; }
+.velocity-name { grid-area: 4 / 1; position: sticky; left: 0; bottom: 0; z-index: 3; display: grid; place-items: center; background: #1a1b1d; color: var(--quiet); font-size: 11px; }
+.roll-keys { grid-area: 2 / 1; position: sticky; left: 0; z-index: 2; border-right: 1px solid var(--line); background: #1a1b1d; }
+.roll-keys button { position: absolute; left: 0; width: 100%; padding: 0 6px; border-radius: 0; border-bottom: 1px solid #0005; overflow: hidden; font-size: 11px; line-height: 1; text-align: left; white-space: nowrap; }
+[aria-label='钢琴卷帘'] .roll-keys button { background: #d4d2cb; color: #1d1e20; font-size: 9px; text-align: right; }
+[aria-label='钢琴卷帘'] .roll-keys .black { background: linear-gradient(90deg, #1b1c1e 62%, #d4d2cb 62%); }
+.roll-keys button:hover { filter: brightness(1.25); }
+.add-row { grid-area: 3 / 1; position: sticky; left: 0; justify-self: start; align-self: start; margin: 6px; }
 .knobs { flex: none; width: 420px; min-height: 0; overflow: auto; padding: 6px 8px 8px; border-left: 1px solid var(--line); background: #1a1b1d; }
 .knobs small { color: var(--quiet); font-size: 12px; }
 .no-knobs { margin: 40px 0; color: var(--quiet); text-align: center; }

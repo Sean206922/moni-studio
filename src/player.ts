@@ -141,10 +141,24 @@ export class Player {
   /** What `src` sounds like right now. */
   heard = (src: string) => this.standIns.get(src) ?? this.sounds.get(src)
 
+  /** A short tone, to hear which note it is. */
+  async tone(midi: number) {
+    const [at, end] = [this.context.currentTime, this.context.currentTime + 0.35]
+    const source = new OscillatorNode(this.context, { type: 'triangle', frequency: 440 * 2 ** ((midi - 69) / 12) })
+    const level = new GainNode(this.context, { gain: 0 })
+    level.gain.setValueAtTime(0, at)
+    level.gain.linearRampToValueAtTime(0.3, at + 0.005)
+    level.gain.exponentialRampToValueAtTime(0.001, end)
+    source.connect(level).connect(this.context.destination)
+    source.onended = () => level.disconnect()
+    source.start(at)
+    source.stop(end)
+    await this.context.resume()
+  }
+
   /** Plays one sound past the mixer, beside the song or without it. Calls back when it is over. */
-  async listen(src: string, onEnd: () => void) {
+  async listen(src: string, onEnd: () => void, buffer = this.heard(src)) {
     this.stopAudition()
-    const buffer = this.heard(src)
     if (!buffer) return onEnd()
     const source = new AudioBufferSourceNode(this.context, { buffer })
     source.connect(this.context.destination)

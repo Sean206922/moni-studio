@@ -260,6 +260,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
           ? [
               { label: '设为独立', disabled: session.usesOf(src) < 2, run: () => session.separateSelected() },
               { label: '导出代码块', disabled: !session.canExport(id), run: () => session.exportBlock(id) },
+              { label: '导出 MIDI', run: () => void session.exportBlockMidi(id) },
             ]
           : [],
       ],
@@ -332,7 +333,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
             <div
               className="lane"
               style={{ width }}
-              data-hint="双击 新建片段　拖入 音频文件　右键 更多"
+              data-hint="双击 新建片段　拖入 音频或 MIDI　右键 更多"
               onPointerDown={(e) => e.button === 0 && e.target === e.currentTarget && goTo(e, i)}
               onDoubleClick={(e) => {
                 if (e.target === e.currentTarget) {

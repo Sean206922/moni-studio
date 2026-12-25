@@ -20,12 +20,16 @@ import {
   type Track,
 } from '../shared/song'
 import { flushSync } from 'react-dom'
+import type { Sample } from '../room/protocol'
+import { DRUM_RATE, DRUMS } from '../shared/drums'
 import * as api from './api'
 import * as arrange from './arrange'
 import { Coauthor, NO_AI, type AiState } from './coauthor'
 import { exportSong, type ExportOptions } from './exporter'
 import { clearAll, turnAll, type KnobName, type Part } from './knobs'
+import { clipNotes, piecesOf, readMidi, toMidi, writeMidi, type MidiNote } from './midi'
 import { mixdown } from './mixdown'
+import { midiOf } from './notes'
 import { Player, type Range } from './player'
 import { Renderer } from './renderer'
 import { Saver, type SaveState } from './saver'
@@ -33,6 +37,7 @@ import { encode24, peakOf } from './sound'
 import { NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
 
 const ENGINE = `superdough@${superdoughPackage.version}`
+const NEW_DRUMS = 's("bd ~ bd ~, ~ sd ~ sd, hh hh hh hh hh hh hh hh")\n'
 const NEW_BLOCK = 'note("c3 e3 g3 b3").s("triangle").decay(.3).sustain(0)\n'
 const UNDO_STEPS = 200
 const ZOOM = { min: 4, max: 384, start: 56 }
@@ -91,6 +96,8 @@ export interface Panels {
   browser: boolean
   editor: boolean
   agent: boolean
+  /** Whether the editor shows notes instead of code. */
+  notes: boolean
   /** Whether the knobs stand beside the code. */
   knobs: boolean
   /** The groups of knobs that are folded up. */
@@ -109,6 +116,7 @@ const PANELS: Panels = {
   browser: true,
   editor: true,
   agent: true,
+  notes: false,
   knobs: true,
   folded: [],
   height: 320,
@@ -157,6 +165,8 @@ export class Session {
   readonly ai = new Coauthor(this, (change) => this.update({ ai: { ...this.state.ai, ...change } }))
   private readonly saver = new Saver((save) => this.update({ save }))
   private readonly renderer = new Renderer()
+  /** For the notes of a MIDI file, so that nothing has to wait for a render. */
+  private reader?: Renderer
   private readonly listeners = new Set<() => void>()
 
   private readonly recipes = new Map<string, Recipe>()
@@ -585,6 +595,13 @@ export class Session {
 
   // Blocks
 
+  /** Changes from the notes are heard at once, unless the code has changes that nobody has applied yet. */
+  rewrite(id: string, code: string) {
+    const { draft, code: applied } = this.state.blocks[id]!
+    if (draft === applied) this.commit(this.state.song, { codes: { [id]: code } })
+    else this.edit(id, code)
+  }
+
   edit(id: string, draft: string) {
     this.updateBlock(id, { draft })
   }
@@ -691,16 +708,16 @@ export class Session {
   }
 
   /** Puts a new code clip where the target is. */
-  newBlock() {
+  newBlock(kind: 'notes' | 'drums' = 'notes') {
     const { target } = this
     if (target.kind !== 'place') return
     const { startBar, bars } = target
-    const id = this.createBlock('block', NEW_BLOCK)
+    const id = kind === 'drums' ? this.createBlock('drums', NEW_DRUMS) : this.createBlock('block', NEW_BLOCK)
     const { song, track } = target.track
       ? { song: this.state.song, track: this.state.track }
       : arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
     this.place(arrange.addClip(arrange.withBlock(song, id, bars), track, { src: blockSrc(id), startBar, bars }))
-    this.showPanel('editor', true)
+    this.setPanels({ editor: true, ...(kind === 'drums' && { notes: true }) })
   }
 
   setTargetBars(bars: number) {
@@ -774,8 +791,9 @@ export class Session {
   private async importFile(file: File, track: number | null, startBar: number) {
     const title = file.name.replace(/\.\w+$/, '')
     const original = new Uint8Array(await file.arrayBuffer())
+    if (/\.midi?$/i.test(file.name)) return this.importMidi(file.name, title, original, track, startBar)
     const sound = await this.decode(original).catch(() => {
-      throw new Error(`无法导入 ${file.name}。支持 WAV、MP3、M4A、FLAC 和 OGG`)
+      throw new Error(`无法导入 ${file.name}。支持 WAV、MP3、M4A、FLAC、OGG 和 MIDI`)
     })
     // A WAV is stored untouched. Everything else becomes one, so that any music program can open the folder.
     const isWav = /^RIFF....WAVE/s.test(String.fromCharCode(...original.subarray(0, 12)))
@@ -792,6 +810,82 @@ export class Session {
     if (id) song = arrange.withBlock(song, id, bars)
     if (track === null || track >= song.tracks.length) ({ song, track } = arrange.addTrack(song, title))
     this.place(arrange.addClip(song, track, { src, startBar, bars }))
+  }
+
+  /** Every track of the file becomes a track with blocks of code. The file sets the tempo only if there is nothing yet that it could upset. */
+  private importMidi(name: string, title: string, file: Uint8Array<ArrayBuffer>, track: number | null, startBar: number) {
+    let read
+    try {
+      read = readMidi(file)
+    } catch (e) {
+      throw new Error(`无法导入 ${name}：${e instanceof RangeError ? '文件不完整' : (e as Error).message}`)
+    }
+    const parts = read.tracks.map((t) => ({ ...t, pieces: piecesOf(t, MAX_BLOCK_BARS) })).filter(({ pieces }) => pieces.length > 0)
+    if (parts.length === 0) throw new Error(`${name} 里没有音符`)
+    let { song } = this.state
+    const bpm = read.bpm && Math.round(read.bpm * 100) / 100
+    if (bpm && bpm >= 20 && bpm <= 400 && songBars(song) === 0) song = arrange.withTempo(song, bpm)
+    const picked: string[] = []
+    for (const { name: own, isDrums, pieces } of parts) {
+      const label = own || (isDrums ? '鼓' : title)
+      let to = track
+      track = null
+      if (to === null || to >= song.tracks.length) ({ song, track: to } = arrange.addTrack(song, label))
+      // What repeats shares its code.
+      const known = new Map<string, string>()
+      for (const { startBar: at, bars, code } of pieces) {
+        const key = `${bars} ${code}`
+        const id = known.get(key) ?? this.createBlock(label, code)
+        known.set(key, id)
+        const next = arrange.addClip(arrange.withBlock(song, id, bars), to, { src: blockSrc(id), startBar: startBar + at, bars })
+        song = next.song
+        picked.push(arrange.clipAt(song, next.ref)!.id)
+      }
+    }
+    this.commit(song, { picked })
+  }
+
+  /** The notes of one block as a MIDI file. */
+  async exportBlockMidi(id: string) {
+    await this.attempt(
+      this.notesOf(id).then((notes) => {
+        if (notes.length === 0) return this.tell('没有可以导出的音符', true)
+        this.downloadMidi(id, [{ name: id, notes }])
+      }),
+    )
+  }
+
+  /** All tracks with code. Audio has no notes. */
+  async exportMidi(range?: Range) {
+    const { song, name } = this.state
+    this.update({ exporting: true })
+    await this.attempt(
+      (async () => {
+        const notes = new Map<string, MidiNote[]>()
+        for (const id of new Set(song.tracks.flatMap((t) => t.clips.flatMap((c) => blockIdOf(c.src) ?? [])))) notes.set(id, await this.notesOf(id))
+        const tracks = song.tracks.map((t) => ({
+          name: t.name,
+          notes: t.clips.flatMap((clip) => clipNotes(clip, notes.get(blockIdOf(clip.src) ?? '') ?? [], song.blocks[blockIdOf(clip.src) ?? '']?.bars ?? 1, range)),
+        }))
+        const used = tracks.filter((t) => t.notes.length > 0)
+        if (used.length === 0) return this.tell('没有可以导出的音符', true)
+        this.downloadMidi(name, used)
+      })(),
+    )
+    this.update({ exporting: false })
+  }
+
+  private downloadMidi(name: string, tracks: { name: string; notes: MidiNote[] }[]) {
+    download(`${name}.mid`, new Blob([writeMidi(this.state.song.bpm, tracks)], { type: 'audio/midi' }))
+  }
+
+  private async notesOf(id: string): Promise<MidiNote[]> {
+    this.reader ??= new Renderer()
+    const { song, blocks } = this.state
+    const notes = await this.reader.notes({ code: blocks[id]!.code, bpm: song.bpm, bars: song.blocks[id]!.bars }).catch((e: Error) => {
+      throw new Error(`${id}：${e.message}`)
+    })
+    return notes.flatMap((note) => toMidi(note) ?? [])
   }
 
   /** Puts code or audio that the song folder already has on the timeline. */
@@ -942,6 +1036,21 @@ export class Session {
     if (!this.sounds.has(src) && audioNameOf(src)) await this.loadOutsideAudio(src)
     this.update({ audition: src })
     await this.player.listen(src, () => this.state.audition === src && this.update({ audition: null }))
+  }
+
+  /** One note, or one sound of a drum pattern: a drum, or audio of the song. */
+  async hear(value: string) {
+    const midi = midiOf(value)
+    const [name, variant = 0] = value.split(':')
+    const drum = DRUMS.find((d) => d.name === name)
+    if (drum) {
+      const data = drum.variants[Number(variant) % drum.variants.length]!()
+      const buffer = new AudioBuffer({ length: data.length, sampleRate: DRUM_RATE })
+      buffer.copyToChannel(data, 0)
+      await this.player.listen(value, () => {}, buffer)
+    } else if (this.state.audio.includes(name!)) {
+      if (this.state.audition !== audioSrc(name!)) await this.listen(audioSrc(name!))
+    } else if (midi !== null) await this.player.tone(midi)
   }
 
   /** Where the playhead is, counted like `startBar`. */
@@ -1121,10 +1230,22 @@ export class Session {
 
   /** Makes the sound of a block and changes nothing else. */
   async render(renderer: Renderer, { id, code, bpm, bars }: { id: string; code: string; bpm: number; bars: number }): Promise<FinishedBlock> {
-    const { left, right, sampleRate } = await renderer.render({ code, bpm, bars })
+    const { left, right, sampleRate } = await renderer.render({ code, bpm, bars, samples: await this.samplesIn(code) })
     const recipe: Recipe = { v: 1, code, bpm, bars, engine: ENGINE }
     const wav = encodeBlockWav(left, right, sampleRate, recipe)
     return { id, recipe, wav, sound: await this.decode(wav) }
+  }
+
+  /** The audio of the song that code mentions by name. */
+  private async samplesIn(code: string): Promise<Record<string, Sample>> {
+    const samples: Record<string, Sample> = {}
+    for (const name of this.state.audio) {
+      if (!code.toLowerCase().includes(name.toLowerCase())) continue
+      if (!this.sounds.has(audioSrc(name))) await this.loadOutsideAudio(audioSrc(name))
+      const sound = this.sounds.get(audioSrc(name))
+      if (sound) samples[name] = { left: sound.getChannelData(0), right: sound.getChannelData(sound.numberOfChannels - 1), sampleRate: sound.sampleRate }
+    }
+    return samples
   }
 
   /** From here on, this is how the block sounds. */
@@ -1169,15 +1290,13 @@ const folded = (name: string) => name.normalize('NFC').toLowerCase()
 
 function pickFiles(): Promise<File[]> {
   const input = document.createElement('input')
-  Object.assign(input, { type: 'file', multiple: true, accept: '.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus' })
+  Object.assign(input, { type: 'file', multiple: true, accept: '.mid,.midi,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus' })
   return new Promise((done) => {
     input.onchange = () => done([...input.files!])
     input.oncancel = () => done([])
     input.click()
   })
 }
-
-/** A gain of 1 is not worth a line in song.json. */
 
 function download(name: string, file: Blob) {
   const link = document.createElement('a')

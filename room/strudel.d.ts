@@ -11,9 +11,13 @@ declare module '@strudel/core' {
     p(id: string | number): Pattern
   }
   export function stack(...patterns: Pattern[]): Pattern
+  export function noteToMidi(note: string): number
   export function evalScope(...modules: unknown[]): Promise<unknown>
 }
-declare module '@strudel/mini'
+declare module '@strudel/mini' {
+  import type { Pattern } from '@strudel/core'
+  export function mini(text: string): Pattern
+}
 declare module '@strudel/tonal'
 declare module '@strudel/transpiler' {
   export function evaluate(code: string): Promise<{ pattern: unknown }>
@@ -24,6 +28,7 @@ declare module 'superdough' {
   export function registerSynthSounds(): void
   export function registerWorklet(url: string): void
   export function registerZZFXSounds(): void
+  export function samples(sounds: Record<string, string[]>, baseUrl: string): Promise<void>
   export function setLogger(log: (...args: unknown[]) => void): void
   export function getSound(name: string): unknown
   export function superdough(

@@ -1,5 +1,6 @@
 import type { SyntaxNode } from '@lezer/common'
 import { parser } from '@lezer/javascript'
+import { isSample } from '../shared/drums'
 
 /**
  * The knobs beside the code. The code is the only place where a value lives:
@@ -118,7 +119,22 @@ export interface Voice extends Span {
   /** The name of the sound, or the label in front of the line. */
   name: string
   settings: Record<KnobName, Setting>
+  /** The pattern that decides what is played when. Null if a calculation has a say in it. */
+  pattern: { kind: 'notes' | 'steps'; text: string; at: Span } | null
+  /** Null if there is none. Its text is null if it is a calculation. */
+  velocity: { text: string | null; isNumber: boolean; at: Span; call: Span } | null
 }
+
+/** Methods that change how something sounds, but not when. The knobs' own ones come on top. */
+const STILL = new Set(
+  `s sound bank n orbit velocity postgain clip legato cut speed begin end loop loopBegin loopEnd unit unison spread detune vib vibmod
+  penv pattack pdecay psustain prelease pcurve panchor fm fmh fmattack fmdecay fmsustain fmrelease fmenv fmwave noise
+  lpenv lpattack lpa lpdecay lpd lpsustain lps lprelease lpr hpenv hpattack hpa hpdecay hpd hpsustain hps hprelease hpr hpq hresonance
+  bpf bandf bp bpq bandq bpenv bpattack bpa bpdecay bpd bpsustain bps bprelease bpr ftype vowel shape coarse distorttype
+  phaser phaserdepth phasercenter phasersweep tremolo tremolosync tremolodepth tremoloskew tremolophase tremoloshape
+  roomsize size roomfade roomlp roomdim delaytime delayt delayfeedback delayfb delaysync dry iresponse
+  duckorbit duckattack duckdepth duckonset swing swingBy color`.split(/\s+/),
+)
 
 interface Call {
   name: string
@@ -201,14 +217,49 @@ function split(code: string, body: SyntaxNode, constants: Map<string, SyntaxNode
     // The synthetic kick has an envelope of its own and only listens to the decay.
     for (const knob of ['attack', 'sustain', 'release'] as const) settings[knob] = { kind: 'none' }
     if (settings.decay.kind === 'unset') settings.decay.value = 0.5
-  } else fillEnvelope(settings)
-  return [{ from: body.from, to: body.to, name: sounds.join(' ') || 'triangle', settings }]
+  } else fillEnvelope(settings, sounds.length > 0 && sounds.every(isSample))
+  return [{ from: body.from, to: body.to, name: sounds.join(' ') || 'triangle', settings, pattern: patternOf(code, calls, outer), velocity: velocityOf(code, [...outer, ...calls]) }]
 }
 
-/** The engine has one envelope for code that says nothing, and another as soon as one stage is written. */
-function fillEnvelope(settings: Voice['settings']) {
+function patternOf(code: string, calls: Call[], outer: Call[]): Voice['pattern'] {
+  const base = calls.at(-1)
+  if (!base || base.call) return null
+  const kind = base.name === 'note' ? 'notes' : base.name === 's' || base.name === 'sound' ? 'steps' : null
+  const isStill = ({ name }: Call) => STILL.has(name) || OWNER.has(name)
+  if (!kind || ![...outer, ...calls.slice(0, -1)].every(isStill)) return null
+  const at = base.args.length === 1 ? insideOf(code, base.args[0]!) : null
+  return at && { kind, at, text: code.slice(at.from, at.to) }
+}
+
+function velocityOf(code: string, calls: Call[]): Voice['velocity'] {
+  const call = calls.find(({ name }) => name === 'velocity')
+  if (!call) return null
+  const [arg] = call.args
+  const at = arg && insideOf(code, arg)
+  const isNumber = !!arg && numberOf(code, arg) !== null
+  const span = at ?? call.at
+  return { text: at || isNumber ? code.slice(span.from, span.to) : null, isNumber, at: span, call: call.call ?? call.at }
+}
+
+/** What stands between the quotes that make a pattern. Single quotes make plain text. */
+function insideOf(code: string, node: SyntaxNode): Span | null {
+  const whole = text(code, node)
+  const isPattern = (node.name === 'String' && whole.startsWith('"')) || (node.name === 'TemplateString' && !whole.includes('${'))
+  return isPattern ? { from: node.from + 1, to: node.to - 1 } : null
+}
+
+/** Where a new sound can be added: the last sound, and whether the sounds have labels like `$:`. */
+export function parts(code: string): { last: Span | null; isLabeled: boolean } {
+  const nodes = children(parser.parse(code).topNode)
+  const labeled = nodes.findLast((n) => n.name === 'LabeledStatement')
+  const last = labeled ?? nodes.findLast((n) => n.name === 'ExpressionStatement')
+  return { last: last ? { from: last.from, to: last.to } : null, isLabeled: !!labeled }
+}
+
+/** The engine has one envelope for code that says nothing, and another as soon as one stage is written. Samples always get the second one. */
+function fillEnvelope(settings: Voice['settings'], isSampled: boolean) {
   const written = (knob: (typeof ENVELOPE)[number]) => settings[knob].kind !== 'unset'
-  if (!ENVELOPE.some(written)) return
+  if (!isSampled && !ENVELOPE.some(written)) return
   const otherwise = { attack: 0.001, decay: 0.001, sustain: written('decay') ? 0.001 : 1, release: 0.01 }
   for (const knob of ENVELOPE) if (!written(knob)) settings[knob] = { kind: 'unset', value: otherwise[knob] }
 }

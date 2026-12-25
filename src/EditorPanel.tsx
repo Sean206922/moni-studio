@@ -14,6 +14,7 @@ import { MOD } from './keys'
 import { KnobPanel } from './KnobPanel'
 import { voicesOf, type Span } from './knobs'
 import { Reduction } from './Meter'
+import { NoteEditor } from './NoteEditor'
 import { NameField } from './NameField'
 import { effectsOf, MASTER_EFFECTS, type Session, type SessionState } from './session'
 import { MASTER_GROUPS, MASTER_KNOBS, NO_EFFECTS, NO_MASTER_EFFECTS, readEffects, TRACK_GROUPS, TRACK_KNOBS } from './trackEffects'
@@ -61,6 +62,10 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
   /** The sound that the knobs are for. Null means all of them. */
   const [voice, setVoice] = useState<number | null>(null)
   const [shown, setShown] = useState<Span | null>(null)
+  const showCode = (at: Span) => {
+    session.setPanels({ notes: false })
+    setShown(at)
+  }
   const block = state.blocks[id]!
   const changed = block.draft !== block.code
   const uses = session.usesOf(src)
@@ -68,6 +73,13 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
   return (
     <>
       <div className="code-bar">
+        <div className="ab" role="group" aria-label="编辑方式" data-hint="代码或音符　N">
+          {[false, true].map((notes) => (
+            <button key={String(notes)} aria-pressed={state.panels.notes === notes} onClick={() => session.setPanels({ notes })}>
+              {notes ? '音符' : '代码'}
+            </button>
+          ))}
+        </div>
         <NameField name={id} label="代码块名称" hint="代码块名称" onRename={(name) => session.renameBlock(id, name)} />
         <label data-hint="代码块长度　片段更长时循环">
           长度{' '}
@@ -116,19 +128,23 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
       </div>
       <div className="work">
         <ClipPanel session={session} />
-        <CodeEditor
-          text={block.draft}
-          onEdit={(d) => session.edit(id, d)}
-          onApply={() => session.apply(id)}
-          onUndo={() => session.undo()}
-          onPoint={(lines) => session.ai.pointAt(lines && { id, ...lines })}
-          onCursor={(at) => {
-            const here = voicesOf(session.codeAt(id))?.findIndex((v) => v.from <= at && at <= v.to) ?? -1
-            if (here >= 0) setVoice(here)
-          }}
-          show={shown}
-        />
-        <KnobPanel session={session} ids={[id]} voice={voice} onVoice={setVoice} onShow={setShown} />
+        {state.panels.notes ? (
+          <NoteEditor session={session} state={state} id={id} voice={voice} onVoice={setVoice} />
+        ) : (
+          <CodeEditor
+            text={block.draft}
+            onEdit={(d) => session.edit(id, d)}
+            onApply={() => session.apply(id)}
+            onUndo={() => session.undo()}
+            onPoint={(lines) => session.ai.pointAt(lines && { id, ...lines })}
+            onCursor={(at) => {
+              const here = voicesOf(session.codeAt(id))?.findIndex((v) => v.from <= at && at <= v.to) ?? -1
+              if (here >= 0) setVoice(here)
+            }}
+            show={shown}
+          />
+        )}
+        <KnobPanel session={session} ids={[id]} voice={voice} onVoice={setVoice} onShow={showCode} />
       </div>
       {block.error && !changed && (
         <p className="code-error" role="alert">

@@ -76,9 +76,9 @@ try {
   assert.equal((await wavTimes()).pluck, second.pluck)
   step('broken code shows an error and keeps the last sound')
 
-  await write('s("bd*4")')
+  await write('s("kick*4")')
   await page.keyboard.press('ControlOrMeta+Enter')
-  await page.getByText('没有叫 "bd" 的音色').waitFor()
+  await page.getByText('没有叫 "kick" 的音色').waitFor()
   step('an unknown sound is named')
 
   await write('while (true) {}\nnote("c3")')

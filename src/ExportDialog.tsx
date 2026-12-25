@@ -6,6 +6,7 @@ const CONTENTS = [
   ['mix', '混音'],
   ['stems', '分轨'],
   ['raw', '分轨，无效果'],
+  ['midi', '音符'],
 ] as const
 const FORMATS = [
   ['wav', 'WAV 24 位'],
@@ -16,7 +17,7 @@ export function ExportDialog({ session, state, onClose }: { session: Session; st
   const box = useRef<HTMLDialogElement>(null)
   const { loop, exporting } = state
   const [part, setPart] = useState<'song' | 'loop'>('song')
-  const [content, setContent] = useState<ExportOptions['content']>('mix')
+  const [content, setContent] = useState<(typeof CONTENTS)[number][0]>('mix')
   const [format, setFormat] = useState<ExportOptions['format']>('wav')
   useEffect(() => box.current!.showModal(), [])
   const number = (bar: number) => Number(bar.toFixed(2))
@@ -25,13 +26,15 @@ export function ExportDialog({ session, state, onClose }: { session: Session; st
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          void session.exportSong({ content, format, ...(part === 'loop' && { range: loop }) }).then(() => box.current?.close())
+          const range = part === 'loop' ? loop : undefined
+          const work = content === 'midi' ? session.exportMidi(range) : session.exportSong({ content, format, range })
+          void work.then(() => box.current?.close())
         }}
       >
         <h2>导出</h2>
         <Choice label="范围" value={part} onChange={setPart} options={[['song', '整首'], ['loop', `循环区域　${number(loop.startBar)}–${number(loop.startBar + loop.bars)}`]]} />
         <Choice label="内容" value={content} onChange={setContent} options={CONTENTS} />
-        <Choice label="格式" value={format} onChange={setFormat} options={FORMATS} />
+        {content === 'midi' ? <Choice label="格式" value="midi" onChange={() => {}} options={[['midi', 'MIDI']]} /> : <Choice label="格式" value={format} onChange={setFormat} options={FORMATS} />}
         <div className="dialog-buttons">
           <button type="button" className="plain" onClick={() => box.current!.close()}>
             取消

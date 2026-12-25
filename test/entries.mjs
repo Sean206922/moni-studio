@@ -29,9 +29,9 @@ try {
   await page.goto(url)
   await page.locator('.clip').first().waitFor()
   await button('添加轨道').click()
-  assert.deepEqual(await lane(3).getByRole('button').allInnerTexts(), ['新建片段', '导入音频', '用 Agent 编写'])
+  assert.deepEqual(await lane(3).getByRole('button').allInnerTexts(), ['新建片段', '新建鼓组', '导入', '用 Agent 编写'])
   assert.match(await page.locator('.ai .target').last().innerText(), /轨道 4 · 第 1 小节/)
-  step('a new track offers all three ways to fill it')
+  step('a new track offers all ways to fill it')
 
   await lane(3).click({ position: { x: 56 * 6 + 5, y: 5 } })
   await lane(3).getByRole('button', { name: '新建片段' }).click()
@@ -44,7 +44,7 @@ try {
   step('new code lands at the marked place, and stops before the next clip')
 
   await lane(3).click({ position: { x: 56 * 11 + 5, y: 5 }, button: 'right' })
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: '导入音频' }).click()])
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: '导入', exact: true }).click()])
   await chooser.setFiles([tone('Hook 1.mp3')])
   await page.locator('.clip', { hasText: 'Hook-1' }).waitFor()
   await saved()

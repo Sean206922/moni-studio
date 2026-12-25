@@ -9,11 +9,12 @@ const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.i
  * How long one note can still be heard after its start. Guesses high on
  * purpose: the render is trimmed afterwards, but a cut-off note is lost.
  */
-export function ringTime(value: Record<string, unknown>, duration: number, cps: number): number {
+/** `sample` is the length of a sample that plays to its end, whatever the length of the note. */
+export function ringTime(value: Record<string, unknown>, duration: number, cps: number, sample = 0): number {
   const release = Math.max(num(value.release, 0.01), num(value.FXrelease, 0))
   // Struck sounds such as sbd ignore the note length and use attack and decay.
   const struck = num(value.attack, 0) + num(value.decay, 0.5)
-  let time = Math.max(duration, struck) + release
+  let time = Math.max(duration, struck, sample) + release
   if (num(value.delay, 0) > 0) {
     const step = num(value.delaytime, num(value.delaysync, 3 / 16) / cps)
     const feedback = Math.min(0.98, Math.max(0, num(value.delayfeedback, 0.5)))

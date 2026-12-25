@@ -1,4 +1,4 @@
-import type { RenderRequest, RoomMessage } from '../room/protocol'
+import type { RenderRequest, RoomMessage, RoomNote } from '../room/protocol'
 
 const TIME_LIMIT = 60_000
 
@@ -23,6 +23,19 @@ export class Renderer {
   private stop: (reason: Error) => void = () => {}
 
   async render(request: RenderRequest): Promise<Rendered> {
+    const message = await this.ask(request)
+    if (message.type !== 'done' || !isAudio(message)) throw new Error('渲染失败，请重试')
+    return message
+  }
+
+  /** The notes that code plays, whatever it is made of. */
+  async notes(request: Omit<RenderRequest, 'samples'>): Promise<RoomNote[]> {
+    const message = await this.ask({ ...request, samples: {}, onlyNotes: true })
+    if (message.type !== 'notes') throw new Error('无法读取音符')
+    return message.notes
+  }
+
+  private async ask(request: RenderRequest): Promise<RoomMessage> {
     const room = this.spare ?? openRoom(this.site)
     this.spare = null
     let answered = false
@@ -36,7 +49,6 @@ export class Renderer {
       )
       answered = true
       if (message.type === 'failed') throw new Error(message.error)
-      if (message.type !== 'done' || !isAudio(message)) throw new Error('渲染失败，请重试')
       return message
     } finally {
       room.frame.remove()

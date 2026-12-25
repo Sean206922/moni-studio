@@ -14,7 +14,9 @@ const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上�
 - 一块长 bars 小节，只渲染第 1 到第 bars 个 cycle。块在时间线上拉长就会循环，最后一个音的尾巴会自然延续到下一遍里。
 - 每块单独渲染，最后再相加，所以块和块不能互相影响。要让鼓压低贝斯（duckorbit），两者必须写在同一块。
 - 代码可以是一个表达式，也可以是多行 \`$:\`。能用 @strudel/core、@strudel/mini、@strudel/tonal 里的函数，以及 superdough 的声音参数。
-- 只有合成音色：sine、triangle、square、sawtooth、supersaw、pulse、sbd（合成底鼓）、bytebeat、white、pink、brown、crackle，以及 z_sine、z_triangle、z_square、z_sawtooth、z_tan、z_noise。没有 bd、sd、hh 这类采样；军鼓和镲用噪声加短 decay 做。
+- 合成音色：sine、triangle、square、sawtooth、supersaw、pulse、sbd（合成底鼓）、bytebeat、white、pink、brown、crackle，以及 z_sine、z_triangle、z_square、z_sawtooth、z_tan、z_noise。
+- 鼓：bd（bd:1 长，bd:2 硬）、sd、rim、cp、hh、oh、cr、rd、ht、mt、lt、sh、cb、tb。没有 bank，也没有别的采样包。
+- 歌里导入的音频可以按名字当采样用，例如 s("vocal")，能用 speed、begin、end、chop、note 等处理，原速原调是 note("c2")。名字在 <audio> 里。
 
 怎么改：
 - 只改 <selected_block>，留住用户没提到的部分，包括注释和写法。

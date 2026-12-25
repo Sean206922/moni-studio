@@ -10,12 +10,15 @@ import {
   registerSynthSounds,
   registerWorklet,
   registerZZFXSounds,
+  samples as registerSamples,
   setAudioContext,
   setLogger,
   superdough,
 } from 'superdough'
+import { encodeBlockWav } from '../shared/blockWav'
+import { DRUM_RATE, DRUMS } from '../shared/drums'
 import { audibleEnd, duckCurve, ringTime, tailLength, type Duck } from './envelope'
-import type { RenderRequest, RoomMessage } from './protocol'
+import type { RenderRequest, RoomMessage, RoomNote, Sample } from './protocol'
 
 /**
  * The render room: code in, samples out. It is loaded in a sandboxed frame,
@@ -37,6 +40,7 @@ addEventListener('message', async (event: MessageEvent<RenderRequest>) => {
   if (event.source !== parent) return
   try {
     await scopeReady
+    if (event.data.onlyNotes) return post({ type: 'notes', notes: await notesOf(event.data) })
     const { left, right, events } = await render(event.data)
     post({ type: 'done', left, right, sampleRate: SAMPLE_RATE, events }, [left.buffer, right.buffer])
   } catch (e) {
@@ -45,20 +49,48 @@ addEventListener('message', async (event: MessageEvent<RenderRequest>) => {
 })
 post({ type: 'ready' })
 
-async function render({ code, bpm, bars }: RenderRequest) {
+async function hapsOf({ code, bpm, bars }: RenderRequest): Promise<Hap[]> {
+  return (await patternOf(code))
+    .queryArc(0, bars, { _cps: bpm / 240 })
+    .filter((hap: Hap) => hap.hasOnset())
+    .toSorted((a: Hap, b: Hap) => a.whole.begin.valueOf() - b.whole.begin.valueOf())
+}
+
+async function notesOf(request: RenderRequest): Promise<RoomNote[]> {
+  return (await hapsOf(request)).map((hap) => {
+    hap.ensureObjectValue()
+    const { value } = hap
+    const { gain = 0.8, velocity = 1 } = value
+    return {
+      start: hap.whole.begin.valueOf(),
+      bars: hap.duration.valueOf(),
+      midi: pitchOf(value),
+      sound: [value.bank, value.s ?? 'triangle'].filter(Boolean).join('_'),
+      velocity: Math.min(1, Math.max(0, Number(gain) * Number(velocity))) || 0,
+    }
+  })
+}
+
+function pitchOf({ note, freq }: Record<string, unknown>): number | null {
+  if (freq !== undefined) return Math.round(69 + 12 * Math.log2(Number(freq) / 440))
+  if (note === undefined) return null
+  const midi = typeof note === 'number' ? note : core.noteToMidi(String(note))
+  return Number.isFinite(midi) ? midi : null
+}
+
+async function render(request: RenderRequest) {
+  const { bpm, bars, samples } = request
   const cps = bpm / 240
   const blockLength = bars / cps
-  const haps = (await patternOf(code))
-    .queryArc(0, bars, { _cps: cps })
-    .filter((hap) => hap.hasOnset())
-    .toSorted((a, b) => a.whole.begin.valueOf() - b.whole.begin.valueOf())
+  const haps = await hapsOf(request)
+  const lengths = provide(samples)
 
   let lastSound = 0
   const notes = haps.map((hap: Hap) => {
     hap.ensureObjectValue()
     const start = hap.whole.begin.valueOf() / cps
     const duration = hap.duration.valueOf() / cps
-    lastSound = Math.max(lastSound, start + ringTime(hap.value, duration, cps))
+    lastSound = Math.max(lastSound, start + ringTime(hap.value, duration, cps, sampleTime(hap.value, lengths)))
     return { value: { ...hap.value }, start, duration, cycle: hap.whole.begin.valueOf() }
   })
 
@@ -67,6 +99,7 @@ async function render({ code, bpm, bars }: RenderRequest) {
   setAudioContext(context)
   registerSynthSounds()
   registerZZFXSounds()
+  await registerSamples(Object.fromEntries([...lengths].map(([name, list]) => [name, list.map((_, i) => urlOf(name, i))])), '')
   await initAudio({ maxPolyphony: 100_000 })
 
   const ducks = new Map<string, Duck[]>()
@@ -94,6 +127,39 @@ async function render({ code, bpm, bars }: RenderRequest) {
   const end = audibleEnd(channels, Math.min(channels[0]!.length, Math.ceil(blockLength * SAMPLE_RATE)))
   const [left, right] = channels.map((c) => c.slice(0, end)) as [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]
   return { left, right, events: notes.length }
+}
+
+const urlOf = (name: string, index: number) => `sample:${encodeURIComponent(name)}/${index}`
+
+/** Makes drums and audio of the song available, and tells how long they are. The engine loads samples from the web, so it is handed them there. */
+function provide(samples: Record<string, Sample>): Map<string, number[]> {
+  const lengths = new Map<string, number[]>()
+  const files = new Map<string, () => Uint8Array<ArrayBuffer>>()
+  for (const { name, variants } of DRUMS) {
+    const sounds = variants.map((make) => make())
+    lengths.set(name, sounds.map((data) => data.length / DRUM_RATE))
+    sounds.forEach((data, i) => files.set(urlOf(name, i), () => encodeBlockWav(data, data, DRUM_RATE, null)))
+  }
+  for (const [name, { left, right, sampleRate }] of Object.entries(samples)) {
+    lengths.set(name.toLowerCase(), [left.length / sampleRate])
+    files.set(urlOf(name.toLowerCase(), 0), () => encodeBlockWav(left, right, sampleRate, null))
+  }
+  globalThis.fetch = async (url) => {
+    const file = files.get(String(url))
+    if (!file) throw new Error(`这里不能联网：${url}`)
+    return new Response(file())
+  }
+  return lengths
+}
+
+/** How long a sample plays if nothing cuts it. */
+function sampleTime(value: Record<string, unknown>, lengths: Map<string, number[]>): number {
+  const list = lengths.get(String(value.s).toLowerCase())
+  if (!list) return 0
+  const seconds = list[Math.abs(Math.round(Number(value.n ?? 0))) % list.length]!
+  const pitch = pitchOf(value)
+  const speed = Math.abs(Number(value.speed ?? 1)) * 2 ** (((pitch ?? 36) - 36) / 12)
+  return speed > 0 ? seconds / speed : 0
 }
 
 /**
@@ -141,7 +207,7 @@ function collectDucks(ducks: Map<string, Duck[]>, value: Record<string, unknown>
 
 class UnknownSound extends Error {
   constructor(name: string) {
-    super(`没有叫 "${name}" 的音色。现在只有合成音色，比如 sbd、white、sine、triangle、sawtooth、square、supersaw`)
+    super(`没有叫 "${name}" 的音色。可以用合成器（sine、triangle、sawtooth、square、supersaw、white 等）、鼓（bd、sd、cp、hh、oh 等）或歌里的音频`)
   }
 }
 

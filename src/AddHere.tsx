@@ -1,10 +1,11 @@
-import { AudioLines, Code, MessageSquareText } from 'lucide-react'
+import { AudioLines, Code, Drum, MessageSquareText } from 'lucide-react'
 import type { Session } from './session'
 
-/** The three ways to fill an empty place. `target` in the session says where that is. */
+/** The ways to fill an empty place. `target` in the session says where that is. */
 export const waysToAdd = (session: Session) => [
   { label: '新建片段', icon: Code, hint: '新建代码片段', run: () => session.newBlock() },
-  { label: '导入音频', icon: AudioLines, hint: '导入 WAV、MP3、M4A、FLAC 或 OGG。可拖入时间线', run: () => void session.importHere() },
+  { label: '新建鼓组', icon: Drum, hint: '新建鼓组，用步进编辑', run: () => session.newBlock('drums') },
+  { label: '导入', icon: AudioLines, hint: '导入 WAV、MP3、M4A、FLAC、OGG 或 MIDI　可拖入时间线', run: () => void session.importHere() },
   { label: '用 Agent 编写', icon: MessageSquareText, hint: '用 Agent 编写新片段', run: () => session.goToAgent() },
 ]
 

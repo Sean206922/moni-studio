@@ -127,6 +127,7 @@ export class Coauthor {
       const reply = await this.assistant.ask(
         brief({
           song,
+          audio: this.session.state.audio,
           startBar,
           bars,
           track,

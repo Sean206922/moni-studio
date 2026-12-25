@@ -61,6 +61,8 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
   const current = song.tracks[track]
   // On a fader the arrows belong to the fader, and in a menu every key belongs to the menu.
   if ((e.target as Element).closest?.('.menu') || (key.startsWith('Arrow') && (e.target as Element).matches?.('input'))) return
+  // Among notes, these keys are about notes.
+  if ((e.target as Element).closest?.('.sheet') && /^(Arrow|Delete|Backspace|mod (a|x|c|v|d)$)/.test(key)) return
   return {
     ' ': () => session.toggle(),
     Home: () => session.seekBar(1),
@@ -68,6 +70,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
     m: () => current && session.changeTrack(track, { mute: !current.mute }),
     s: () => current && session.changeTrack(track, { solo: !current.solo }),
     e: () => session.showPanel('editor', !panels.editor),
+    n: () => session.setPanels({ editor: true, notes: !panels.notes }),
     b: () => session.showPanel('knobs', !panels.knobs),
     r: () => session.reversePicked(),
     0: () => session.mutePicked(),

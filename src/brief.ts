@@ -11,6 +11,8 @@ export function report({ lufs, peakDb, silentBars }: Measurement) {
 
 interface Situation {
   song: Song
+  /** Names of the audio that code can use. */
+  audio: string[]
   /** The bars that the request is about. */
   startBar: number
   bars: number
@@ -31,7 +33,7 @@ export interface Lines {
 }
 
 /** Everything the AI gets to see with a request. */
-export function brief({ song, startBar, bars, blocks, track, codeOf, loudnessOf, lastOutcome, request }: Situation): string {
+export function brief({ song, audio, startBar, bars, blocks, track, codeOf, loudnessOf, lastOutcome, request }: Situation): string {
   const end = startBar + bars
   const sameTime = song.tracks
     .flatMap((t) => t.clips)
@@ -48,6 +50,7 @@ export function brief({ song, startBar, bars, blocks, track, codeOf, loudnessOf,
   return [
     lastOutcome && `上一份草稿，用户${lastOutcome}。`,
     `<song.json>\n${JSON.stringify(song, forReading)}\n</song.json>`,
+    audio.length > 0 && `<audio>${audio.join('、')}</audio>`,
     ...others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`),
     blocks.length === 0 && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
     ...blocks.flatMap(({ id, bars, code, lines, like, error }) => [
