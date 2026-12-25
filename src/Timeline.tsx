@@ -1,4 +1,4 @@
-import { ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowRightToLine, ZoomIn, ZoomOut } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -12,7 +12,7 @@ import {
 import { flushSync } from 'react-dom'
 import { audioNameOf, blockIdOf, blockSrc, HUES, secondsPerBar, songBars, type Clip, type Song } from '../shared/song'
 import { AddHere, waysToAdd } from './AddHere'
-import { clipAt, findClip, FREE, moveClips, replaceClip, snap, trimEnd, trimStart } from './arrange'
+import { clipAt, findClip, FREE, moveClips, moveTrack, replaceClip, snap, trimEnd, trimStart, withFades } from './arrange'
 import { SOURCE } from './Browser'
 import { ClipView } from './ClipView'
 import { trackHue } from './hue'
@@ -20,18 +20,18 @@ import { isTyping, MOD, nameOf, wantsCopy, wantsFree } from './keys'
 import { Menu, type MenuState } from './Menu'
 import { Ruler } from './Ruler'
 import type { Session, SessionState } from './session'
-import { TrackHead } from './TrackHead'
+import { MasterHead, TrackHead } from './TrackHead'
 
-const HEADS = 216
-const AXIS = 40
+const HEADS = 230
+const AXIS = 56
 const ROW = 77
 const EDGE = 7
 const ZOOM_STEP = 1.4
 
 interface Drag {
-  /** The clip under the mouse. Moving takes the other selected ones along. */
+  /** The clip under the mouse. Moving takes the other selected ones along. In mode `track` it is the track. */
   id: string
-  mode: 'move' | 'start' | 'end'
+  mode: 'move' | 'start' | 'end' | 'fadeIn' | 'fadeOut' | 'track'
   x: number
   y: number
   /** Works from the song as it is now, because an import can finish during a drag. */
@@ -61,6 +61,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   /** A clip that is only there while its draft is being tried. */
   const isDraft = (src: string) => proposal?.drafts.some(({ id }) => src === blockSrc(id) && !(id in state.song.blocks)) ?? false
   const picked = preview?.picked ?? state.picked
+  const current = state.song.tracks[state.track]?.id
   const pickedSrcs = new Set(song.tracks.flatMap((t) => t.clips.filter((c) => picked.includes(c.id)).map((c) => c.src)))
   const { target } = session
   const bars = Math.max(32, Math.ceil(songBars(song)) + 8, Math.ceil(innerWidth / zoom))
@@ -76,7 +77,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       }
       const now = session.playhead
       // The view turns the page when the playhead walks out of it, but not when the user has scrolled away.
-      if (now !== last && inSight(last) && !inSight(now) && !drag.current)
+      if (session.state.panels.follow && now !== last && inSight(last) && !inSight(now) && !drag.current)
         view.scrollLeft = (now - 1) * session.state.zoom - (view.clientWidth - HEADS) * 0.1
       last = now
       playhead.current!.style.transform = `translateX(${(now - 1) * session.state.zoom}px)`
@@ -164,13 +165,19 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     const box = e.currentTarget.getBoundingClientRect()
     // A narrow clip still has a middle to grab.
     const edge = Math.min(EDGE, box.width / 4)
-    const mode = e.clientX - box.left < edge ? 'start' : box.right - e.clientX < edge ? 'end' : 'move'
+    const fade = (e.target as HTMLElement).dataset.fade as 'fadeIn' | 'fadeOut' | undefined
+    const mode = fade ?? (e.clientX - box.left < edge ? 'start' : box.right - e.clientX < edge ? 'end' : 'move')
     drag.current = { id, mode, ...pointAt(e) }
     // The timeline holds the pointer, because the clip itself can jump to another track.
     grid.current!.setPointerCapture(e.pointerId)
     // The one that is grabbed leads. The others stay selected, in case this becomes a drag.
     const { picked } = session.state
     session.pick(picked.includes(id) ? [id, ...picked.filter((other) => other !== id)] : [id])
+  }
+
+  const beginTrackDrag = (e: PointerEvent, id: string) => {
+    drag.current = { id, mode: 'track', ...pointAt(e) }
+    grid.current!.setPointerCapture(e.pointerId)
   }
 
   const continueDrag = (e: PointerEvent) => {
@@ -187,7 +194,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const endDrag = () => {
     const result = drag.current?.result?.()
     if (result) session.commit(result.song, { picked: result.picked })
-    else if (drag.current && !drag.current.result) session.pick([drag.current.id])
+    else if (drag.current && !drag.current.result && drag.current.mode !== 'track') session.pick([drag.current.id])
     cancelDrag()
   }
 
@@ -236,11 +243,14 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
         [{ label: '重命名', keys: 'F2', run: () => setNaming(clip.id) }],
         [
           ...Array.from({ length: HUES }, (_, i) => ({ label: `颜色 ${i + 1}`, swatch: `hue-${i}`, run: () => session.colorPicked(i) })),
-          { label: '轨道颜色', swatch: `${trackHue(track)} own`, run: () => session.colorPicked(null) },
+          { label: '轨道颜色', swatch: `${trackHue(state.song.tracks[track], track)} own`, run: () => session.colorPicked(null) },
         ],
         [
           { label: '在播放头处分割', keys: `${MOD} E`, disabled: !inside, run: () => session.splitSelected() },
-          { label: many ? '循环这一段' : '循环这个片段', run: () => session.loopSelected() },
+          { label: '合并为音频', keys: `${MOD} J`, run: () => void session.bouncePicked() },
+          { label: clip.reverse ? '取消倒放' : '倒放', keys: 'R', run: () => session.reversePicked() },
+          { label: clip.mute ? '启用' : '停用', keys: '0', run: () => session.mutePicked() },
+          { label: many ? '循环这一段' : '循环这个片段', keys: 'U', run: () => session.loopSelected() },
         ],
         [
           { label: '选择共用此代码的片段', disabled: session.usesOf(src) < 2, run: () => session.pickAll({ src }) },
@@ -290,7 +300,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       <div
         ref={grid}
         className="grid"
-        style={{ width: HEADS + width }}
+        style={{ width: HEADS + width, gridTemplateRows: `auto ${'auto '.repeat(song.tracks.length)}1fr auto` }}
         onPointerMove={continueDrag}
         onPointerUp={endDrag}
         onPointerCancel={cancelDrag}
@@ -305,11 +315,20 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
           <button className="plain" data-hint="显示整首歌　Z" onClick={zoomToSong}>
             全曲
           </button>
+          <button
+            className="icon push"
+            aria-label="自动滚屏"
+            aria-pressed={state.panels.follow}
+            data-hint="自动滚屏"
+            onClick={() => session.setPanels({ follow: !state.panels.follow })}
+          >
+            <ArrowRightToLine size={16} />
+          </button>
         </div>
-        <Ruler session={session} state={state} bars={bars} />
+        <Ruler session={session} state={state} bars={bars} onMenu={setMenu} />
         {song.tracks.map((track, i) => (
-          <div key={track.id} className={`track ${trackHue(i)}${i === state.track ? ' current' : ''}`}>
-            <TrackHead session={session} song={song} index={i} onMenu={setMenu} />
+          <div key={track.id} className={`track ${trackHue(track, i)}${track.id === current ? ' current' : ''}`}>
+            <TrackHead session={session} song={song} index={i} onMenu={setMenu} onGrab={(e) => beginTrackDrag(e, track.id)} />
             <div
               className="lane"
               style={{ width }}
@@ -370,6 +389,9 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
           </button>
           {song.tracks.length === 0 && <AddHere session={session} />}
         </div>
+        <div className="track master">
+          <MasterHead session={session} song={song} />
+        </div>
         <div className="playhead-area">
           <div ref={playhead} className="playhead">
             <i />
@@ -411,6 +433,10 @@ function ClipName({ name, left, width, onDone }: { name: string; left: number; w
 function dragged(session: Session, drag: Drag, dBars: number, dTracks: number, { step, copy }: { step: number; copy: boolean }): Preview | null {
   const { song, picked } = session.state
   const { mode } = drag
+  if (mode === 'track') {
+    const from = song.tracks.findIndex((t) => t.id === drag.id)
+    return from < 0 ? null : { song: moveTrack(song, from, from + dTracks), picked }
+  }
   const ref = findClip(song, drag.id)
   if (!ref) return null
   const clip = clipAt(song, ref)!
@@ -419,6 +445,11 @@ function dragged(session: Session, drag: Drag, dBars: number, dTracks: number, {
   if (mode === 'move') {
     const next = moveClips(song, picked, { bars: at(clip.startBar) - clip.startBar, tracks: dTracks }, copy)
     return { song: next.song, picked: next.ids }
+  }
+  if (mode === 'fadeIn' || mode === 'fadeOut') {
+    const end = clip.startBar + clip.bars
+    const length = mode === 'fadeIn' ? at(clip.startBar + (clip.fadeIn ?? 0)) - clip.startBar : end - at(end - (clip.fadeOut ?? 0))
+    return { song: replaceClip(song, ref, withFades(clip, { ...clip, [mode]: length })), picked }
   }
   if (mode === 'start') return { song: replaceClip(song, ref, trimStart(clip, at(clip.startBar), id ? song.blocks[id]!.bars : undefined)), picked }
   const sound = session.sounds.get(clip.src)

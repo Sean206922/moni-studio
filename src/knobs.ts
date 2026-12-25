@@ -12,6 +12,11 @@ export type KnobName =
   | 'distort' | 'crush'
   | 'room' | 'delay'
   | 'gain' | 'pan'
+  // Only on tracks and on the master
+  | 'low' | 'mid' | 'midf' | 'high'
+  | 'compressor' | 'compressorRatio' | 'compressorAttack' | 'compressorRelease' | 'postgain'
+  | 'roomsize' | 'delaysync' | 'delayfeedback'
+  | 'limit'
 
 export interface Knob {
   label: string
@@ -20,6 +25,8 @@ export interface Knob {
   max: number
   /** How the way of the knob is spread over the range. A power above 1 gives small values more room. */
   curve: 'log' | number
+  /** Values between these steps make no sense or are too much work. */
+  step?: number
   /** What the engine does when the code says nothing. */
   otherwise: number
   /** All spellings of the method in Strudel. The first one is used for new code. */
@@ -29,6 +36,8 @@ export interface Knob {
 
 const seconds = (v: number) => `${short(v)} 秒`
 const hertz = (v: number) => (v >= 1000 ? `${short(v / 1000)} kHz` : `${short(v)} Hz`)
+const decibels = (v: number) => `${v > 0 ? '+' : ''}${short(v)} dB`
+const sixteenths = (v: number) => `${Math.round(v * 16)}/16`
 const short = (v: number) => String(Number(v.toPrecision(3)))
 
 export const KNOBS: Record<KnobName, Knob> = {
@@ -45,15 +54,37 @@ export const KNOBS: Record<KnobName, Knob> = {
   delay: { label: '延迟', hint: '延迟发送', min: 0, max: 1, curve: 1, otherwise: 0, names: ['delay'], show: short },
   gain: { label: '音量', hint: '声音的音量', min: 0, max: 2, curve: 2, otherwise: 0.8, names: ['gain'], show: short },
   pan: { label: '声像', hint: '声像　0.5 居中', min: 0, max: 1, curve: 1, otherwise: 0.5, names: ['pan'], show: short },
+  low: { label: '低频', hint: '低频增益　120 Hz 以下', min: -18, max: 18, curve: 1, otherwise: 0, names: ['low'], show: decibels },
+  mid: { label: '中频', hint: '中频增益', min: -18, max: 18, curve: 1, otherwise: 0, names: ['mid'], show: decibels },
+  midf: { label: '中频点', hint: '中频的中心频率', min: 100, max: 10000, curve: 'log', otherwise: 1000, names: ['midf'], show: hertz },
+  high: { label: '高频', hint: '高频增益　8 kHz 以上', min: -18, max: 18, curve: 1, otherwise: 0, names: ['high'], show: decibels },
+  compressor: { label: '阈值', hint: '压缩阈值', min: -60, max: 0, curve: 1, otherwise: 0, names: ['compressor'], show: decibels },
+  compressorRatio: { label: '比率', hint: '压缩比率', min: 1, max: 20, curve: 2, otherwise: 4, names: ['compressorRatio'], show: (v) => `${short(v)}:1` },
+  compressorAttack: { label: '起始', hint: '压缩起始时间', min: 0, max: 0.2, curve: 3, otherwise: 0.005, names: ['compressorAttack'], show: seconds },
+  compressorRelease: { label: '恢复', hint: '压缩恢复时间', min: 0.01, max: 1, curve: 2, otherwise: 0.1, names: ['compressorRelease'], show: seconds },
+  postgain: { label: '补偿', hint: '压缩后的增益', min: 0.25, max: 4, curve: 'log', otherwise: 1, names: ['postgain'], show: (v) => decibels(Number((20 * Math.log10(v)).toFixed(1))) },
+  roomsize: { label: '混响长度', hint: '混响长度', min: 0.5, max: 8, curve: 1, step: 0.5, otherwise: 2, names: ['roomsize', 'size'], show: seconds },
+  delaysync: { label: '延迟时间', hint: '延迟时间　以小节为单位', min: 1 / 16, max: 0.5, curve: 1, step: 1 / 16, otherwise: 3 / 16, names: ['delaysync'], show: sixteenths },
+  delayfeedback: { label: '反馈', hint: '延迟反馈', min: 0, max: 0.9, curve: 1, otherwise: 0.5, names: ['delayfeedback', 'delayfb'], show: short },
+  limit: { label: '上限', hint: '限制器上限　0 为不留余量', min: -12, max: 0, curve: 1, otherwise: 0, names: ['limit'], show: decibels },
 }
 
+/** In the order of the sound. */
 export const GROUPS: { label: string; knobs: KnobName[] }[] = [
   { label: '包络', knobs: ['attack', 'decay', 'sustain', 'release'] },
   { label: '滤波', knobs: ['lpf', 'lpq', 'hpf'] },
+  { label: '均衡', knobs: ['low', 'mid', 'midf', 'high'] },
   { label: '失真', knobs: ['distort', 'crush'] },
+  { label: '压缩', knobs: ['compressor', 'compressorRatio', 'compressorAttack', 'compressorRelease', 'postgain'] },
   { label: '空间', knobs: ['room', 'delay'] },
+  { label: '混响', knobs: ['room', 'roomsize'] },
+  { label: '延迟', knobs: ['delay', 'delaysync', 'delayfeedback'] },
+  { label: '限制', knobs: ['limit'] },
   { label: '输出', knobs: ['gain', 'pan'] },
 ]
+
+/** The groups for the sounds in a block. */
+export const BLOCK_GROUPS = ['包络', '滤波', '失真', '空间', '输出']
 
 /** The other methods that set some of the same values. */
 const ALSO: Record<string, KnobName[]> = {
@@ -254,10 +285,10 @@ export function setKnob(code: string, voice: number, knob: KnobName, value: numb
 function write(code: string, { settings, to }: Voice, knob: KnobName, value: number): string {
   const setting = settings[knob]
   if (setting.kind === 'code' || setting.kind === 'none') return code
-  if (setting.kind === 'unset') return `${code.slice(0, to)}.${KNOBS[knob].names[0]}(${plain(value)})${code.slice(to)}`
+  if (setting.kind === 'unset') return `${code.slice(0, to)}.${KNOBS[knob].names[0]}(${plain(knob, value)})${code.slice(to)}`
   const old = code.slice(setting.at.from, setting.at.to)
   // Some people write .5 and some 0.5.
-  const number = old.startsWith('.') ? plain(value).replace(/^0\./, '.') : plain(value)
+  const number = old.startsWith('.') ? plain(knob, value).replace(/^0\./, '.') : plain(knob, value)
   return code.slice(0, setting.at.from) + number + code.slice(setting.at.to)
 }
 
@@ -268,7 +299,7 @@ export function clearKnob(code: string, voice: number, knob: KnobName): string {
   return code.slice(0, setting.call.from) + code.slice(setting.call.to)
 }
 
-const plain = (value: number) => String(Number(value.toPrecision(3)))
+const plain = (knob: KnobName, value: number) => String(Number(value.toPrecision(KNOBS[knob].step ? 6 : 3)))
 
 // The way of a knob, from 0 to 1
 
@@ -280,10 +311,12 @@ export function placeOf(knob: KnobName, value: number): number {
 }
 
 export function valueAt(knob: KnobName, place: number): number {
-  const { min, max, curve } = KNOBS[knob]
+  const { min, max, curve, step } = KNOBS[knob]
   const inside = Math.min(1, Math.max(0, place))
   const value = curve === 'log' ? min * (max / min) ** inside : min + (max - min) * inside ** curve
-  return Number(value.toPrecision(3))
+  if (step) return Math.round(value / step) * step
+  // Decibels are counted from the middle, where more digits would only be noise.
+  return min < 0 ? Number(value.toFixed(1)) : Number(value.toPrecision(3))
 }
 
 // Many voices at once

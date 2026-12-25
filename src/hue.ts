@@ -1,6 +1,6 @@
-import { HUES, type Clip } from '../shared/song'
+import { HUES, type Clip, type Track } from '../shared/song'
 
-export const trackHue = (index: number) => `hue-${index % HUES}`
+export const trackHue = (track: Track | undefined, index: number) => `hue-${track?.color ?? index % HUES}`
 
 /** A clip has the color of its track until it gets one of its own. */
-export const clipHue = (clip: Clip, track: number) => `hue-${clip.color ?? track % HUES}`
+export const clipHue = (clip: Clip, track: Track, index: number) => (clip.color === undefined ? trackHue(track, index) : `hue-${clip.color}`)

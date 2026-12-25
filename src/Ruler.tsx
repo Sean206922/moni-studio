@@ -1,19 +1,39 @@
-import { useRef, useState, type PointerEvent } from 'react'
-import { FREE, snap } from './arrange'
+import { useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { FREE, markersOf, sectionAt, snap } from './arrange'
 import { FREE_KEY, wantsFree } from './keys'
+import type { MenuState } from './Menu'
 import type { Range } from './player'
 import type { Session, SessionState } from './session'
 
 const EDGE = 6
 const LABEL = 30
 
-/** Bar numbers to move the playhead, and above them the strip with the loop. */
-export function Ruler({ session, state, bars }: { session: Session; state: SessionState; bars: number }) {
+/** Bar numbers to move the playhead, and above them the loop and the markers. */
+export function Ruler({ session, state, bars, onMenu }: { session: Session; state: SessionState; bars: number; onMenu: (menu: MenuState) => void }) {
   const { zoom } = state
   const every = [1, 2, 4, 8, 16, 32].find((n) => n * zoom >= LABEL) ?? 64
   const seek = (e: PointerEvent<HTMLElement>) => session.seekBar(1 + snap(barsAt(e, zoom), wantsFree(e) ? FREE : session.grid))
+  /** Works on the loop, which is the only stretch of time that there is to select. */
+  const openMenu = (e: MouseEvent<HTMLElement>) => {
+    e.preventDefault()
+    const bar = 1 + snap(barsAt(e, zoom), session.grid)
+    const length = `${Number(state.loop.bars.toFixed(2))} 小节`
+    onMenu({
+      x: e.clientX,
+      y: e.clientY,
+      groups: [
+        [{ label: '添加标记', run: () => session.addMarker(bar) }],
+        [
+          { label: `复制循环区域（${length}）`, run: () => session.duplicateTime() },
+          { label: `删除循环区域（${length}）`, run: () => session.deleteTime() },
+          { label: `插入空白（${length}）`, run: () => session.insertTime() },
+        ],
+      ],
+    })
+  }
   return (
-    <div className="time-axis" style={{ width: bars * zoom }}>
+    <div className="time-axis" style={{ width: bars * zoom }} onContextMenu={(e) => e.defaultPrevented || openMenu(e)}>
+      <MarkerStrip session={session} state={state} onMenu={onMenu} />
       <LoopStrip session={session} state={state} />
       <div
         className="ruler"
@@ -36,8 +56,90 @@ export function Ruler({ session, state, bars }: { session: Session; state: Sessi
 }
 
 /** Bars from the start of the song to the pointer. */
-const barsAt = (e: PointerEvent<HTMLElement>, zoom: number) =>
+const barsAt = (e: MouseEvent<HTMLElement>, zoom: number) =>
   Math.max(0, (e.clientX - e.currentTarget.getBoundingClientRect().left) / zoom)
+
+/** Names for places in the song. A double click on empty space adds one, a drag moves it, a double click on it renames it. */
+function MarkerStrip({ session, state, onMenu }: { session: Session; state: SessionState; onMenu: (menu: MenuState) => void }) {
+  const { zoom, song } = state
+  const [naming, setNaming] = useState<string | null>(null)
+  const drag = useRef<{ id: string; from: number; x: number } | null>(null)
+  const markers = markersOf(song)
+  return (
+    <div
+      className="marker-strip"
+      data-hint="双击 添加标记"
+      onDoubleClick={(e) => e.target === e.currentTarget && session.addMarker(1 + snap(barsAt(e, zoom), session.grid))}
+    >
+      {markers.map(({ id, bar, name }, i) => {
+        const room = ((markers[i + 1]?.bar ?? Infinity) - bar) * zoom
+        const style = { left: (bar - 1) * zoom, maxWidth: Math.max(14, Math.min(200, room - 2)) }
+        if (id === naming)
+          return (
+            <input
+              key={id}
+              className="marker-name"
+              aria-label="标记名称"
+              defaultValue={name}
+              autoFocus
+              maxLength={40}
+              style={{ left: style.left }}
+              onFocus={(e) => e.target.select()}
+              onBlur={(e) => {
+                const wanted = e.target.value.trim()
+                setNaming(null)
+                if (wanted && wanted !== name) session.changeMarker(id, { name: wanted })
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Escape') e.currentTarget.value = name
+                if (e.key === 'Escape' || e.key === 'Enter') e.currentTarget.blur()
+              }}
+            />
+          )
+        return (
+          <button
+            key={id}
+            className="marker"
+            style={style}
+            data-hint={`${name}　点击跳转　双击重命名　, 和 . 上一个和下一个`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              e.currentTarget.setPointerCapture(e.pointerId)
+              drag.current = { id, from: bar, x: e.clientX }
+            }}
+            onPointerMove={(e) => {
+              const from = drag.current
+              if (from?.id !== id || Math.abs(e.clientX - from.x) < 4) return
+              const to = 1 + Math.max(0, snap(from.from - 1 + (e.clientX - from.x) / zoom, wantsFree(e) ? FREE : session.grid))
+              if (to !== bar) session.changeMarker(id, { bar: to }, `marker ${id}`)
+            }}
+            onPointerUp={() => (drag.current = null)}
+            onPointerCancel={() => (drag.current = null)}
+            onClick={() => session.seekBar(bar)}
+            onDoubleClick={() => setNaming(id)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              onMenu({
+                x: e.clientX,
+                y: e.clientY,
+                groups: [
+                  [
+                    { label: '循环这一段', disabled: !sectionAt(song, id), run: () => session.loopSection(id) },
+                    { label: '重命名', run: () => setNaming(id) },
+                    { label: '删除标记', run: () => session.changeMarker(id, null) },
+                  ],
+                ],
+              })
+            }}
+          >
+            {name}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 /** Drag on empty space to draw the loop, on its ends to resize it, on its middle to move it. A click turns it on and off. */
 function LoopStrip({ session, state }: { session: Session; state: SessionState }) {

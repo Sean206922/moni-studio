@@ -1,68 +1,53 @@
-import type { Song } from '../shared/song'
-import { planCues, trackGains } from './plan'
+import { secondsPerBar, type Song } from '../shared/song'
+import { delayOfMaster, Mixer, prepare } from './mixer'
+import { planCues, trackGains, type Cue } from './plan'
+import type { Range } from './player'
+import { SAMPLE_RATE, type Sound } from './sound'
 import { effectsIn, ringOut } from './trackEffects'
-import { createStrip, startVoice } from './voices'
+import { startVoice } from './voices'
 
-const SAMPLE_RATE = 44100
-const HEADROOM = 0.97
-
-export interface Mixdown {
-  wav: Uint8Array<ArrayBuffer>
-  /** How far the whole song had to be turned down to avoid distortion, in dB. 0 in most songs. */
-  turnedDown: number
+export interface Part {
+  /** Exactly these bars. Without it the whole song, until its last sound has died away. */
+  range?: Range
+  /** The id of the only track to be heard. The master is left out then. */
+  track?: string
+  /** Leaves out the effects, the volume and the pan of the track. */
+  isRaw?: boolean
 }
 
-/** Renders the whole song faster than real time, from the same WAVs the player uses. */
-export async function mixdown(song: Song, sounds: ReadonlyMap<string, AudioBuffer>): Promise<Mixdown> {
-  const cues = planCues(song, (src) => sounds.get(src)?.duration, 0)
-  const effects = song.tracks.map((track) => effectsIn(track.fx))
-  const seconds = Math.max(0, ...cues.map((c) => c.at + (c.length ?? sounds.get(c.src)!.duration - c.offset) + ringOut(effects[c.track]!, song.bpm)))
-  if (seconds === 0) throw new Error('时间线上没有可导出的声音')
-  const context = new OfflineAudioContext(2, Math.ceil(seconds * SAMPLE_RATE), SAMPLE_RATE)
-  const gains = trackGains(song)
-  const strips = song.tracks.map((track, i) => {
-    const strip = createStrip(context)
-    strip.gain.gain.value = gains[i]!
-    strip.pan.pan.value = track.pan
-    strip.effects.set(effects[i]!, song.bpm)
-    return strip
-  })
-  for (const cue of cues) startVoice(context, cue, sounds.get(cue.src)!, strips[cue.track]!, 0)
-  const mix = await context.startRendering()
-  const left = mix.getChannelData(0)
-  const right = mix.getChannelData(1)
-  let peak = 0
-  for (let i = 0; i < left.length; i++) peak = Math.max(peak, Math.abs(left[i]!), Math.abs(right[i]!))
-  const scale = peak > 1 ? HEADROOM / peak : 1
-  return { wav: encode24(left, right, scale), turnedDown: scale < 1 ? -20 * Math.log10(scale) : 0 }
-}
+type Sounds = ReadonlyMap<string, AudioBuffer>
 
-/** 24-bit PCM, which every music program opens. */
-export function encode24(left: Float32Array, right: Float32Array, scale: number): Uint8Array<ArrayBuffer> {
-  const dataBytes = left.length * 6
-  const bytes = new Uint8Array(44 + dataBytes)
-  const view = new DataView(bytes.buffer)
-  const tag = (at: number, s: string) => bytes.set(new TextEncoder().encode(s), at)
-  tag(0, 'RIFF')
-  view.setUint32(4, 36 + dataBytes, true)
-  tag(8, 'WAVEfmt ')
-  view.setUint32(16, 16, true)
-  view.setUint16(20, 1, true)
-  view.setUint16(22, 2, true)
-  view.setUint32(24, SAMPLE_RATE, true)
-  view.setUint32(28, SAMPLE_RATE * 6, true)
-  view.setUint16(32, 6, true)
-  view.setUint16(34, 24, true)
-  tag(36, 'data')
-  view.setUint32(40, dataBytes, true)
-  let at = 44
-  for (let i = 0; i < left.length; i++) {
-    for (const sample of [left[i]!, right[i]!]) {
-      const v = Math.round(Math.max(-1, Math.min(1, sample * scale)) * 0x7fffff)
-      bytes[at++] = v
-      bytes[at++] = v >> 8
-      bytes[at++] = v >> 16
-    }
+/** Renders the song faster than real time, from the same WAVs and through the same mixer as playback. Null if there is nothing to hear. */
+export async function mixdown(song: Song, sounds: Sounds, { range, track, isRaw = false }: Part = {}): Promise<Sound | null> {
+  const bar = secondsPerBar(song.bpm)
+  const from = range ? (range.startBar - 1) * bar : 0
+  const until = range ? from + range.bars * bar : Infinity
+  let gains = trackGains(song)
+  if (track !== undefined) {
+    const { tracks, master: _, ...rest } = song
+    gains = tracks.map((t, i) => (t.id !== track ? 0 : isRaw ? 1 : gains[i]!))
+    song = { ...rest, tracks: isRaw ? tracks.map(({ fx: _fx, sidechain: _key, ...t }) => ({ ...t, pan: 0 })) : tracks }
   }
-  return bytes
+  // Other tracks can still be needed: a compressor may listen to them.
+  const keys = new Set(song.tracks.filter((_, i) => gains[i]! > 0).map((t) => t.sidechain))
+  const isNeeded = (i: number) => gains[i]! > 0 || keys.has(song.tracks[i]!.id)
+  const lengthOf = (src: string) => sounds.get(src)?.duration
+  const cues = planCues(song, lengthOf, from, { since: from, until }).filter((cue) => isNeeded(cue.track))
+  if (!cues.some((cue) => gains[cue.track]! > 0)) return null
+
+  const endOf = (cue: Cue) => cue.at + (cue.length ?? (cue.reverse ?? lengthOf(cue.src)!) - cue.offset)
+  const effects = song.tracks.map((t) => effectsIn(t.fx))
+  const seconds = range ? until - from : Math.max(...cues.map((cue) => endOf(cue) + ringOut(effects[cue.track]!, song.bpm)))
+  const late = delayOfMaster(song)
+  const length = Math.ceil(seconds * SAMPLE_RATE - 1e-3)
+  const context = new OfflineAudioContext(2, length + late, SAMPLE_RATE)
+  await prepare(context)
+  const mixer = new Mixer(context)
+  mixer.set(song, gains)
+  for (const cue of cues) {
+    const id = song.tracks[cue.track]!.id
+    startVoice(context, cue, sounds.get(cue.src)!, id, mixer.input(id), 0)
+  }
+  const mix = await context.startRendering()
+  return { left: mix.getChannelData(0).slice(late), right: mix.getChannelData(1).slice(late) }
 }

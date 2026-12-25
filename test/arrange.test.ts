@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { Clip, Song } from '../shared/song'
 import { addClip, findClip, gridAt, moveClip, moveClips, removeClips, renameBlock, repeatClips, roomAt, snap, splitClip, trimEnd, trimStart, withTempo } from '../src/arrange'
 import { faderOf, gainAt, inDb, inSides } from '../src/level'
-import { encode24 } from '../src/mixdown'
+import { encode24 } from '../src/sound'
 
 const clip: Clip = { id: 'c1', src: 'blocks/a.js', startBar: 5, bars: 4 }
 const track = { volume: 1, pan: 0, mute: false, solo: false }
@@ -89,7 +89,7 @@ it('keeps outside audio at its own speed when the tempo changes', () => {
 })
 
 it('writes 24-bit samples', () => {
-  const wav = encode24(Float32Array.of(0.5, -1), Float32Array.of(0, 2), 1)
+  const wav = encode24({ left: Float32Array.of(0.5, -1), right: Float32Array.of(0, 2) })
   const view = new DataView(wav.buffer)
   expect([view.getUint32(4, true), view.getUint32(40, true)]).toEqual([wav.length - 8, 12])
   const sample = (i: number) => (view.getInt8(46 + i * 3) << 16) | view.getUint16(44 + i * 3, true)

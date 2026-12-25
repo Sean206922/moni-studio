@@ -34,9 +34,11 @@ export async function openDemo({ env = process.env, record = false, plain = fals
   const browser = await chromium.launch({
     executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
     ignoreDefaultArgs: plain ? ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling'] : undefined,
+    // Without a UTF-8 locale, Chrome drops file names that are not ASCII.
+    env: { ...process.env, LC_ALL: 'C.UTF-8' },
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   })
-  const context = await browser.newContext({ viewport: { width: 1860, height: 820 }, bypassCSP: record })
+  const context = await browser.newContext({ viewport: { width: 1900, height: 820 }, bypassCSP: record })
   const page = await context.newPage()
   if (record) await page.addInitScript(recordPlayback)
   const errors = []
@@ -49,6 +51,15 @@ export async function openDemo({ env = process.env, record = false, plain = fals
   return { page, url, song, errors, close, stop, restart: start }
 }
 
+/** Goes through the export dialog. Each option is the text beside its button. */
+export async function exportSong(page, ...options) {
+  await page.getByRole('button', { name: '导出', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '导出' })
+  for (const option of options) await dialog.getByLabel(option, { exact: false }).first().check()
+  const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: '导出' }).click()])
+  await dialog.waitFor({ state: 'detached' })
+  return file
+}
 
 /** Left channel only. Works on the audio thread, because recording on the page loses samples when the computer is busy. */
 function recordPlayback() {

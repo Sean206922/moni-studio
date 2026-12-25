@@ -5,7 +5,12 @@ import { usesOf } from './arrange'
 import { clipHue } from './hue'
 import { COPY_KEY, FREE_KEY } from './keys'
 import type { Session, SessionState } from './session'
+import { fadeShape, reversed } from './voices'
 import { Waveform } from './Waveform'
+
+/** A clip narrower than this has no room for the handles of its fades. */
+const ROOM_FOR_HANDLES = 36
+const TITLE = 18
 
 interface Props {
   clip: Clip
@@ -35,10 +40,12 @@ export function ClipView({ clip, track, song, session, state, selected, related,
   const isTried = state.ai.proposal?.drafts.some((d) => d.id === id) ?? false
   const uses = id ? usesOf(song, clip.src) : []
   const width = Math.max(2, clip.bars * zoom - 1)
+  const loopBars = id ? song.blocks[id]!.bars : undefined
+  const [fadeIn, fadeOut] = [(clip.fadeIn ?? 0) * zoom, (clip.fadeOut ?? 0) * zoom]
   return (
     <button
       disabled={draft}
-      className={`clip ${clipHue(clip, track)} ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}`}
+      className={`clip ${clipHue(clip, song.tracks[track]!, track)} ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}${clip.mute ? ' off' : ''}`}
       aria-pressed={selected}
       data-hint={`${uses.length > 1 ? `${uses.length} 个片段共用 ${id}　` : ''}${COPY_KEY} 拖动复制　${FREE_KEY} 忽略网格　拖边缘${id ? '裁剪或循环' : '裁剪'}　F2 重命名`}
       style={{ left: (clip.startBar - 1) * zoom, width }}
@@ -56,16 +63,38 @@ export function ClipView({ clip, track, song, session, state, selected, related,
               <Link2 size={11} /> {uses.findIndex((c) => c.id === clip.id) + 1}/{uses.length}
             </small>
           )}
+          {clip.reverse && <small>倒放</small>}
           {(label || unsaved || isTried) && <em>{isTried ? '草稿' : unsaved ? '未应用' : label}</em>}
         </span>
       </span>
       <Waveform
-        sound={sound}
+        sound={sound && clip.reverse ? reversed(sound, loopBars && loopBars * secondsPerBar(song.bpm)) : sound}
         pixelsPerSecond={zoom / secondsPerBar(song.bpm)}
-        loopPixels={id ? song.blocks[id]!.bars * zoom : undefined}
+        loopPixels={loopBars && loopBars * zoom}
         skipPixels={(clip.offset ?? 0) * zoom}
         width={width}
+        gain={clip.gain}
+        fadeIn={fadeIn}
+        fadeOut={fadeOut}
       />
+      {fadeIn > 0 && <Fade width={fadeIn} side="in" />}
+      {fadeOut > 0 && <Fade width={fadeOut} side="out" />}
+      {!draft && width > ROOM_FOR_HANDLES && (
+        <>
+          <i className="fade-handle" data-fade="fadeIn" data-hint="淡入　拖动　Alt 忽略网格" style={{ left: Math.min(width - 9, fadeIn) }} />
+          <i className="fade-handle" data-fade="fadeOut" data-hint="淡出　拖动　Alt 忽略网格" style={{ right: Math.min(width - 9, fadeOut) }} />
+        </>
+      )}
     </button>
+  )
+}
+
+function Fade({ width, side }: { width: number; side: 'in' | 'out' }) {
+  const points = Array.from({ length: 17 }, (_, i) => `${i} ${(1 - fadeShape(side === 'in' ? i / 16 : 1 - i / 16)) * 10}`)
+  return (
+    <svg className={`fade ${side}`} style={{ width, top: TITLE }} viewBox="0 0 16 10" preserveAspectRatio="none" aria-hidden>
+      <path className="shade" d={`M ${points.join(' L ')} L ${side === 'in' ? 0 : 16} 0 Z`} />
+      <path className="line" d={`M ${points.join(' L ')}`} />
+    </svg>
   )
 }

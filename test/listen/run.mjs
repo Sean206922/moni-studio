@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDemo } from '../browser.mjs'
+import { exportSong, openDemo } from '../browser.mjs'
 import { fakeClaude } from '../fake-claude.mjs'
 import { cases } from './cases.mjs'
 
@@ -34,7 +34,7 @@ async function run(c) {
   })
   page.setDefaultTimeout(isLive ? 300_000 : 20_000)
   const exportSong = async () => {
-    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '导出 WAV' }).click()])
+    const file = await exportSong(page)
     return file.path()
   }
   const answer = (code, text, name) => [

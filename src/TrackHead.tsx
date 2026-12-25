@@ -1,21 +1,26 @@
-import type { CSSProperties, MouseEvent } from 'react'
-import type { Song } from '../shared/song'
-import { faderOf, gainAt, inDb, inSides } from './level'
+import type { MouseEvent, PointerEvent } from 'react'
+import { HUES, NO_MASTER, type Song } from '../shared/song'
+import { MOD } from './keys'
+import { inSides } from './level'
 import type { MenuState } from './Menu'
+import { Meter, Peak } from './Meter'
 import { NameField } from './NameField'
 import type { Session } from './session'
-import { NO_EFFECTS } from './trackEffects'
+import { Fader, Slider } from './Slider'
+import { NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
 
 interface Props {
   session: Session
   song: Song
   index: number
   onMenu: (menu: MenuState) => void
+  /** Begins to move the track up or down. */
+  onGrab: (e: PointerEvent) => void
 }
 
-export function TrackHead({ session, song, index, onMenu }: Props) {
+export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
   const track = song.tracks[index]!
-  const isOpen = session.state.effects && session.state.track === index
+  const isOpen = session.state.effects === 'track' && session.state.track === index
   const openMenu = (e: MouseEvent<HTMLElement>) => {
     e.preventDefault()
     const name = e.currentTarget.querySelector('input')!
@@ -27,13 +32,27 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
           { label: '选择全部片段', disabled: track.clips.length === 0, run: () => session.pickAll({ track: index }) },
           { label: '轨道效果', run: () => session.showEffects(index) },
           { label: '重命名', run: () => name.select() },
+        ],
+        Array.from({ length: HUES }, (_, i) => ({ label: `颜色 ${i + 1}`, swatch: `hue-${i}`, run: () => session.changeTrack(index, { color: i }) })),
+        [
+          { label: '上移', disabled: index === 0, run: () => session.moveTrack(index, index - 1) },
+          { label: '下移', disabled: index === song.tracks.length - 1, run: () => session.moveTrack(index, index + 1) },
+          { label: '复制轨道', run: () => session.duplicateTrack(index) },
           { label: '删除轨道', run: () => session.removeTrack(index) },
         ],
       ],
     })
   }
   return (
-    <div className="head" onPointerDown={() => session.goToTrack(index)} onContextMenu={openMenu}>
+    <div
+      className="head"
+      data-hint="拖动 调整轨道顺序　右键 更多"
+      onPointerDown={(e) => {
+        session.goToTrack(index)
+        if (e.button === 0 && !(e.target as Element).closest('input, button, label')) onGrab(e)
+      }}
+      onContextMenu={openMenu}
+    >
       <div className="head-top">
         <NameField
           name={track.name}
@@ -54,8 +73,8 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
           className="toggle solo"
           aria-pressed={track.solo}
           aria-label={`${track.name}：独奏`}
-          data-hint="独奏，只听这条轨道　S"
-          onClick={() => session.changeTrack(index, { solo: !track.solo })}
+          data-hint={`独奏　S　${MOD} 点击 只独奏这条`}
+          onClick={(e) => (e.ctrlKey || e.metaKey ? session.soloOnly(index) : session.changeTrack(index, { solo: !track.solo }))}
         >
           S
         </button>
@@ -69,15 +88,7 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
           FX
         </button>
       </div>
-      <Slider
-        label="音量"
-        hint="音量　双击复位"
-        min={0}
-        value={faderOf(track.volume)}
-        readout={`${inDb(track.volume)} dB`}
-        onChange={(fader) => session.changeTrack(index, { volume: gainAt(fader) })}
-        onReset={() => session.changeTrack(index, { volume: 1 })}
-      />
+      <Fader volume={track.volume} onChange={(volume) => session.changeTrack(index, { volume })} />
       <Slider
         label="声像"
         hint="声像　双击复位"
@@ -87,37 +98,32 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
         onChange={(pan) => session.changeTrack(index, { pan })}
         onReset={() => session.changeTrack(index, { pan: 0 })}
       />
+      <Meter session={session} track={track.id} />
     </div>
   )
 }
 
-function Slider(props: {
-  label: string
-  hint: string
-  min: number
-  value: number
-  readout: string
-  onChange: (value: number) => void
-  onReset: () => void
-}) {
-  const { label, hint, min, value, readout, onChange, onReset } = props
-  const middle = min < 0 ? 50 : 0
-  const at = ((value - min) / (1 - min)) * 100
+/** The end of the line: everything goes through here. */
+export function MasterHead({ session, song }: { session: Session; song: Song }) {
+  const { volume, fx } = song.master ?? NO_MASTER
+  const isOpen = session.state.effects === 'master'
   return (
-    <label className="slider" data-hint={hint}>
-      {label}
-      <input
-        type="range"
-        min={min}
-        max={1}
-        step={min < 0 ? 0.01 : 0.005}
-        value={value}
-        aria-valuetext={readout}
-        style={{ '--from': `${Math.min(middle, at)}%`, '--to': `${Math.max(middle, at)}%` } as CSSProperties}
-        onChange={(e) => onChange(Number(e.target.value))}
-        onDoubleClick={onReset}
-      />
-      <output>{readout}</output>
-    </label>
+    <div className="head">
+      <div className="head-top">
+        <strong>主输出</strong>
+        <Peak session={session} />
+        <button
+          className={fx && fx !== NO_MASTER_EFFECTS ? 'toggle fx used' : 'toggle fx'}
+          aria-pressed={isOpen}
+          aria-label="主输出：效果"
+          data-hint="主输出效果　均衡、压缩、限制器"
+          onClick={() => session.showMasterEffects(!isOpen)}
+        >
+          FX
+        </button>
+      </div>
+      <Fader volume={volume} onChange={(value) => session.changeMaster({ volume: value })} />
+      <Meter session={session} />
+    </div>
   )
 }

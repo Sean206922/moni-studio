@@ -1,0 +1,60 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ExportOptions } from './exporter'
+import type { Session, SessionState } from './session'
+
+const CONTENTS = [
+  ['mix', '混音'],
+  ['stems', '分轨'],
+  ['raw', '分轨，无效果'],
+] as const
+const FORMATS = [
+  ['wav', 'WAV 24 位'],
+  ['mp3', 'MP3 320 kbps'],
+] as const
+
+export function ExportDialog({ session, state, onClose }: { session: Session; state: SessionState; onClose: () => void }) {
+  const box = useRef<HTMLDialogElement>(null)
+  const { loop, exporting } = state
+  const [part, setPart] = useState<'song' | 'loop'>('song')
+  const [content, setContent] = useState<ExportOptions['content']>('mix')
+  const [format, setFormat] = useState<ExportOptions['format']>('wav')
+  useEffect(() => box.current!.showModal(), [])
+  const number = (bar: number) => Number(bar.toFixed(2))
+  return (
+    <dialog ref={box} className="dialog" aria-label="导出" onClose={onClose}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void session.exportSong({ content, format, ...(part === 'loop' && { range: loop }) }).then(() => box.current?.close())
+        }}
+      >
+        <h2>导出</h2>
+        <Choice label="范围" value={part} onChange={setPart} options={[['song', '整首'], ['loop', `循环区域　${number(loop.startBar)}–${number(loop.startBar + loop.bars)}`]]} />
+        <Choice label="内容" value={content} onChange={setContent} options={CONTENTS} />
+        <Choice label="格式" value={format} onChange={setFormat} options={FORMATS} />
+        <div className="dialog-buttons">
+          <button type="button" className="plain" onClick={() => box.current!.close()}>
+            取消
+          </button>
+          <button className="apply" disabled={exporting}>
+            {exporting ? '导出中' : '导出'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }) {
+  return (
+    <fieldset>
+      <legend>{label}</legend>
+      {options.map(([option, name]) => (
+        <label key={option}>
+          <input type="radio" name={label} checked={option === value} onChange={() => onChange(option)} />
+          {name}
+        </label>
+      ))}
+    </fieldset>
+  )
+}

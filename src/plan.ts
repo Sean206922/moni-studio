@@ -8,6 +8,13 @@ export interface Cue {
   offset: number
   /** Seconds to play before a cut; undefined lets the tail ring out. */
   length?: number
+  /** The gain of the clip, where it is not 1. */
+  gain?: number
+  /** From when to when the clip fades, on the same clock as `at`. A fade that has begun already starts before 0. */
+  fadeIn?: [number, number]
+  fadeOut?: [number, number]
+  /** How many seconds of the sound are played backwards. The rest of it is left out. */
+  reverse?: number
 }
 
 interface Limits {
@@ -27,11 +34,13 @@ export function planCues(
   const bar = secondsPerBar(song.bpm)
   const cues: Cue[] = []
   for (const [track, { clips }] of song.tracks.entries()) {
-    for (const { src, startBar, bars, offset: skipped = 0 } of clips) {
-      const sound = soundLength(src)
-      if (sound === undefined) continue
+    for (const { src, startBar, bars, offset: skipped = 0, gain = 1, fadeIn = 0, fadeOut = 0, reverse, mute } of clips) {
+      const whole = soundLength(src)
+      if (whole === undefined || mute) continue
       const id = blockIdOf(src)
       const loop = id === null ? Infinity : song.blocks[id]!.bars
+      // Backwards, a tail would come before the first note.
+      const sound = reverse ? Math.min(whole, loop * bar) : whole
       for (let begin = -skipped; begin < bars - 1e-9; begin += loop) {
         const soundStart = (startBar - 1 + begin) * bar
         const soundEnd = soundStart + sound
@@ -44,7 +53,17 @@ export function planCues(
         const end = Math.min(cutAt, soundEnd)
         const start = Math.max(soundStart, clipStart, from)
         if (start >= end - 1e-9 || over <= since + 1e-6) continue
-        cues.push({ track, src, at: start - from, offset: start - soundStart, ...(cutAt < Infinity && { length: end - start }) })
+        cues.push({
+          track,
+          src,
+          at: start - from,
+          offset: start - soundStart,
+          ...(cutAt < Infinity && { length: end - start }),
+          ...(gain !== 1 && { gain }),
+          ...(fadeIn > 0 && start < clipStart + fadeIn * bar && { fadeIn: [clipStart - from, clipStart + fadeIn * bar - from] }),
+          ...(fadeOut > 0 && end > clipEnd - fadeOut * bar && { fadeOut: [clipEnd - fadeOut * bar - from, clipEnd - from] }),
+          ...(reverse && { reverse: sound }),
+        })
       }
     }
   }

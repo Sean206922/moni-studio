@@ -1,4 +1,5 @@
-import { blockIdOf, blockSrc, newId, type Clip, type Song, type Track } from '../shared/song'
+import { blockIdOf, blockSrc, HUES, newId, songBars, type Clip, type Marker, type Song, type Track } from '../shared/song'
+import type { Range } from './player'
 
 /** Pure edits of the arrangement. Each returns a new song and leaves the old one alone, which makes undo free. */
 
@@ -100,13 +101,20 @@ export function trimStart(clip: Clip, startBar: number, loop?: number): Clip {
   let cut = offset + start - clip.startBar
   if (loop !== undefined) cut = ((cut % loop) + loop) % loop
   const { offset: _, ...rest } = clip
-  return { ...rest, startBar: start, bars: end - start, ...(cut > 1e-9 && { offset: cut }) }
+  return withFades({ ...rest, startBar: start, bars: end - start, ...(cut > 1e-9 && { offset: cut }) }, clip)
 }
 
 /** `length` limits audio from outside to the sound it has. Code loops, so it has no limit. */
 export function trimEnd(clip: Clip, endBar: number, length = Infinity): Clip {
   const longest = length - (clip.offset ?? 0)
-  return { ...clip, bars: Math.max(SHORTEST, Math.min(longest, endBar - clip.startBar)) }
+  return withFades({ ...clip, bars: Math.max(SHORTEST, Math.min(longest, endBar - clip.startBar)) }, clip)
+}
+
+/** The two fades never overlap. The one that changes pushes back the other one, and none is as good as 0. */
+export function withFades({ fadeIn: _in, fadeOut: _out, ...clip }: Clip, { fadeIn = 0, fadeOut = 0 }: Pick<Clip, 'fadeIn' | 'fadeOut'>): Clip {
+  const first = Math.min(clip.bars, Math.max(0, fadeIn))
+  const last = Math.min(clip.bars - first, Math.max(0, fadeOut))
+  return { ...clip, ...(first > 1e-9 && { fadeIn: first }), ...(last > 1e-9 && { fadeOut: last }) }
 }
 
 export function addTrack(song: Song, name: string): { song: Song; track: number } {
@@ -114,10 +122,27 @@ export function addTrack(song: Song, name: string): { song: Song; track: number 
   return { song: { ...song, tracks: [...song.tracks, track] }, track: song.tracks.length }
 }
 
+/** A track without a color has the one of its place. Before places change, it is written down. */
+const withColors = (tracks: Track[]) => tracks.map((track, i) => (track.color === undefined ? { ...track, color: i % HUES } : track))
+
 export const removeTrack = (song: Song, index: number): Song => ({
   ...song,
-  tracks: song.tracks.filter((_, i) => i !== index),
+  tracks: withColors(song.tracks).filter((_, i) => i !== index),
 })
+
+export function moveTrack(song: Song, from: number, to: number): Song {
+  const tracks = withColors(song.tracks)
+  tracks.splice(Math.max(0, Math.min(tracks.length - 1, to)), 0, ...tracks.splice(from, 1))
+  return { ...song, tracks }
+}
+
+/** The copy stands below. Its clips share the code of the originals. */
+export function duplicateTrack(song: Song, index: number): Song {
+  const tracks = withColors(song.tracks)
+  const track = tracks[index]!
+  tracks.splice(index + 1, 0, { ...track, id: newId(), clips: track.clips.map((clip) => ({ ...clip, id: newId() })) })
+  return { ...song, tracks }
+}
 
 export const withBlock = (song: Song, id: string, bars: number): Song => ({
   ...song,
@@ -143,6 +168,20 @@ export function renameClips(song: Song, ids: string[], name: string): Song {
   })
 }
 
+/** One change to every one of these clips. Undefined takes a property away. */
+export const changeClips = (song: Song, ids: string[], change: (clip: Clip) => Partial<Clip>): Song =>
+  withPicked(song, ids, (clip) => Object.fromEntries(Object.entries({ ...clip, ...change(clip) }).filter(([, value]) => value !== undefined)) as unknown as Clip)
+
+/** Turns clips around, so that the same stretch of the sound is heard backwards. `lengthOf` tells the length of outside audio in bars. */
+export const reverseClips = (song: Song, ids: string[], lengthOf: (src: string) => number): Song =>
+  withPicked(song, ids, ({ offset = 0, reverse, ...clip }) => {
+    const id = blockIdOf(clip.src)
+    const length = id ? song.blocks[id]!.bars : lengthOf(clip.src)
+    const behind = length - offset - clip.bars
+    const cut = id ? ((behind % length) + length) % length : Math.max(0, behind)
+    return { ...clip, ...(!reverse && { reverse: true }), ...(cut > 1e-9 && { offset: cut }) }
+  })
+
 /** Null brings the color of the track back. */
 export const colorClips = (song: Song, ids: string[], color: number | null): Song =>
   withPicked(song, ids, ({ color: _, ...clip }) => (color === null ? clip : { ...clip, color }))
@@ -152,8 +191,78 @@ export function splitClip(song: Song, ref: ClipRef, bar: number) {
   const clip = clipAt(song, ref)!
   if (bar < clip.startBar + SHORTEST || bar > clip.startBar + clip.bars - SHORTEST) return null
   const id = blockIdOf(clip.src)
-  const front = replaceClip(song, ref, trimEnd(clip, bar))
-  return addClip(front, ref.track, { ...trimStart(clip, bar, id ? song.blocks[id]!.bars : undefined), id: undefined })
+  // Each part keeps the fade at its outer edge.
+  const { fadeIn, fadeOut } = clip
+  const front = replaceClip(song, ref, withFades(trimEnd(clip, bar), { fadeIn }))
+  const behind = trimStart(clip, bar, id ? song.blocks[id]!.bars : undefined)
+  return addClip(front, ref.track, { ...withFades(behind, { fadeOut }), id: undefined })
+}
+
+// Time: all tracks and the markers together
+
+const shifted = <T extends { startBar: number }>(clips: T[], from: number, by: number): T[] =>
+  clips.map((clip) => (clip.startBar >= from - 1e-9 ? { ...clip, startBar: clip.startBar + by } : clip))
+
+const withMarkers = (song: Song, change: (marker: Marker) => Marker | null): Song =>
+  song.markers ? { ...song, markers: song.markers.flatMap((marker) => change(marker) ?? []) } : song
+
+/** Cuts every clip that `bar` runs through. */
+function splitAll(song: Song, bar: number): Song {
+  for (const { clips } of song.tracks) for (const { id } of clips) song = splitClip(song, findClip(song, id)!, bar)?.song ?? song
+  return song
+}
+
+/** Moves everything from `startBar` on to the right and leaves the bars empty. */
+export function insertTime(song: Song, { startBar, bars }: Range): Song {
+  const cut = splitAll(song, startBar)
+  return withMarkers({ ...cut, tracks: cut.tracks.map((t) => ({ ...t, clips: shifted(t.clips, startBar, bars) })) }, (m) =>
+    m.bar >= startBar ? { ...m, bar: m.bar + bars } : m,
+  )
+}
+
+/** Takes the bars out, and what comes after them moves up. */
+export function deleteTime(song: Song, { startBar, bars }: Range): Song {
+  const end = startBar + bars
+  const cut = splitAll(splitAll(song, startBar), end)
+  const isInside = (bar: number) => bar >= startBar - 1e-9 && bar < end - 1e-9
+  return withMarkers(
+    { ...cut, tracks: cut.tracks.map((t) => ({ ...t, clips: shifted(t.clips.filter((c) => !isInside(c.startBar)), end, -bars) })) },
+    (m) => (isInside(m.bar) ? null : m.bar >= end ? { ...m, bar: m.bar - bars } : m),
+  )
+}
+
+/** Repeats the bars right behind themselves. */
+export function duplicateTime(song: Song, range: Range): Song {
+  const { startBar, bars } = range
+  const end = startBar + bars
+  const whole = splitAll(splitAll(song, startBar), end)
+  const wide = insertTime(whole, { startBar: end, bars })
+  return {
+    ...wide,
+    tracks: wide.tracks.map((t) => {
+      const inside = t.clips.filter((c) => c.startBar >= startBar - 1e-9 && c.startBar < end - 1e-9)
+      return { ...t, clips: [...t.clips, ...inside.map((c) => ({ ...c, id: newId(), startBar: c.startBar + bars }))] }
+    }),
+  }
+}
+
+// Markers
+
+export const markersOf = (song: Song): Marker[] => (song.markers ?? []).toSorted((a, b) => a.bar - b.bar)
+
+export const addMarker = (song: Song, bar: number, name: string): Song => ({ ...song, markers: [...(song.markers ?? []), { id: newId(), bar, name }] })
+
+/** Null takes the marker away. */
+export const changeMarker = (song: Song, id: string, change: Partial<Marker> | null): Song =>
+  withMarkers(song, (marker) => (marker.id !== id ? marker : change && { ...marker, ...change }))
+
+/** From a marker to the next one, or to the end of the song. */
+export function sectionAt(song: Song, id: string): Range | null {
+  const markers = markersOf(song)
+  const at = markers.findIndex((m) => m.id === id)
+  const startBar = markers[at]!.bar
+  const end = markers[at + 1]?.bar ?? Math.ceil(songBars(song)) + 1
+  return end > startBar ? { startBar, bars: end - startBar } : null
 }
 
 export function renameBlock(song: Song, from: string, to: string): Song {
@@ -175,7 +284,14 @@ export const withTempo = (song: Song, bpm: number): Song => ({
     clips: track.clips.map((clip) => {
       if (blockIdOf(clip.src)) return clip
       const scale = bpm / song.bpm
-      return { ...clip, bars: clip.bars * scale, ...(clip.offset && { offset: clip.offset * scale }) }
+      const { bars, offset, fadeIn, fadeOut } = clip
+      return {
+        ...clip,
+        bars: bars * scale,
+        ...(offset && { offset: offset * scale }),
+        ...(fadeIn && { fadeIn: fadeIn * scale }),
+        ...(fadeOut && { fadeOut: fadeOut * scale }),
+      }
     }),
   })),
 })

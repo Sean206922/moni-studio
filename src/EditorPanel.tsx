@@ -3,24 +3,30 @@ import { unifiedMergeView } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { EditorView, lineNumbers } from '@codemirror/view'
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { audioNameOf, blockIdOf, MAX_BLOCK_BARS } from '../shared/song'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { audioNameOf, blockIdOf, MAX_BLOCK_BARS, NO_MASTER, secondsPerBar, type Track } from '../shared/song'
 import { AddHere } from './AddHere'
+import { ClipPanel } from './ClipPanel'
 import { CodeEditor } from './CodeEditor'
 import type { Proposal } from './coauthor'
 import { clipHue, trackHue } from './hue'
 import { MOD } from './keys'
 import { KnobPanel } from './KnobPanel'
 import { voicesOf, type Span } from './knobs'
+import { Reduction } from './Meter'
 import { NameField } from './NameField'
-import { effectsOf, type Session, type SessionState } from './session'
-import { NO_EFFECTS, readEffects, TRACK_KNOBS } from './trackEffects'
+import { effectsOf, MASTER_EFFECTS, type Session, type SessionState } from './session'
+import { MASTER_GROUPS, MASTER_KNOBS, NO_EFFECTS, NO_MASTER_EFFECTS, readEffects, TRACK_GROUPS, TRACK_KNOBS } from './trackEffects'
+import { reversed } from './voices'
+import { Waveform } from './Waveform'
 
 const LENGTHS = Array.from({ length: MAX_BLOCK_BARS }, (_, i) => i + 1)
 
 export function EditorPanel({ session, state }: { session: Session; state: SessionState }) {
   const selected = session.selectedClip
-  const hue = selected ? clipHue(selected.clip, selected.ref.track) : trackHue(state.track)
+  const { tracks } = state.song
+  const hue =
+    state.effects === 'master' ? 'hue-master' : selected ? clipHue(selected.clip, tracks[selected.ref.track]!, selected.ref.track) : trackHue(tracks[state.track], state.track)
   return (
     <section className={`code ${hue}`} aria-label="编辑器" hidden={!state.panels.editor}>
       <Divider session={session} height={state.panels.height} />
@@ -33,7 +39,10 @@ function Content({ session, state }: { session: Session; state: SessionState }) 
   const clip = session.selectedClip?.clip
   const { proposal } = state.ai
   if (proposal) return <Draft proposal={proposal} busy={state.ai.step !== null} session={session} />
-  if (state.effects) return <TrackEffects key={state.song.tracks[state.track]!.id} session={session} state={state} />
+  if (state.effects) {
+    const track = state.effects === 'track' ? state.song.tracks[state.track]! : null
+    return <EffectsEditor key={track?.id ?? 'master'} track={track} session={session} state={state} />
+  }
   if (!clip)
     return (
       <div className="nothing">
@@ -44,7 +53,7 @@ function Content({ session, state }: { session: Session; state: SessionState }) 
   const srcs = [...new Set(session.pickedClips.map(({ src }) => src))]
   if (srcs.length > 1) return <Many srcs={srcs} session={session} />
   const id = blockIdOf(clip.src)
-  if (!id) return <OutsideAudio src={clip.src} session={session} state={state} />
+  if (!id) return <OutsideAudio key={clip.src} src={clip.src} session={session} state={state} />
   return <Block key={id} id={id} src={clip.src} session={session} state={state} />
 }
 
@@ -106,6 +115,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
         </button>
       </div>
       <div className="work">
+        <ClipPanel session={session} />
         <CodeEditor
           text={block.draft}
           onEdit={(d) => session.edit(id, d)}
@@ -158,6 +168,7 @@ function Many({ srcs, session }: { srcs: string[]; session: Session }) {
       </div>
       {ids.length > 0 ? (
         <div className="work">
+          <ClipPanel session={session} />
           <div className="many">
             {ids.map((id) => (
               <section key={id}>
@@ -175,54 +186,73 @@ function Many({ srcs, session }: { srcs: string[]; session: Session }) {
           <KnobPanel key={ids.join()} session={session} ids={ids} />
         </div>
       ) : (
-        <div className="nothing">
-          <p>音频片段没有代码</p>
+        <div className="work">
+          <ClipPanel session={session} />
+          <div className="nothing">
+            <p>音频片段没有代码</p>
+          </div>
         </div>
       )}
     </>
   )
 }
 
-/** Runs while the song plays, so there is nothing to render and nothing to apply. */
-function TrackEffects({ session, state }: { session: Session; state: SessionState }) {
-  const track = state.song.tracks[state.track]!
-  const code = track.fx ?? NO_EFFECTS
+/** The effects of a track, or of the master. They run while the song plays, so there is nothing to render and nothing to apply. */
+function EffectsEditor({ track, session, state }: { track: Track | null; session: Session; state: SessionState }) {
+  const master = state.song.master ?? NO_MASTER
+  const root = track ? NO_EFFECTS : NO_MASTER_EFFECTS
+  const code = (track ?? master).fx ?? root
   /** Typed text that is not right yet. */
   const [typed, setTyped] = useState<{ text: string; error: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     setTyped(null)
     try {
-      readEffects(code)
+      readEffects(code, root)
       setError(null)
     } catch (e) {
       setError((e as Error).message)
     }
-  }, [code])
+  }, [code, root])
   const edit = (text: string) => {
     try {
-      readEffects(text)
+      readEffects(text, root)
       setTyped(null)
-      session.changeTrack(state.track, { fx: text })
+      if (track) session.changeTrack(state.track, { fx: text })
+      else session.changeMaster({ fx: text })
     } catch (e) {
       setTyped({ text, error: (e as Error).message })
     }
   }
-  const blocks = new Set(track.clips.flatMap(({ src }) => blockIdOf(src) ?? [])).size
+  const blocks = new Set(track?.clips.flatMap(({ src }) => blockIdOf(src) ?? [])).size
   const problem = typed?.error ?? error
   return (
     <>
       <div className="code-bar">
-        <strong>{track.name} · 轨道效果</strong>
+        <strong>{track ? `${track.name} · 轨道效果` : '主输出 · 效果'}</strong>
         {blocks > 0 && (
           <button className="plain push" data-hint="选择轨道上的全部片段" onClick={() => session.pickAll({ track: state.track })}>
             编辑 {blocks} 个代码块
           </button>
         )}
       </div>
-      <div className="work">
+      <div className="work effects">
         <CodeEditor text={typed?.text ?? code} onEdit={edit} onApply={() => {}} onUndo={() => session.undo()} />
-        <KnobPanel session={session} ids={[effectsOf(track)]} only={TRACK_KNOBS} />
+        <KnobPanel
+          session={session}
+          ids={[track ? effectsOf(track) : MASTER_EFFECTS]}
+          groups={track ? TRACK_GROUPS : MASTER_GROUPS}
+          only={track ? TRACK_KNOBS : MASTER_KNOBS}
+          extras={{
+            压缩: (
+              <>
+                <Reduction session={session} track={track?.id} kind="compressor" />
+                {track && <Sidechain track={track} session={session} state={state} />}
+              </>
+            ),
+            限制: <Reduction session={session} kind="limiter" />,
+          }}
+        />
       </div>
       {problem && (
         <p className="code-error" role="alert">
@@ -230,6 +260,25 @@ function TrackEffects({ session, state }: { session: Session; state: SessionStat
         </p>
       )}
     </>
+  )
+}
+
+/** Which track the compressor listens to. */
+function Sidechain({ track, session, state }: { track: Track; session: Session; state: SessionState }) {
+  return (
+    <label className="sidechain" data-hint="侧链　由另一条轨道触发压缩">
+      侧链
+      <select value={track.sidechain ?? ''} onChange={(e) => session.changeTrack(state.track, { sidechain: e.target.value || undefined })}>
+        <option value="">关</option>
+        {state.song.tracks
+          .filter(({ id }) => id !== track.id)
+          .map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+      </select>
+    </label>
   )
 }
 
@@ -342,20 +391,58 @@ function Changes({ before, after }: { before: string; after: string }) {
 
 function OutsideAudio({ src, session, state }: { src: string; session: Session; state: SessionState }) {
   const sound = session.sounds.get(src)
+  const problem = state.missing[src]
   return (
-    <div className="nothing">
-      <p>
-        {state.missing[src] ?? (
-          <>
-            <strong>{audioNameOf(src)}</strong>
-            <br />
-            音频{sound && ` · ${sound.duration.toFixed(1)} 秒`}
-          </>
+    <>
+      <div className="code-bar">
+        <strong>{audioNameOf(src)}</strong>
+        {sound && (
+          <span>
+            {sound.duration.toFixed(1)} 秒　{sound.numberOfChannels > 1 ? '立体声' : '单声道'}
+          </span>
         )}
-      </p>
-      <button className="plain" data-hint="在新轨道上编写同一段" onClick={() => session.goToAgent()}>
-        用 Agent 配一轨
-      </button>
+        <button className="plain push" data-hint="在新轨道上编写同一段" onClick={() => session.goToAgent()}>
+          用 Agent 配一轨
+        </button>
+      </div>
+      <div className="work">
+        <ClipPanel session={session} />
+        {problem ? (
+          <div className="nothing">
+            <p>{problem}</p>
+          </div>
+        ) : (
+          <WholeSound sound={sound} session={session} />
+        )}
+      </div>
+    </>
+  )
+}
+
+/** The whole file. The part that the clip plays is lit. */
+function WholeSound({ sound, session }: { sound: AudioBuffer | undefined; session: Session }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const watch = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect
+      setSize({ width: Math.floor(width), height: Math.floor(height) })
+    })
+    watch.observe(box.current!)
+    return () => watch.disconnect()
+  }, [])
+  const { offset = 0, bars, reverse, gain } = session.selectedClip!.clip
+  const pixelsPerSecond = sound ? size.width / sound.duration : 0
+  const pixelsPerBar = pixelsPerSecond * secondsPerBar(session.state.song.bpm)
+  return (
+    <div ref={box} className="whole-sound">
+      {sound && size.width > 0 && (
+        <>
+          <Waveform sound={reverse ? reversed(sound) : sound} pixelsPerSecond={pixelsPerSecond} width={size.width} height={size.height} gain={gain} />
+          <i style={{ left: 0, width: offset * pixelsPerBar }} />
+          <i style={{ left: Math.min(size.width, (offset + bars) * pixelsPerBar), right: 0 }} />
+        </>
+      )}
     </div>
   )
 }

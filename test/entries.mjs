@@ -51,11 +51,11 @@ try {
   const [src, startBar] = (await clips(song, 3)).at(-1)
   assert.deepEqual([src, startBar], ['audio/Hook-1.wav', 12])
   assert.equal((await readFile(path.join(song, src))).toString('latin1', 0, 4), 'RIFF')
-  await page.locator('.nothing').getByText('音频 ·').waitFor()
+  await page.locator('.whole-sound canvas').waitFor()
   assert.match(await page.locator('.ai .target').last().innerText(), /新轨道 · 第 12 小节/)
   step('an MP3 can be picked from a dialog, and the agent offers to write something for it')
 
-  await page.locator('.cm-content, .nothing').first().waitFor()
+  await page.locator('.cm-content, .nothing, .whole-sound').first().waitFor()
   await stop()
   await button('旋律：静音').click()
   await page.getByText(/未保存，重试中/).waitFor()

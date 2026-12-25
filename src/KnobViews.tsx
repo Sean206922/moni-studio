@@ -1,4 +1,5 @@
 import { KNOBS, placeOf, type KnobName, type Voice } from './knobs'
+import { bandsFor } from './trackEffects'
 
 const WIDTH = 200
 const HEIGHT = 40
@@ -57,13 +58,57 @@ export function FilterView({ voices }: { voices: Voices }) {
   )
 }
 
+/** Only to ask the filters what they do. */
+const context = new OfflineAudioContext(1, 1, 44100)
+const HERTZ = Float32Array.from({ length: 101 }, (_, i) => 20 * 1000 ** (i / 100))
+const EQ_RANGE = 20
+
+/** What the equalizer adds and takes away, from 20 Hz to 20 kHz. The line in the middle is 0 dB. */
+export function EqualizerView({ voices }: { voices: Voices }) {
+  return (
+    <Curves
+      middle
+      curves={voices.map((voice) => {
+        const knobs: KnobName[] = ['low', 'mid', 'midf', 'high']
+        const bands = bandsFor(context, Object.fromEntries(knobs.map((knob) => [knob, valueOf(voice, knob)])))
+        const total = new Float32Array(HERTZ.length).fill(1)
+        for (const band of Object.values(bands)) {
+          const through = new Float32Array(HERTZ.length)
+          band.getFrequencyResponse(HERTZ, through, new Float32Array(HERTZ.length))
+          through.forEach((amount, i) => (total[i]! *= amount))
+        }
+        const points = [...total].map((amount, i) => `${(i / 100) * WIDTH} ${HEIGHT / 2 - ((20 * Math.log10(amount)) / EQ_RANGE) * (HEIGHT / 2)}`)
+        return { path: `M ${points.join(' L ')}`, isPartly: isPartly(voice, knobs) }
+      })}
+    />
+  )
+}
+
+/** How loud it comes out for how loud it goes in, both from -60 to 0 dB. */
+export function CompressorView({ voices }: { voices: Voices }) {
+  return (
+    <Curves
+      curves={voices.map((voice) => {
+        const [threshold, ratio] = [valueOf(voice, 'compressor'), valueOf(voice, 'compressorRatio')]
+        const y = (level: number) => EDGE - (level / 60) * (HEIGHT - 2 * EDGE)
+        const x = (level: number) => (1 + level / 60) * WIDTH
+        return {
+          path: `M 0 ${y(-60)} L ${x(threshold)} ${y(threshold)} L ${WIDTH} ${y(threshold - threshold / ratio)}`,
+          isPartly: isPartly(voice, ['compressor', 'compressorRatio']),
+        }
+      })}
+    />
+  )
+}
+
 /** The level behind a filter with two poles, `x` times beyond its frequency. */
 const past = (x: number, q: number) => 1 / Math.hypot(1 - x * x, x / q)
 
-function Curves({ curves }: { curves: { path: string; isPartly: boolean }[] }) {
+function Curves({ curves, middle }: { curves: { path: string; isPartly: boolean }[]; middle?: boolean }) {
   const shown = curves.slice(0, MOST)
   return (
     <svg className="screen" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden>
+      {middle && <path className="middle" d={`M 0 ${HEIGHT / 2} H ${WIDTH}`} />}
       {shown.map(({ path, isPartly }, i) => (
         <g key={i} opacity={1 / Math.sqrt(shown.length)}>
           {!isPartly && <path className="under" d={`${path} L ${WIDTH} ${HEIGHT + 2} L 0 ${HEIGHT + 2} Z`} />}

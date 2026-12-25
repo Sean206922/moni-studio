@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDemo } from './browser.mjs'
+import { exportSong, openDemo } from './browser.mjs'
 
 /** Knobs and code, many clips at once, and effects on a whole track. Everything with the mouse and keyboard. */
 const { page, url, song, errors, close } = await openDemo({ record: true })
@@ -18,6 +18,7 @@ const settled = async () => {
   await page.locator('.status').getByText('已保存').waitFor()
 }
 const turn = async (name, pixels) => {
+  await knob(name).scrollIntoViewIfNeeded()
   const box = await knob(name).boundingBox()
   await page.mouse.move(box.x + 20, box.y + 18)
   await page.mouse.down()
@@ -27,12 +28,18 @@ const turn = async (name, pixels) => {
 }
 const text = () => page.locator('.cm-content').innerText()
 const loudness = async (from, to) => {
-  const [file] = await Promise.all([page.waitForEvent('download'), button('导出 WAV').click()])
+  const file = await exportSong(page)
   const wav = await readFile(await file.path())
   const at = (s) => 44 + Math.round(s * 44100) * 6
-  let sum = 0
-  for (let i = at(from); i < at(to); i += 6) sum += (wav.readIntLE(i, 3) / 0x7fffff) ** 2
-  return { rms: Math.sqrt(sum / ((to - from) * 44100)) }
+  let [sum, steps, last] = [0, 0, 0]
+  for (let i = at(from); i < at(to); i += 6) {
+    const now = wav.readIntLE(i, 3) / 0x7fffff
+    sum += now ** 2
+    steps += (now - last) ** 2
+    last = now
+  }
+  // Steps between samples are what high notes are made of.
+  return { rms: Math.sqrt(sum / ((to - from) * 44100)), brightness: Math.sqrt(steps / sum) }
 }
 
 try {
@@ -139,7 +146,7 @@ try {
   assert.match(fx, /^track\.lpf\(\d+\)\.room\(0\.\d+\)$/)
   assert.equal(await text(), fx)
   const wet = await loudness(10, 20)
-  assert.ok(Math.abs(wet.rms - dry.rms) > 0.001, JSON.stringify({ dry, wet }))
+  assert.ok(wet.brightness < dry.brightness * 0.95, JSON.stringify({ dry, wet }))
   assert.equal(await code('groove'), original.groove)
   await page.screenshot({ path: path.join(tmpdir(), 'knobs-track.png') })
   step('effects on a track are code too, are heard in the export, and leave the blocks alone')

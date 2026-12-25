@@ -1,7 +1,8 @@
 import { secondsPerBar, type Song } from '../shared/song'
-import { planCues, trackGains } from './plan'
-import { effectsIn } from './trackEffects'
-import { createStrip, FADE, startVoice, type Strip, type Voice } from './voices'
+import { Metronome } from './metronome'
+import { Mixer, prepare } from './mixer'
+import { planCues } from './plan'
+import { FADE, startVoice, type Voice } from './voices'
 
 const LOOK_AHEAD = 0.06
 /** How far ahead the passes of a loop are lined up. A page in the background gets one timer a second. */
@@ -14,7 +15,7 @@ export interface Range {
 }
 
 /** A stretch of the song on the audio clock: `from` is heard at `at`, and at `until` the next one takes over. */
-interface Pass {
+export interface Pass {
   at: number
   from: number
   until: number
@@ -28,23 +29,36 @@ export interface StandIn {
   sound: AudioBuffer
 }
 
+type Which = (x: { track: string; src: string }) => boolean
+
 /** Plays finished WAVs on a timeline. It never runs block code. */
 export class Player {
-  readonly context = new AudioContext({ sampleRate: 44100 })
-  private strips: Strip[] = []
+  readonly mixer: Mixer
+  private readonly metronome: Metronome
   private voices = new Set<Voice>()
   private passes: Pass[] = []
   private paused = 0
   private loop: Range | null = null
   private timer?: ReturnType<typeof setInterval>
   private standIns = new Map<string, AudioBuffer>()
+  /** A sound from the browser that is being listened to on its own. */
+  private audition: { src: string; source: AudioBufferSourceNode } | null = null
   playing = false
 
-  constructor(
+  private constructor(
+    readonly context: AudioContext,
     private song: Song,
     private readonly sounds: ReadonlyMap<string, AudioBuffer>,
   ) {
+    this.mixer = new Mixer(context, true)
+    this.metronome = new Metronome(context)
     this.setSong(song)
+  }
+
+  static async create(song: Song, sounds: ReadonlyMap<string, AudioBuffer>) {
+    const context = new AudioContext({ sampleRate: 44100 })
+    await prepare(context)
+    return new Player(context, song, sounds)
   }
 
   /** Seconds into the song. */
@@ -65,19 +79,14 @@ export class Player {
       this.paused *= old.bpm / song.bpm
     }
     this.song = song
-    while (this.strips.length < song.tracks.length) this.strips.push(createStrip(this.context))
-    const now = this.context.currentTime
-    for (const [i, level] of trackGains(song).entries()) {
-      this.strips[i]!.gain.gain.setTargetAtTime(level, now, 0.01)
-      this.strips[i]!.pan.pan.setTargetAtTime(song.tracks[i]!.pan, now, 0.01)
-      this.strips[i]!.effects.set(effectsIn(song.tracks[i]!.fx), song.bpm)
-    }
-    const changed = (track: number) => song.tracks[track]?.clips !== old.tracks[track]?.clips
-    if (song !== old) this.recue(({ track }) => changed(track))
+    this.mixer.set(song)
+    const clipsOf = ({ tracks }: Song, id: string) => tracks.find((t) => t.id === id)?.clips
+    if (song !== old) this.recue(({ track }) => clipsOf(song, track) !== clipsOf(old, track))
   }
 
   async play() {
     if (this.playing) return
+    this.stopAudition()
     this.playing = true
     this.startAt(this.paused)
     this.timer = setInterval(() => this.lineUp(), 250)
@@ -90,12 +99,14 @@ export class Player {
     this.playing = false
     clearInterval(this.timer)
     this.silence(() => true)
+    this.metronome.silence()
   }
 
   seek(seconds: number) {
     this.paused = Math.max(0, seconds)
     if (!this.playing) return
     this.silence(() => true)
+    this.metronome.silence()
     this.startAt(this.paused)
   }
 
@@ -106,7 +117,14 @@ export class Player {
     const at = this.context.currentTime + LOOK_AHEAD
     const from = this.positionAt(at)
     this.silence(() => true, at)
+    this.metronome.silence(at)
     this.startAt(from, at)
+  }
+
+  setMetronome(isOn: boolean) {
+    this.metronome.isOn = isOn
+    this.metronome.silence()
+    if (this.playing) this.lineUp()
   }
 
   /** Swaps in a new sound. If the song is running, it continues from the same spot. */
@@ -123,12 +141,33 @@ export class Player {
   /** What `src` sounds like right now. */
   heard = (src: string) => this.standIns.get(src) ?? this.sounds.get(src)
 
+  /** Plays one sound past the mixer, beside the song or without it. Calls back when it is over. */
+  async listen(src: string, onEnd: () => void) {
+    this.stopAudition()
+    const buffer = this.heard(src)
+    if (!buffer) return onEnd()
+    const source = new AudioBufferSourceNode(this.context, { buffer })
+    source.connect(this.context.destination)
+    source.onended = () => {
+      source.disconnect()
+      if (this.audition?.source === source) this.audition = null
+      onEnd()
+    }
+    this.audition = { src, source }
+    source.start()
+    await this.context.resume()
+  }
+
+  stopAudition() {
+    this.audition?.source.stop()
+  }
+
   private positionAt(time: number) {
     const pass = this.passes.findLast(({ at }) => at <= time) ?? this.passes[0]!
     return pass.from + Math.max(0, time - pass.at)
   }
 
-  private recue(which: (x: { track: number; src: string }) => boolean) {
+  private recue(which: Which) {
     if (!this.playing) return
     const at = this.context.currentTime + LOOK_AHEAD
     this.silence(which, at)
@@ -163,17 +202,20 @@ export class Player {
       this.addPass(next, start, start)
     }
     while (this.passes[1] && this.passes[1].at <= now) this.passes.shift()
+    this.metronome.lineUp(this.passes, secondsPerBar(this.song.bpm) / 4, now + PASSES_AHEAD)
   }
 
   /** Starts what a pass has to play, from `time` on if that is in the middle of it. */
-  private cue({ at, from, since, until }: Pass, which: (x: { track: number; src: string }) => boolean = () => true, time = at) {
+  private cue({ at, from, since, until }: Pass, which: Which = () => true, time = at) {
     const late = Math.max(0, time - at)
     if (from + late >= until) return
-    for (const cue of planCues(this.song, this.length, from + late, { since, until }).filter(which)) {
-      const voice = startVoice(this.context, cue, this.heard(cue.src)!, this.strips[cue.track]!, at + late)
+    for (const cue of planCues(this.song, this.length, from + late, { since, until })) {
+      const track = this.song.tracks[cue.track]!.id
+      if (!which({ track, src: cue.src })) continue
+      const voice = startVoice(this.context, cue, this.heard(cue.src)!, track, this.mixer.input(track), at + late)
       this.voices.add(voice)
       voice.source.onended = () => {
-        voice.gain.disconnect()
+        voice.end.disconnect()
         this.voices.delete(voice)
       }
     }
@@ -181,7 +223,7 @@ export class Player {
 
   private length = (src: string) => this.heard(src)?.duration
 
-  private silence(which: (voice: Voice) => boolean, at = this.context.currentTime) {
+  private silence(which: Which, at = this.context.currentTime) {
     for (const voice of this.voices) {
       if (!which(voice) || voice.endsAt <= at) continue
       voice.gain.gain.cancelAndHoldAtTime(at)

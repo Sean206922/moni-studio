@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDemo } from './browser.mjs'
+import { exportSong, openDemo } from './browser.mjs'
 
 /** Everything here is done with the mouse and keyboard, on a song at 120 bpm: a bar is 88200 samples. */
 const BAR = 88200
@@ -26,7 +26,8 @@ const clip = (track, index) => page.locator('.track').nth(track).locator('.clip'
 const drag = async (target, { edge = 'middle', bars = 0, tracks = 0, hold, before }) => {
   const box = await target.boundingBox()
   const x = edge === 'start' ? box.x + 3 : edge === 'end' ? box.x + box.width - 3 : box.x + Math.min(40, box.width / 2)
-  const y = box.y + 30
+  // Below the handles of the fades.
+  const y = box.y + 45
   await page.mouse.move(x, y)
   await page.mouse.down()
   if (hold) await page.keyboard.down(hold)
@@ -48,10 +49,11 @@ const dropFiles = (files, track, bar) =>
     { files, track, bar },
   )
 const asFile = (name, bytes) => ({ name, base64: Buffer.from(bytes).toString('base64') })
-const download = async (button) => {
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button }).click()])
+const kept = async (download) => {
+  const file = await download
   return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) }
 }
+const download = (button) => kept(Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button }).click()]).then(([file]) => file))
 const toBar = (bar) => page.locator('.ruler').click({ position: { x: (bar - 1) * 56 + 1, y: 12 } })
 const pcm16 = (samples) => {
   const wav = Buffer.alloc(44 + samples.length * 2)
@@ -199,7 +201,7 @@ try {
   step('an exported block comes back as code, without a second copy of the same block')
 
   await settled()
-  const mix = await download('导出 WAV')
+  const mix = await kept(exportSong(page))
   assert.equal(mix.name, 'demo-song.wav')
   const difference = await compareWithRenders(mix.bytes, await readSong())
   assert.ok(difference < 2e-6, `export differs by ${difference}`)

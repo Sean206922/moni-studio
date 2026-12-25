@@ -1,4 +1,4 @@
-import { AudioLines, ChevronDown, ChevronRight, FileCode, Music, Plus } from 'lucide-react'
+import { AudioLines, ChevronDown, ChevronRight, FileCode, Music, Play, Plus, Square } from 'lucide-react'
 import { useCallback, useEffect, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { SongEntry } from '../server/library'
 import { audioNameOf, audioSrc, blockIdOf, blockSrc } from '../shared/song'
@@ -146,24 +146,30 @@ function Source({ src, session, state, onMenu }: { src: string; session: Session
       ],
     })
   }
+  const isHeard = state.audition === src
   return (
-    <button
-      className={first ? `row ${clipHue(first, track)}` : 'row unused'}
-      aria-pressed={isPicked}
-      draggable
-      data-hint="拖到时间线，或双击添加"
-      onDragStart={(e: DragEvent) => {
-        e.dataTransfer.setData(SOURCE, src)
-        e.dataTransfer.effectAllowed = 'copy'
-      }}
-      onClick={(e) => e.detail < 2 && uses.length > 0 && session.pickAll({ src })}
-      onDoubleClick={add}
-      onContextMenu={openMenu}
-    >
-      <Icon size={14} />
-      <span>{nameOf(src)}</span>
-      {uses.length > 1 && <small>×{uses.length}</small>}
-    </button>
+    <div className="source">
+      <button
+        className={first ? `row ${clipHue(first, song.tracks[track]!, track)}` : 'row unused'}
+        aria-pressed={isPicked}
+        draggable
+        data-hint="拖到时间线，或双击添加"
+        onDragStart={(e: DragEvent) => {
+          e.dataTransfer.setData(SOURCE, src)
+          e.dataTransfer.effectAllowed = 'copy'
+        }}
+        onClick={(e) => e.detail < 2 && uses.length > 0 && session.pickAll({ src })}
+        onDoubleClick={add}
+        onContextMenu={openMenu}
+      >
+        <Icon size={14} />
+        <span>{nameOf(src)}</span>
+        {uses.length > 1 && <small>×{uses.length}</small>}
+      </button>
+      <button className="icon listen" aria-label={`试听 ${nameOf(src)}`} aria-pressed={isHeard} data-hint={isHeard ? '停止试听' : '试听'} onClick={() => void session.listen(src)}>
+        {isHeard ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
+      </button>
+    </div>
   )
 }
 

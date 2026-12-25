@@ -1,9 +1,10 @@
-import { PanelBottom, PanelLeft, PanelRight, Pause, Play, Repeat, SkipBack, X } from 'lucide-react'
-import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react'
+import { Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Repeat, SkipBack, X } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { secondsPerBar } from '../shared/song'
 import { AgentPanel } from './AgentPanel'
 import { Browser } from './Browser'
 import { EditorPanel } from './EditorPanel'
+import { ExportDialog } from './ExportDialog'
 import { isTyping, MOD, nameOf } from './keys'
 import type { Session, SessionState } from './session'
 import { StatusBar } from './StatusBar'
@@ -17,6 +18,8 @@ export function App({ session }: { session: Session }) {
   }, [state.name])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A dialog has the keyboard to itself.
+      if (document.querySelector('dialog[open]')) return
       const key = nameOf(e)
       const action = anywhere(session, key) ?? (!isTyping(e) && actionOf(session, key, e))
       if (!action) return
@@ -66,6 +69,13 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
     s: () => current && session.changeTrack(track, { solo: !current.solo }),
     e: () => session.showPanel('editor', !panels.editor),
     b: () => session.showPanel('knobs', !panels.knobs),
+    r: () => session.reversePicked(),
+    0: () => session.mutePicked(),
+    u: () => session.loopSelected(),
+    ',': () => session.goToMarker(-1),
+    '.': () => session.goToMarker(1),
+    'mod m': () => session.setMetronome(!panels.metronome),
+    'mod j': () => void session.bouncePicked(),
     Delete: () => session.removeSelected(),
     Backspace: () => session.removeSelected(),
     ArrowLeft: () => session.nudgeSelected(-1, 0),
@@ -97,7 +107,8 @@ function anywhere(session: Session, key: string): (() => void) | undefined {
 }
 
 function TopBar({ session, state }: { session: Session; state: SessionState }) {
-  const { song, loop, panels, playing } = state
+  const { song, loop, panels, playing, tapped } = state
+  const [isExporting, setExporting] = useState(false)
   return (
     <header className="top">
       <div className="views start">
@@ -134,9 +145,21 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         >
           <Repeat size={16} />
         </button>
+        <button
+          className="icon metronome"
+          aria-label="节拍器"
+          aria-pressed={panels.metronome}
+          data-hint={`节拍器　${MOD} M`}
+          onClick={() => session.setMetronome(!panels.metronome)}
+        >
+          <Metronome size={16} />
+        </button>
         <div className="display">
           <Position session={session} />
-          <Tempo key={song.bpm} bpm={song.bpm} onChange={(bpm) => session.setTempo(bpm)} />
+          <Tempo key={`${song.bpm} ${tapped}`} bpm={tapped ?? song.bpm} onChange={(bpm) => session.setTempo(bpm)} />
+          <button className="tap" aria-label="打拍测速" data-hint="打拍测速　连按三次以上" onClick={() => session.tap()}>
+            TAP
+          </button>
         </div>
       </div>
       <div className="views">
@@ -158,10 +181,11 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         >
           <PanelRight size={16} />
         </button>
-        <button className="plain" data-hint="导出整首歌　24 位 WAV" onClick={() => session.exportSong()}>
-          导出 WAV
+        <button className="plain" data-hint="导出混音或分轨" aria-haspopup="dialog" onClick={() => setExporting(true)}>
+          导出
         </button>
       </div>
+      {isExporting && <ExportDialog session={session} state={state} onClose={() => setExporting(false)} />}
     </header>
   )
 }

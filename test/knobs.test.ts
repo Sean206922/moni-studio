@@ -45,9 +45,10 @@ it('keeps the other stages of the envelope when the first one is written', () =>
 
 it('gives every knob a way that leads back to the same value', () => {
   for (const knob of Object.keys(KNOBS) as KnobName[]) {
-    const { min, max } = KNOBS[knob]
+    const { min, max, step = 0 } = KNOBS[knob]
     expect([valueAt(knob, 0), valueAt(knob, 1), valueAt(knob, 7)]).toEqual([min, max, max])
-    for (const place of [0.1, 0.5, 0.9]) expect(placeOf(knob, valueAt(knob, place))).toBeCloseTo(place, 2)
+    const slack = Math.max(0.005, step / 2 / (max - min) + 1e-9)
+    for (const place of [0.1, 0.5, 0.9]) expect(Math.abs(placeOf(knob, valueAt(knob, place)) - place)).toBeLessThanOrEqual(slack)
   }
 })
 

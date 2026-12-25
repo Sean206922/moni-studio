@@ -5,6 +5,22 @@ export interface Song {
   /** Natural length of each code block, keyed by block id. */
   blocks: Record<string, { bars: number }>
   tracks: Track[]
+  /** What everything goes through at the end. Left out while nothing is changed there. */
+  master?: Master
+  /** Names for places in the song, in no particular order. */
+  markers?: Marker[]
+}
+
+export interface Master {
+  volume: number
+  /** `master.hpf(30).limit(-1)` */
+  fx?: string
+}
+
+export interface Marker {
+  id: string
+  bar: number
+  name: string
 }
 
 export interface Track {
@@ -15,8 +31,12 @@ export interface Track {
   pan: number
   mute: boolean
   solo: boolean
+  /** One of `HUES`. Without it, the place in the list decides. */
+  color?: number
   /** Effects on everything the track plays, as code: `track.hpf(200).room(.3)`. */
   fx?: string
+  /** The id of the track that the compressor listens to instead of this one. */
+  sidechain?: string
   clips: Clip[]
 }
 
@@ -33,6 +53,15 @@ export interface Clip {
   bars: number
   /** Bars cut off at the front. */
   offset?: number
+  /** A factor, like the volume of a track. */
+  gain?: number
+  /** In bars, from the edge of the clip inwards. */
+  fadeIn?: number
+  fadeOut?: number
+  /** Plays the sound backwards. `offset` then counts from the end of the sound. */
+  reverse?: boolean
+  /** Switched off, but still in its place. */
+  mute?: boolean
 }
 
 export const newId = () => crypto.randomUUID().slice(0, 8)
@@ -41,6 +70,11 @@ export const MAX_BLOCK_BARS = 8
 
 /** How many colors there are, for tracks and clips. */
 export const HUES = 6
+
+/** The most that a clip can be turned up: +12 dB. */
+export const MAX_GAIN = 4
+
+export const NO_MASTER: Master = { volume: 1 }
 
 export const secondsPerBar = (bpm: number) => 240 / bpm
 
@@ -104,7 +138,9 @@ export function parseSong(data: unknown): Song {
       pan: number(t.pan ?? 0, `${at}.pan`, -1, 1),
       mute: boolean(t.mute ?? false, `${at}.mute`),
       solo: boolean(t.solo ?? false, `${at}.solo`),
+      ...(t.color !== undefined && { color: number(t.color, `${at}.color`, 0, HUES - 1) }),
       ...(t.fx !== undefined && { fx: string(t.fx, `${at}.fx`) }),
+      ...(t.sidechain !== undefined && { sidechain: string(t.sidechain, `${at}.sidechain`) }),
       clips: array(t.clips, `${at}.clips`).map((clipValue, j): Clip => {
         const where = `${at}.clips[${j}]`
         const c = object(clipValue, where)
@@ -118,6 +154,11 @@ export function parseSong(data: unknown): Song {
           bars: number(c.bars, `${where}.bars`, 1 / 64, 10_000),
           ...(c.name !== undefined && { name: string(c.name, `${where}.name`) }),
           ...(c.color !== undefined && { color: number(c.color, `${where}.color`, 0, HUES - 1) }),
+          ...(c.gain !== undefined && { gain: number(c.gain, `${where}.gain`, 0, MAX_GAIN) }),
+          ...(c.fadeIn !== undefined && { fadeIn: number(c.fadeIn, `${where}.fadeIn`, 0, 10_000) }),
+          ...(c.fadeOut !== undefined && { fadeOut: number(c.fadeOut, `${where}.fadeOut`, 0, 10_000) }),
+          ...(c.reverse !== undefined && { reverse: boolean(c.reverse, `${where}.reverse`) }),
+          ...(c.mute !== undefined && { mute: boolean(c.mute, `${where}.mute`) }),
         }
         const offset = number(c.offset ?? 0, `${where}.offset`, 0, 10_000)
         return offset > 0 ? { ...clip, offset } : clip
@@ -125,7 +166,23 @@ export function parseSong(data: unknown): Song {
     }
   })
 
-  return { version: 1, bpm: number(root.bpm, 'bpm', 20, 400), blocks, tracks }
+  const master = root.master === undefined ? undefined : object(root.master, 'master')
+  const markers = root.markers === undefined ? undefined : array(root.markers, 'markers')
+  return {
+    version: 1,
+    bpm: number(root.bpm, 'bpm', 20, 400),
+    blocks,
+    tracks,
+    ...(master && {
+      master: { volume: number(master.volume ?? 1, 'master.volume', 0, 2), ...(master.fx !== undefined && { fx: string(master.fx, 'master.fx') }) },
+    }),
+    ...(markers && {
+      markers: markers.map((value, i): Marker => {
+        const m = object(value, `markers[${i}]`)
+        return { id: idOf(m.id), bar: number(m.bar, `markers[${i}].bar`, 1, 10_000), name: string(m.name, `markers[${i}].name`) }
+      }),
+    }),
+  }
 }
 
 function object(v: unknown, at: string): Obj {

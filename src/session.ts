@@ -9,9 +9,13 @@ import {
   freeId,
   newId,
   MAX_BLOCK_BARS,
+  MAX_GAIN,
+  NO_MASTER,
   secondsPerBar,
   songBars,
   type Clip,
+  type Marker,
+  type Master,
   type Song,
   type Track,
 } from '../shared/song'
@@ -19,18 +23,22 @@ import { flushSync } from 'react-dom'
 import * as api from './api'
 import * as arrange from './arrange'
 import { Coauthor, NO_AI, type AiState } from './coauthor'
+import { exportSong, type ExportOptions } from './exporter'
 import { clearAll, turnAll, type KnobName, type Part } from './knobs'
-import { encode24, mixdown } from './mixdown'
+import { mixdown } from './mixdown'
 import { Player, type Range } from './player'
 import { Renderer } from './renderer'
 import { Saver, type SaveState } from './saver'
-import { NO_EFFECTS } from './trackEffects'
+import { encode24, peakOf } from './sound'
+import { NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
 
 const ENGINE = `superdough@${superdoughPackage.version}`
 const NEW_BLOCK = 'note("c3 e3 g3 b3").s("triangle").decay(.3).sustain(0)\n'
 const UNDO_STEPS = 200
 const ZOOM = { min: 4, max: 384, start: 56 }
 const NEW_CLIP_BARS = 4
+/** Longer than between two beats at the slowest tempo that anybody taps. */
+const TAP_PAUSE = 2000
 const PANELS_KEY = 'panels'
 
 export interface BlockState {
@@ -51,8 +59,8 @@ export interface SessionState {
   missing: Record<string, string>
   /** Ids of the selected clips. The editor and the agent work on the first one. */
   picked: string[]
-  /** Whether the editor shows the effects of the track instead of a clip. */
-  effects: boolean
+  /** Whose effects the editor shows instead of a clip. */
+  effects: 'track' | 'master' | false
   /** The track that keys and pasted clips go to. */
   track: number
   /** Where on that track the next new clip goes. */
@@ -61,6 +69,11 @@ export interface SessionState {
   zoom: number
   loop: Range & { on: boolean }
   playing: boolean
+  /** The source that is being listened to in the browser. */
+  audition: string | null
+  /** The tempo of the taps so far, while they go on. */
+  tapped: number | null
+  exporting: boolean
   panels: Panels
   message: { text: string; bad: boolean } | null
   ai: AiState
@@ -73,6 +86,7 @@ export type Target =
   | { kind: 'blocks'; ids: string[]; startBar: number; bars: number; title: string }
   | { kind: 'place'; track: Track | null; startBar: number; bars: number; title: string }
 
+/** How the page is set up. Kept in this browser, for all songs. */
 export interface Panels {
   browser: boolean
   editor: boolean
@@ -83,6 +97,25 @@ export interface Panels {
   folded: string[]
   /** Height of the editor, in pixels. */
   height: number
+  metronome: boolean
+  /** Whether the timeline turns the page while the song plays. */
+  follow: boolean
+  /** Steps in bars, or chosen by the zoom. */
+  grid: 'auto' | 'off' | number
+  triplets: boolean
+}
+
+const PANELS: Panels = {
+  browser: true,
+  editor: true,
+  agent: true,
+  knobs: true,
+  folded: [],
+  height: 320,
+  metronome: false,
+  follow: true,
+  grid: 'auto',
+  triplets: false,
 }
 
 /** One step of undo: the arrangement and the code in it belong together. */
@@ -104,6 +137,7 @@ interface Change {
 /** The effects of a track are code as well. This is their name where blocks have an id. */
 const TRACK = 'track:'
 export const effectsOf = (track: Track) => TRACK + track.id
+export const MASTER_EFFECTS = `${TRACK}master`
 
 /** A block with its sound, whether it is part of the project or not. */
 export interface FinishedBlock {
@@ -119,8 +153,7 @@ export interface FinishedBlock {
  */
 export class Session {
   /** Finished sounds by src, for code blocks and outside audio alike. */
-  readonly sounds = new Map<string, AudioBuffer>()
-  readonly player: Player
+  readonly sounds: Map<string, AudioBuffer>
   readonly ai = new Coauthor(this, (change) => this.update({ ai: { ...this.state.ai, ...change } }))
   private readonly saver = new Saver((save) => this.update({ save }))
   private readonly renderer = new Renderer()
@@ -138,18 +171,24 @@ export class Session {
   private copied: { clip: Clip; blockBars?: number; row: number }[] = []
   /** While a knob is held: the code from before, and whose code was applied then. */
   private held: { codes: Record<string, string>; clean: string[]; name: string } | null = null
+  private taps: number[] = []
+  private tapTimer?: ReturnType<typeof setTimeout>
 
   private constructor(
     public state: SessionState,
+    readonly player: Player,
+    sounds: Map<string, AudioBuffer>,
     names: ProjectSnapshot['names'],
   ) {
-    this.player = new Player(state.song, this.sounds)
+    this.sounds = sounds
+    player.setMetronome(state.panels.metronome)
     this.names = { blocks: new Set(names.blocks.map(folded)), audio: new Set(names.audio.map(folded)) }
   }
 
   static async open(): Promise<Session> {
     const [{ name, song, blocks, names }, hasKey] = await Promise.all([api.loadProject(), api.hasAiKey()])
     const firstTrack = song.tracks.findIndex((t) => t.clips.length > 0)
+    const sounds = new Map<string, AudioBuffer>()
     const session = new Session(
       {
         name,
@@ -164,11 +203,16 @@ export class Session {
         zoom: ZOOM.start,
         loop: { startBar: 1, bars: 4, on: false },
         playing: false,
-        panels: { browser: true, editor: true, agent: true, knobs: true, folded: [], height: 320, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') },
+        audition: null,
+        tapped: null,
+        exporting: false,
+        panels: { ...PANELS, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') },
         message: null,
         ai: NO_AI,
         save: 'saved',
       },
+      await Player.create(song, sounds),
+      sounds,
       names,
     )
     for (const [id, { code, recipe }] of Object.entries(blocks)) {
@@ -229,7 +273,7 @@ export class Session {
       song,
       blocks: this.withCodes(codes),
       picked: still,
-      effects: old.effects && picked === undefined && same >= 0,
+      effects: picked === undefined && (old.effects === 'master' || same >= 0) && old.effects,
       track: to ?? (same >= 0 ? same : Math.max(0, Math.min(old.track, song.tracks.length - 1))),
     })
     this.followSong()
@@ -275,11 +319,16 @@ export class Session {
   }
 
   goToTrack(track: number) {
-    this.update({ track, effects: this.state.effects && track === this.state.track })
+    this.update({ track, effects: this.state.effects === 'track' && track === this.state.track && 'track' })
   }
 
   showEffects(track: number, shown = true) {
-    this.update({ track, picked: [], effects: shown })
+    this.update({ track, picked: [], effects: shown && 'track' })
+    if (shown) this.showPanel('editor', true)
+  }
+
+  showMasterEffects(shown = true) {
+    this.update({ picked: [], effects: shown && 'master' })
     if (shown) this.showPanel('editor', true)
   }
 
@@ -287,7 +336,7 @@ export class Session {
   get target(): Target {
     const { song, spot, track: index, effects } = this.state
     // Beside the effects of a track, the agent works on everything that the track plays.
-    const clips = effects ? song.tracks[index]!.clips : this.pickedClips
+    const clips = effects === 'track' ? song.tracks[index]!.clips : this.pickedClips
     const coded = clips.filter(({ src }) => blockIdOf(src))
     const ids = [...new Set(coded.map(({ src }) => blockIdOf(src)!))]
     if (ids.length > 1) {
@@ -301,7 +350,7 @@ export class Session {
         title: `${on.length === 1 ? `${on[0]!.name} · ` : ''}${ids.length} 个代码块`.trim(),
       }
     }
-    const clip = effects || ids.length > 0 ? coded[0] : this.selectedClip?.clip
+    const clip = effects === 'track' || ids.length > 0 ? coded[0] : this.selectedClip?.clip
     const id = clip && blockIdOf(clip.src)
     if (id) return { kind: 'block', id, clip, title: id }
     if (clip) {
@@ -342,6 +391,28 @@ export class Session {
 
   colorPicked(color: number | null) {
     this.commit(arrange.colorClips(this.state.song, this.state.picked, color))
+  }
+
+  /** Changes every selected clip. `name` makes one step of undo out of one movement. */
+  changePicked(change: (clip: Clip) => Partial<Clip>, name?: string) {
+    const { song, picked } = this.state
+    if (picked.length > 0) this.commit(arrange.changeClips(song, picked, change), { merge: name && `${name} ${picked}` })
+  }
+
+  /** Off if any of them is on. */
+  mutePicked() {
+    const isOn = this.pickedClips.some((clip) => !clip.mute)
+    this.changePicked(() => ({ mute: isOn || undefined }))
+  }
+
+  reversePicked() {
+    const { song, picked } = this.state
+    if (picked.length > 0) this.commit(arrange.reverseClips(song, picked, (src) => this.barsOf(src)))
+  }
+
+  /** The length of a finished sound in bars. */
+  private barsOf(src: string) {
+    return (this.sounds.get(src)?.duration ?? 0) / secondsPerBar(this.state.song.bpm)
   }
 
   /** What replaces a single clip would most likely go to the same place. */
@@ -426,7 +497,7 @@ export class Session {
   nudgeSelected(steps: number, tracks: number) {
     const { song, picked } = this.state
     if (picked.length === 0) return
-    const next = arrange.moveClips(song, picked, { bars: steps * this.grid, tracks })
+    const next = arrange.moveClips(song, picked, { bars: steps * (this.state.panels.grid === 'off' ? 1 / 16 : this.grid), tracks })
     this.commit(next.song, { picked, merge: 'nudge' })
   }
 
@@ -443,6 +514,63 @@ export class Session {
     const { song, track } = arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
     this.commit(song)
     this.setSpot(track, this.playhead)
+  }
+
+  changeMaster(change: Partial<Master>) {
+    const { song } = this.state
+    this.commit({ ...song, master: { ...(song.master ?? NO_MASTER), ...change } }, { merge: `master ${Object.keys(change)}` })
+  }
+
+  /** This track alone, or all of them again. */
+  soloOnly(index: number) {
+    const { song } = this.state
+    const isAlone = song.tracks.every((t, i) => t.solo === (i === index))
+    this.commit({ ...song, tracks: song.tracks.map((t, i) => (t.solo === (!isAlone && i === index) ? t : { ...t, solo: !isAlone && i === index })) })
+  }
+
+  moveTrack(index: number, to: number) {
+    if (to >= 0 && to < this.state.song.tracks.length && to !== index) this.commit(arrange.moveTrack(this.state.song, index, to))
+  }
+
+  duplicateTrack(index: number) {
+    this.commit(arrange.duplicateTrack(this.state.song, index))
+    this.goToTrack(index + 1)
+  }
+
+  // Time and markers
+
+  insertTime() {
+    this.commit(arrange.insertTime(this.state.song, this.state.loop))
+  }
+
+  deleteTime() {
+    this.commit(arrange.deleteTime(this.state.song, this.state.loop))
+  }
+
+  duplicateTime() {
+    this.commit(arrange.duplicateTime(this.state.song, this.state.loop))
+  }
+
+  addMarker(bar = this.bar) {
+    const { song } = this.state
+    this.commit(arrange.addMarker(song, bar, `标记 ${(song.markers?.length ?? 0) + 1}`))
+  }
+
+  changeMarker(id: string, change: Partial<Marker> | null, merge?: string) {
+    this.commit(arrange.changeMarker(this.state.song, id, change), { merge })
+  }
+
+  loopSection(id: string) {
+    const section = arrange.sectionAt(this.state.song, id)
+    if (section) this.setLoop({ ...section, on: true })
+  }
+
+  /** To the next marker, or the one before. While playing, the one that has only just gone by does not count. */
+  goToMarker(step: 1 | -1) {
+    const slack = this.player.playing ? 0.25 : 1e-6
+    const bars = [1, ...arrange.markersOf(this.state.song).map((m) => m.bar)]
+    const to = step > 0 ? bars.find((bar) => bar > this.playhead + 1e-6) : bars.findLast((bar) => bar < this.playhead - slack)
+    if (to !== undefined) this.seekBar(to)
   }
 
   removeTrack(index: number) {
@@ -496,6 +624,7 @@ export class Session {
   /** The code behind a knob: of a block, or the effects of a track. */
   codeAt(id: string) {
     if (!id.startsWith(TRACK)) return this.state.blocks[id]!.draft
+    if (id === MASTER_EFFECTS) return this.state.song.master?.fx ?? NO_MASTER_EFFECTS
     return this.state.song.tracks.find((t) => effectsOf(t) === id)?.fx ?? NO_EFFECTS
   }
 
@@ -531,6 +660,8 @@ export class Session {
     for (const id of blocks) if (codes[id] !== this.state.blocks[id]!.draft) this.edit(id, codes[id]!)
     const ready = Object.fromEntries(blocks.filter((id) => clean.includes(id) && (isFinal || !busy)).map((id) => [id, codes[id]!]))
     let { song } = this.state
+    const master = codes[MASTER_EFFECTS]
+    if (master !== undefined && master !== this.codeAt(MASTER_EFFECTS)) song = { ...song, master: { ...(song.master ?? NO_MASTER), fx: master } }
     for (const [i, track] of song.tracks.entries()) {
       const fx = codes[effectsOf(track)]
       if (fx !== undefined && fx !== (track.fx ?? NO_EFFECTS)) song = arrange.withTrack(song, i, (t) => ({ ...t, fx }))
@@ -648,7 +779,7 @@ export class Session {
     })
     // A WAV is stored untouched. Everything else becomes one, so that any music program can open the folder.
     const isWav = /^RIFF....WAVE/s.test(String.fromCharCode(...original.subarray(0, 12)))
-    const wav = isWav ? original : encode24(sound.getChannelData(0), sound.getChannelData(sound.numberOfChannels - 1), 1)
+    const wav = isWav ? original : encode24({ left: sound.getChannelData(0), right: sound.getChannelData(sound.numberOfChannels - 1) })
     const recipe = readRecipe(wav)
     const isBlock = recipe !== null && Number.isInteger(recipe.bars) && recipe.bars >= 1 && recipe.bars <= MAX_BLOCK_BARS
     const { src, bars } = isBlock
@@ -700,23 +831,60 @@ export class Session {
     return { src: audioSrc(name), bars: sound.duration / secondsPerBar(this.state.song.bpm) }
   }
 
-  async exportSong() {
-    const { song, blocks, missing, name } = this.state
-    const sources = [...new Set(song.tracks.flatMap((t) => t.clips.map((c) => c.src)))]
+  /** Puts the selected clips together into one piece of audio on each track, gains and fades included. */
+  async bouncePicked() {
+    const { picked } = this.state
+    if (this.isSilent(this.pickedClips)) return
+    const bounced: string[] = []
+    for (const { id: track } of this.state.song.tracks) {
+      const { song } = this.state
+      const clips = song.tracks.find((t) => t.id === track)?.clips.filter((c) => picked.includes(c.id)) ?? []
+      if (clips.length === 0) continue
+      const startBar = Math.min(...clips.map((c) => c.startBar))
+      const alone = { ...song, tracks: song.tracks.map((t) => ({ ...t, mute: false, clips: t.id === track ? clips.map((c) => ({ ...c, startBar: c.startBar - startBar + 1 })) : [] })) }
+      const sound = await mixdown(alone, this.sounds, { track, isRaw: true })
+      if (!sound) continue
+      const peak = peakOf(sound)
+      const wav = encode24(sound, peak > 1 ? 1 / peak : 1)
+      const [first] = clips.toSorted((a, b) => a.startBar - b.startBar)
+      const { src, bars } = await this.addOutsideAudio(first!.name ?? blockIdOf(first!.src) ?? audioNameOf(first!.src)!, await this.decode(wav), wav)
+      // Read the song only now: it may have changed in the meantime.
+      const now = this.state.song.tracks.findIndex((t) => t.id === track)
+      if (now < 0) continue
+      const next = arrange.addClip(this.state.song, now, { src, startBar, bars, ...(peak > 1 && { gain: Math.min(MAX_GAIN, peak) }) })
+      this.commit(arrange.removeClips(next.song, clips.map((c) => c.id)), { merge: 'bounce' })
+      bounced.push(next.song.tracks[now]!.clips.at(-1)!.id)
+    }
+    if (bounced.length > 0) this.pick(bounced)
+  }
+
+  /** Says so if something is missing that will come soon. What is broken stays silent. */
+  private isSilent(clips: Clip[]) {
+    const { blocks, missing } = this.state
     const broken = (src: string) => src in missing || blocks[blockIdOf(src) ?? '']?.status === 'failed'
-    const silent = sources.filter((src) => !this.sounds.has(src))
-    if (this.waiting.size > 0 || this.job || !silent.every(broken))
-      return this.tell('渲染完成后才能导出')
+    const isWaiting = clips.some(({ src }) => !broken(src) && (!this.sounds.has(src) || /waiting|rendering/.test(blocks[blockIdOf(src) ?? '']?.status ?? '')))
+    if (isWaiting) this.tell('渲染完成后再试')
+    return isWaiting
+  }
+
+  async exportSong(options: ExportOptions) {
+    const { song, name } = this.state
+    const clips = song.tracks.flatMap((t) => t.clips)
+    if (this.isSilent(clips)) return
+    this.update({ exporting: true })
     await this.attempt(
-      mixdown(song, this.sounds).then(({ wav, turnedDown }) => {
-        download(`${name}.wav`, wav)
+      exportSong(song, this.sounds, name, options).then((file) => {
+        if (!file) return this.tell('这一段没有声音', true)
+        download(file.name, file.blob)
+        const silent = [...new Set(clips.map(({ src }) => src).filter((src) => !this.sounds.has(src)))]
         const notes = [
-          turnedDown > 0 && `已导出。为避免削波，电平降低了 ${turnedDown.toFixed(1)} dB`,
+          file.turnedDown > 0 && `已导出。为避免削波，电平降低了 ${file.turnedDown.toFixed(1)} dB`,
           silent.length > 0 && `未导出的片段：${silent.join('、')}`,
         ].filter((note) => note !== false)
         if (notes.length > 0) this.tell(notes.join('；'), silent.length > 0)
       }),
     )
+    this.update({ exporting: false })
   }
 
   canExport(id: string) {
@@ -727,7 +895,7 @@ export class Session {
   exportBlock(id: string) {
     const recipe = this.recipes.get(id)!
     const sound = this.sounds.get(blockSrc(id))!
-    download(`${id}.wav`, encodeBlockWav(sound.getChannelData(0), sound.getChannelData(1), sound.sampleRate, recipe))
+    download(`${id}.wav`, new Blob([encodeBlockWav(sound.getChannelData(0), sound.getChannelData(1), sound.sampleRate, recipe)], { type: 'audio/wav' }))
   }
 
   // Transport
@@ -748,6 +916,34 @@ export class Session {
     this.update({ playing: this.player.playing })
   }
 
+  setMetronome(metronome: boolean) {
+    this.setPanels({ metronome })
+    this.player.setMetronome(metronome)
+  }
+
+  /** Sets the tempo from at least three taps, once they have stopped: a new tempo renders all code again. */
+  tap() {
+    const now = performance.now()
+    this.taps = [...this.taps.filter((_, i, all) => now - all.at(-1)! < TAP_PAUSE && i >= all.length - 7), now]
+    clearTimeout(this.tapTimer)
+    const beats = this.taps.length - 1
+    if (beats === 0) return
+    const tapped = Math.min(400, Math.max(20, Math.round((60_000 * beats) / (now - this.taps[0]!))))
+    this.update({ tapped })
+    this.tapTimer = setTimeout(() => {
+      this.update({ tapped: null })
+      if (beats >= 2) this.setTempo(tapped)
+    }, 1200)
+  }
+
+  /** Plays a source on its own, or stops it. */
+  async listen(src: string) {
+    if (this.state.audition === src) return this.player.stopAudition()
+    if (!this.sounds.has(src) && audioNameOf(src)) await this.loadOutsideAudio(src)
+    this.update({ audition: src })
+    await this.player.listen(src, () => this.state.audition === src && this.update({ audition: null }))
+  }
+
   /** Where the playhead is, counted like `startBar`. */
   get playhead() {
     return 1 + this.player.position / secondsPerBar(this.state.song.bpm)
@@ -755,7 +951,7 @@ export class Session {
 
   /** Where a clip from the browser goes: the marked place, or else the playhead. */
   get nextBar() {
-    return this.state.picked.length === 0 && !this.state.effects ? this.state.spot.startBar : this.bar
+    return this.state.picked.length === 0 && this.state.effects === false ? this.state.spot.startBar : this.bar
   }
 
   /** The bar an edit at the playhead goes to. A moving playhead cannot be placed exactly, so the grid helps. */
@@ -806,8 +1002,12 @@ export class Session {
 
   // View
 
+  /** In bars. Off is not quite off, so that song.json gets clean numbers. */
   get grid() {
-    return arrange.gridAt(this.state.zoom)
+    const { grid, triplets } = this.state.panels
+    if (grid === 'off') return arrange.FREE
+    const step = grid === 'auto' ? arrange.gridAt(this.state.zoom) : grid
+    return triplets && step < 1 ? (step * 2) / 3 : step
   }
 
   setZoom(pixelsPerBar: number) {
@@ -977,9 +1177,11 @@ function pickFiles(): Promise<File[]> {
   })
 }
 
-function download(name: string, wav: Uint8Array<ArrayBuffer>) {
+/** A gain of 1 is not worth a line in song.json. */
+
+function download(name: string, file: Blob) {
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
+  link.href = URL.createObjectURL(file)
   link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000)

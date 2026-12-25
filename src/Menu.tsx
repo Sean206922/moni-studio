@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 
 export interface MenuItem {
@@ -6,6 +7,8 @@ export interface MenuItem {
   disabled?: boolean
   /** Shows a field of this color instead of the label. */
   swatch?: string
+  /** For a choice: whether this is the current one. */
+  checked?: boolean
   run: () => void
 }
 
@@ -62,10 +65,11 @@ export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => voi
     <div ref={box} className="menu" role="menu" onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
       {groups.map((items, i) => (
         <div key={i} role="group" className={items[0]?.swatch ? 'swatches' : undefined}>
-          {items.map(({ label, keys, disabled, swatch, run }) => (
+          {items.map(({ label, keys, disabled, swatch, checked, run }) => (
             <button
               key={`${label} ${keys}`}
-              role="menuitem"
+              role={checked === undefined ? 'menuitem' : 'menuitemradio'}
+              aria-checked={checked}
               className={swatch}
               aria-label={swatch && label}
               disabled={disabled}
@@ -75,6 +79,7 @@ export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => voi
               }}
             >
               {!swatch && label}
+              {checked && <Check size={14} />}
               {keys && <kbd>{keys}</kbd>}
             </button>
           ))}

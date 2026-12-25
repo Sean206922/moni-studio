@@ -1,38 +1,80 @@
 import { secondsPerBar } from '../shared/song'
 import { KNOBS, numbersOn, type KnobName } from './knobs'
+import { LIMITER_DELAY } from './limiter'
 
 /**
- * Effects on a whole track. They run while the song plays and work on everything there,
+ * Effects on a whole track, and on the master. They run while the song plays and work on everything there,
  * imported audio included. Written as code like everything else: `track.hpf(200).room(0.3)`.
  */
 export const NO_EFFECTS = 'track'
-export const TRACK_KNOBS: KnobName[] = ['lpf', 'lpq', 'hpf', 'distort', 'room', 'delay']
+export const NO_MASTER_EFFECTS = 'master'
+const EQ: KnobName[] = ['lpf', 'lpq', 'hpf', 'low', 'mid', 'midf', 'high']
+const COMPRESSOR: KnobName[] = ['compressor', 'compressorRatio', 'compressorAttack', 'compressorRelease', 'postgain']
+export const TRACK_KNOBS: KnobName[] = [...EQ, 'distort', ...COMPRESSOR, 'room', 'roomsize', 'delay', 'delaysync', 'delayfeedback']
+export const MASTER_KNOBS: KnobName[] = [...EQ, 'distort', ...COMPRESSOR, 'limit']
+export const TRACK_GROUPS = ['滤波', '均衡', '失真', '压缩', '混响', '延迟']
+export const MASTER_GROUPS = ['滤波', '均衡', '失真', '压缩', '限制']
 
 export type Effects = Partial<Record<KnobName, number>>
 
 /** Throws what is wrong with the code. */
-export const readEffects = (code: string): Effects => numbersOn(code, NO_EFFECTS, TRACK_KNOBS)
+export const readEffects = (code: string, root = NO_EFFECTS): Effects => numbersOn(code, root, root === NO_EFFECTS ? TRACK_KNOBS : MASTER_KNOBS)
 
 /** For playing: code that cannot be read, such as a slip in song.json, does nothing. */
-export function effectsIn(code = NO_EFFECTS): Effects {
+export function effectsIn(code: string | undefined, root = NO_EFFECTS): Effects {
   try {
-    return readEffects(code)
+    return readEffects(code ?? root, root)
   } catch {
     return {}
   }
 }
 
-const ROOM_SECONDS = 2
 /** Long enough that a change of the chain does not click. */
 const FADE_SECONDS = 0.02
-const FEEDBACK = 0.5
-/** The same rhythm as `.delay()` in a block. */
-const echoSeconds = (bpm: number) => (3 / 16) * secondsPerBar(bpm)
+/** The echo is written in bars, as `.delaysync()` in a block is. This is the longest one at the slowest tempo. */
+const LONGEST_ECHO = 6
+
+const valueOf = (effects: Effects, knob: KnobName) => effects[knob] ?? KNOBS[knob].otherwise
+const echoSeconds = (effects: Effects, bpm: number) => valueOf(effects, 'delaysync') * secondsPerBar(bpm)
 
 /** How long a track rings on after its last sound. */
 export function ringOut(effects: Effects, bpm: number): number {
-  // After ten rounds at half the level, an echo is 60 dB down.
-  return (effects.room ? ROOM_SECONDS : 0) + (effects.delay ? 11 * echoSeconds(bpm) : 0)
+  const feedback = valueOf(effects, 'delayfeedback')
+  // Until an echo is 60 dB down.
+  const echoes = feedback > 0 ? Math.ceil(Math.log(0.001) / Math.log(feedback)) + 1 : 1
+  return (effects.room ? valueOf(effects, 'roomsize') : 0) + (effects.delay ? echoes * echoSeconds(effects, bpm) : 0)
+}
+
+/** How many samples late everything comes out. */
+export const delayOf = (effects: Effects) => (effects.limit === undefined ? 0 : LIMITER_DELAY)
+
+/** Nodes that take dynamics off, and how much right now. */
+class Dynamics extends AudioWorkletNode {
+  /** In dB. */
+  reduction = 0
+
+  constructor(context: BaseAudioContext, name: 'compressor' | 'limiter') {
+    super(context, name, { numberOfInputs: name === 'compressor' ? 2 : 1, outputChannelCount: [2] })
+    this.port.onmessage = (e: MessageEvent<number>) => (this.reduction = e.data)
+  }
+
+  to(name: string, value: number) {
+    this.parameters.get(name)!.value = value
+  }
+}
+
+interface Parts {
+  lpf?: BiquadFilterNode
+  hpf?: BiquadFilterNode
+  eq?: { low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode }
+  distort?: { before: AudioNode; after: GainNode; shaper: WaveShaperNode; amount: number }
+  compressor?: Dynamics
+  postgain?: GainNode
+  room?: GainNode
+  delay?: GainNode
+  echo?: DelayNode
+  feedback?: GainNode
+  limiter?: Dynamics
 }
 
 /** The nodes between the sounds of a track and its fader. */
@@ -40,42 +82,87 @@ export class EffectChain {
   readonly input: GainNode
   readonly output: GainNode
   private key = ''
-  private parts: {
-    lpf?: BiquadFilterNode
-    hpf?: BiquadFilterNode
-    distort?: { before: AudioNode; after: GainNode; shaper: WaveShaperNode; amount: number }
-    room?: GainNode
-    delay?: GainNode
-    echo?: DelayNode
-  } = {}
+  private parts: Parts = {}
+  private sidechain: AudioNode | null = null
   /** The nodes as they are now. When they change, the ones before fade out beside the new ones. */
   private chain?: { head: GainNode; end: GainNode; nodes: AudioNode[] }
 
   constructor(private readonly context: BaseAudioContext) {
     this.input = context.createGain()
     this.output = context.createGain()
-    this.build({})
+    this.build({}, 120)
   }
 
-  set(effects: Effects, bpm: number) {
+  /** What the compressor and the limiter take away right now, in dB. */
+  get reduction() {
+    return { compressor: this.parts.compressor?.reduction ?? 0, limiter: this.parts.limiter?.reduction ?? 0 }
+  }
+
+  /** `sidechain` is what the compressor listens to in place of the track. */
+  set(effects: Effects, bpm: number, sidechain: AudioNode | null = null) {
+    const { low, mid, high, compressor, limit } = effects
     // Everything is only rebuilt when an effect comes or goes. A knob that turns must not click.
-    const key = [effects.lpf !== undefined, effects.hpf !== undefined, !!effects.distort, !!effects.room, !!effects.delay].join()
-    if (key !== this.key) this.build(effects)
+    const key = [
+      effects.lpf !== undefined,
+      effects.hpf !== undefined,
+      !!(low || mid || high),
+      !!effects.distort,
+      !!compressor,
+      effects.room ? valueOf(effects, 'roomsize') : 0,
+      !!effects.delay,
+      limit !== undefined,
+    ].join()
+    if (key !== this.key) this.build(effects, bpm)
     this.key = key
-    const { lpf, hpf, distort, room, delay, echo } = this.parts
-    const to = (param: AudioParam | undefined, value: number | undefined) =>
-      value !== undefined && param?.setTargetAtTime(value, this.context.currentTime, 0.01)
-    to(lpf?.frequency, effects.lpf)
-    to(lpf?.Q, effects.lpq ?? KNOBS.lpq.otherwise)
-    to(hpf?.frequency, effects.hpf)
-    to(room?.gain, effects.room)
-    to(delay?.gain, effects.delay)
-    if (echo) echo.delayTime.value = echoSeconds(bpm)
+    const { lpf, hpf, eq, distort, room, delay, echo, feedback, postgain, limiter } = this.parts
+    const to = (param: AudioParam | undefined, value: number) => param?.setTargetAtTime(value, this.context.currentTime, 0.01)
+    const set = (param: AudioParam | undefined, knob: KnobName) => to(param, valueOf(effects, knob))
+    set(lpf?.frequency, 'lpf')
+    set(lpf?.Q, 'lpq')
+    set(hpf?.frequency, 'hpf')
+    set(eq?.low.gain, 'low')
+    set(eq?.mid.gain, 'mid')
+    set(eq?.mid.frequency, 'midf')
+    set(eq?.high.gain, 'high')
+    set(postgain?.gain, 'postgain')
+    set(room?.gain, 'room')
+    set(delay?.gain, 'delay')
+    set(feedback?.gain, 'delayfeedback')
+    if (echo) echo.delayTime.value = echoSeconds(effects, bpm)
+    this.setDynamics(effects)
+    limiter?.to('ceiling', limit!)
     if (distort && distort.amount !== effects.distort) {
       distort.before.disconnect(distort.shaper)
       distort.shaper.disconnect()
       this.shape(distort.before, distort.after, effects.distort!)
     }
+    if (sidechain !== this.sidechain) {
+      this.listenTo(null)
+      this.sidechain = sidechain
+      this.listenTo(sidechain)
+    }
+  }
+
+  /** Takes the chain out of the mix for good. */
+  close() {
+    this.listenTo(null)
+    this.output.disconnect()
+  }
+
+  private setDynamics(effects: Effects) {
+    const { compressor } = this.parts
+    if (!compressor) return
+    compressor.to('threshold', effects.compressor!)
+    compressor.to('ratio', valueOf(effects, 'compressorRatio'))
+    compressor.to('attack', valueOf(effects, 'compressorAttack'))
+    compressor.to('release', valueOf(effects, 'compressorRelease'))
+  }
+
+  private listenTo(sidechain: AudioNode | null) {
+    const { compressor } = this.parts
+    if (!compressor) return
+    if (sidechain) sidechain.connect(compressor, 0, 1)
+    else this.sidechain?.disconnect(compressor, 0, 1)
   }
 
   /** A shaper cannot get another curve, so it is replaced. */
@@ -85,20 +172,22 @@ export class EffectChain {
     this.parts.distort = { before, after, shaper, amount }
   }
 
-  private build({ lpf, lpq = KNOBS.lpq.otherwise, hpf, distort, room = 0, delay = 0 }: Effects) {
+  private build(effects: Effects, bpm: number) {
     const { context } = this
+    const value = (knob: KnobName) => valueOf(effects, knob)
     const old = this.chain
-    const oldDistort = this.parts.distort
+    const oldParts = this.parts
     const now = context.currentTime
     const head = context.createGain()
     const end = context.createGain()
     this.input.connect(head)
     end.connect(this.output)
+    this.listenTo(null)
     const tearDown = () => {
       if (!old) return
       this.input.disconnect(old.head)
       for (const node of [...old.nodes, old.head, old.end]) node.disconnect()
-      oldDistort?.shaper.disconnect()
+      oldParts.distort?.shaper.disconnect()
     }
     // Before the clock runs, as in an export, nothing is heard yet and nothing has to fade.
     if (now > 0 && old) {
@@ -109,32 +198,62 @@ export class EffectChain {
     } else tearDown()
     const nodes: AudioNode[] = []
     this.chain = { head, end, nodes }
-    this.parts = {}
+    const parts: Parts = (this.parts = {})
     const add = <T extends AudioNode>(node: T, after: AudioNode) => {
       after.connect(node)
       nodes.push(node)
       return node
     }
     let last: AudioNode = head
-    if (lpf !== undefined) last = this.parts.lpf = add(new BiquadFilterNode(context, { type: 'lowpass', frequency: lpf, Q: lpq }), last)
-    if (hpf !== undefined) last = this.parts.hpf = add(new BiquadFilterNode(context, { type: 'highpass', frequency: hpf }), last)
-    if (distort) {
+    if (effects.lpf !== undefined) last = parts.lpf = add(new BiquadFilterNode(context, { type: 'lowpass', frequency: value('lpf'), Q: value('lpq') }), last)
+    if (effects.hpf !== undefined) last = parts.hpf = add(new BiquadFilterNode(context, { type: 'highpass', frequency: value('hpf') }), last)
+    if (effects.low || effects.mid || effects.high) {
+      const bands = bandsFor(context, effects)
+      for (const band of [bands.low, bands.mid, bands.high]) last = add(band, last)
+      parts.eq = bands
+    }
+    if (effects.distort) {
       const after = context.createGain()
       nodes.push(after)
-      this.shape(last, after, distort)
+      this.shape(last, after, effects.distort)
       last = after
     }
-    last.connect(end)
-    if (room > 0) {
-      const wet = (this.parts.room = add(new GainNode(context, { gain: room }), last))
-      add(new ConvolverNode(context, { buffer: roomFor(context) }), wet).connect(end)
+    if (effects.compressor) {
+      last = parts.compressor = add(new Dynamics(context, 'compressor'), last)
+      this.setDynamics(effects)
+      this.listenTo(this.sidechain)
+      last = parts.postgain = add(new GainNode(context, { gain: value('postgain') }), last)
     }
-    if (delay > 0) {
-      const wet = (this.parts.delay = add(new GainNode(context, { gain: delay }), last))
-      const echo = (this.parts.echo = add(new DelayNode(context, { maxDelayTime: 3 }), wet))
-      add(new GainNode(context, { gain: FEEDBACK }), echo).connect(echo)
-      echo.connect(end)
+    const { room, delay } = effects
+    let out: AudioNode = end
+    if (effects.limit !== undefined) {
+      const limiter = (parts.limiter = new Dynamics(context, 'limiter'))
+      nodes.push(limiter)
+      limiter.connect(end)
+      out = limiter
     }
+    last.connect(out)
+    if (room) {
+      const wet = (parts.room = add(new GainNode(context, { gain: room }), last))
+      add(new ConvolverNode(context, { buffer: roomFor(context, value('roomsize')) }), wet).connect(out)
+    }
+    if (delay) {
+      const wet = (parts.delay = add(new GainNode(context, { gain: delay }), last))
+      const echo = (parts.echo = add(new DelayNode(context, { maxDelayTime: LONGEST_ECHO, delayTime: echoSeconds(effects, bpm) }), wet))
+      const feedback = (parts.feedback = add(new GainNode(context, { gain: value('delayfeedback') }), echo))
+      feedback.connect(echo)
+      echo.connect(out)
+    }
+  }
+}
+
+/** The three bands of the equalizer. The panel draws its curve with the same ones. */
+export function bandsFor(context: BaseAudioContext, effects: Effects) {
+  const value = (knob: KnobName) => valueOf(effects, knob)
+  return {
+    low: new BiquadFilterNode(context, { type: 'lowshelf', frequency: 120, gain: value('low') }),
+    mid: new BiquadFilterNode(context, { type: 'peaking', frequency: value('midf'), Q: 0.9, gain: value('mid') }),
+    high: new BiquadFilterNode(context, { type: 'highshelf', frequency: 8000, gain: value('high') }),
   }
 }
 
@@ -148,13 +267,14 @@ function curveFor(amount: number): Float32Array<ArrayBuffer> {
   })
 }
 
-const rooms = new Map<number, AudioBuffer>()
+const rooms = new Map<string, AudioBuffer>()
 
 /** Noise that dies away and gets darker. Always the same noise, so that an export sounds like the song did. */
-function roomFor({ sampleRate }: BaseAudioContext): AudioBuffer {
-  const known = rooms.get(sampleRate)
+function roomFor({ sampleRate }: BaseAudioContext, seconds: number): AudioBuffer {
+  const key = `${sampleRate} ${seconds}`
+  const known = rooms.get(key)
   if (known) return known
-  const buffer = new AudioBuffer({ numberOfChannels: 2, length: ROOM_SECONDS * sampleRate, sampleRate })
+  const buffer = new AudioBuffer({ numberOfChannels: 2, length: Math.ceil(seconds * sampleRate), sampleRate })
   let seed = 1
   for (const channel of [0, 1]) {
     const data = buffer.getChannelData(channel)
@@ -166,6 +286,6 @@ function roomFor({ sampleRate }: BaseAudioContext): AudioBuffer {
       data[i] = dark * 1000 ** -at * Math.min(1, i / (0.01 * sampleRate))
     }
   }
-  rooms.set(sampleRate, buffer)
+  rooms.set(key, buffer)
   return buffer
 }

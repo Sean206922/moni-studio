@@ -1,6 +1,6 @@
 {
   "name": "music-ide",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
@@ -8,10 +8,11 @@
     "build": "tsc --noEmit && vite build && vite build --ssr server/main.ts --outDir dist/server",
     "start": "node dist/server/main.js",
     "test": "vitest run",
-    "test:e2e": "node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs"
+    "test:e2e": "node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs && node test/mix.mjs && node test/arranging.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
+    "@breezystack/lamejs": "^1.2.7",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/merge": "^6.13.0",

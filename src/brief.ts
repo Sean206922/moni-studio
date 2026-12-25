@@ -42,10 +42,12 @@ export function brief({ song, startBar, bars, blocks, track, codeOf, loudnessOf,
     const lufs = loudnessOf(id)
     return lufs === undefined || lufs === -Infinity ? '' : ` loudness="${lufs.toFixed(1)} LUFS"`
   }
+  const nameOf = (trackId: string) => song.tracks.find((t) => t.id === trackId)?.name
+  // The ids and colors only matter to the program.
+  const forReading = (key: string, value: unknown) => (key === 'id' || key === 'color' ? undefined : key === 'sidechain' ? nameOf(value as string) : value)
   return [
     lastOutcome && `上一份草稿，用户${lastOutcome}。`,
-    // The ids and colors only matter to the program.
-    `<song.json>\n${JSON.stringify(song, (key, value) => (key === 'id' || key === 'color' ? undefined : value))}\n</song.json>`,
+    `<song.json>\n${JSON.stringify(song, forReading)}\n</song.json>`,
     ...others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`),
     blocks.length === 0 && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
     ...blocks.flatMap(({ id, bars, code, lines, like, error }) => [
