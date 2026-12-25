@@ -1,10 +1,11 @@
-import { Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Repeat, SkipBack, X } from 'lucide-react'
+import { Circle, Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Repeat, SkipBack, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { secondsPerBar } from '../shared/song'
 import { AgentPanel } from './AgentPanel'
 import { Browser } from './Browser'
 import { EditorPanel } from './EditorPanel'
 import { ExportDialog } from './ExportDialog'
+import { RecordDialog } from './RecordDialog'
 import { isTyping, MOD, nameOf } from './keys'
 import type { Session, SessionState } from './session'
 import { StatusBar } from './StatusBar'
@@ -59,8 +60,9 @@ export function App({ session }: { session: Session }) {
 function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void) | undefined {
   const { song, track, loop, panels } = session.state
   const current = song.tracks[track]
-  // On a fader the arrows belong to the fader, and in a menu every key belongs to the menu.
+  // On a fader or a knob the arrows belong to it, and in a menu every key belongs to the menu.
   if ((e.target as Element).closest?.('.menu') || (key.startsWith('Arrow') && (e.target as Element).matches?.('input'))) return
+  if ((e.target as Element).matches?.('[role=slider]') && /^(Arrow|Delete|Backspace)/.test(key)) return
   // Among notes, these keys are about notes.
   if ((e.target as Element).closest?.('.sheet') && /^(Arrow|Delete|Backspace|mod (a|x|c|v|d)$)/.test(key)) return
   return {
@@ -102,6 +104,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
 function anywhere(session: Session, key: string): (() => void) | undefined {
   const { ai, panels } = session.state
   const isThere = panels.agent && document.activeElement === document.querySelector('.ai textarea')
+  if (key === 'F9') return () => void session.record()
   if (key === 'mod i') return () => (isThere ? session.showPanel('agent', false) : session.goToAgent())
   if (key === 'mod b') return () => session.showPanel('browser', !panels.browser)
   if (key === 'mod l' || key === 'mod k') return () => session.goToAgent()
@@ -111,8 +114,9 @@ function anywhere(session: Session, key: string): (() => void) | undefined {
 }
 
 function TopBar({ session, state }: { session: Session; state: SessionState }) {
-  const { song, loop, panels, playing, tapped } = state
+  const { song, loop, panels, playing, recording, tapped } = state
   const [isExporting, setExporting] = useState(false)
+  const [isSettingUp, setSettingUp] = useState(false)
   return (
     <header className="top">
       <div className="views start">
@@ -139,6 +143,18 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
           onClick={() => session.toggle()}
         >
           {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+        </button>
+        <button
+          className="icon record"
+          aria-label="录音"
+          aria-pressed={recording !== null}
+          data-hint={recording ? '停止录音　F9' : '录音到当前轨道　F9'}
+          onClick={() => void session.record()}
+        >
+          <Circle size={16} fill="currentColor" />
+        </button>
+        <button className="icon narrow" aria-label="录音设置" aria-haspopup="dialog" data-hint="录音设置　输入、预备拍、监听、延迟" disabled={recording !== null} onClick={() => setSettingUp(true)}>
+          <SlidersHorizontal size={14} />
         </button>
         <button
           className="icon loop"
@@ -189,6 +205,7 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
           导出
         </button>
       </div>
+      {isSettingUp && <RecordDialog session={session} state={state} onClose={() => setSettingUp(false)} />}
       {isExporting && <ExportDialog session={session} state={state} onClose={() => setExporting(false)} />}
     </header>
   )
@@ -196,7 +213,7 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
 
 function Tempo({ bpm, onChange }: { bpm: number; onChange: (bpm: number) => void }) {
   return (
-    <label className="tempo" data-hint="速度　20 到 400 BPM。音频片段不变速">
+    <label className="tempo" data-hint="速度　20 到 400 BPM。未跟随速度的音频保持原速">
       <input
         type="number"
         aria-label="速度"

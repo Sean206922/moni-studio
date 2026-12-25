@@ -34,9 +34,11 @@ import { clipNotes, piecesOf, readMidi, toMidi, writeMidi, type MidiNote } from 
 import { mixdown } from './mixdown'
 import { midiOf } from './notes'
 import { Player, type Range } from './player'
+import { Input } from './recorder'
 import { Renderer } from './renderer'
 import { Saver, type SaveState } from './saver'
-import { encode24, peakOf } from './sound'
+import { encode24, peakOf, SAMPLE_RATE } from './sound'
+import { delayOfMaster } from './mixer'
 import { NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
 import { warp } from './warp'
 
@@ -49,6 +51,9 @@ const NEW_CLIP_BARS = 4
 /** Longer than between two beats at the slowest tempo that anybody taps. */
 const TAP_PAUSE = 2000
 const PANELS_KEY = 'panels'
+const INPUT_KEY = 'input'
+/** A take that is shorter was stopped by mistake. In bars. */
+const SHORTEST_TAKE = 1 / 16
 
 export interface BlockState {
   /** Saved code. The editor may hold a newer draft. */
@@ -82,6 +87,9 @@ export interface SessionState {
   zoom: number
   loop: Range & { on: boolean }
   playing: boolean
+  /** What is being recorded: on which track, and from which bar on. */
+  recording: { track: string; startBar: number } | null
+  input: InputSettings
   /** The source that is being listened to in the browser. */
   audition: string | null
   /** The tempo of the taps so far, while they go on. */
@@ -136,6 +144,20 @@ const PANELS: Panels = {
   grid: 'auto',
   triplets: false,
 }
+
+/** How to record. It belongs to this computer, not to the song. */
+export interface InputSettings {
+  /** Empty for the one that the system uses. */
+  device: string
+  /** Bars of clicks before a recording begins. */
+  countIn: 0 | 1 | 2
+  /** Whether the input is heard while recording. */
+  monitor: boolean
+  /** Milliseconds to move recordings forward, on top of what the browser reports. */
+  offset: number
+}
+
+const INPUT: InputSettings = { device: '', countIn: 1, monitor: false, offset: 0 }
 
 /** One step of undo: the arrangement and the code in it belong together. */
 interface Moment {
@@ -193,6 +215,9 @@ export class Session {
   /** While a knob is held: the code from before, and whose code was applied then. */
   private held: { codes: Record<string, string>; clean: string[]; name: string } | null = null
   private isWarping = false
+  /** The recording that is going on, and when the song was where. */
+  private tape: { input: Input; at: number; from: number } | null = null
+  private isOpening = false
   private taps: number[] = []
   private tapTimer?: ReturnType<typeof setTimeout>
 
@@ -227,6 +252,8 @@ export class Session {
         zoom: ZOOM.start,
         loop: { startBar: 1, bars: 4, on: false },
         playing: false,
+        recording: null,
+        input: { ...INPUT, ...JSON.parse(localStorage.getItem(INPUT_KEY) ?? '{}') },
         audition: null,
         tapped: null,
         exporting: false,
@@ -268,6 +295,7 @@ export class Session {
   }
 
   undo() {
+    if (this.isLocked) return
     const moment = this.past.pop()
     if (!moment) return
     this.future.push(this.moment)
@@ -276,6 +304,7 @@ export class Session {
   }
 
   redo() {
+    if (this.isLocked) return
     const moment = this.future.pop()
     if (!moment) return
     this.past.push(this.moment)
@@ -627,6 +656,7 @@ export class Session {
   }
 
   setTempo(bpm: number) {
+    if (this.isLocked) return
     if (bpm >= 20 && bpm <= 400 && bpm !== this.state.song.bpm) this.commit(arrange.withTempo(this.state.song, bpm))
   }
 
@@ -1040,6 +1070,7 @@ export class Session {
   }
 
   toggle() {
+    if (this.tape) return void this.stopRecording()
     const { loop } = this.state
     if (this.player.playing) this.player.pause()
     else {
@@ -1049,6 +1080,94 @@ export class Session {
       void this.player.play()
     }
     this.update({ playing: this.player.playing })
+  }
+
+  // Recording
+
+  setInput(change: Partial<InputSettings>) {
+    const input = { ...this.state.input, ...change }
+    localStorage.setItem(INPUT_KEY, JSON.stringify(input))
+    this.update({ input })
+  }
+
+  /** Records onto the current track from the playhead on, or stops and keeps the take. A song that is playing goes on. */
+  async record() {
+    if (this.tape) return this.stopRecording()
+    if (this.isOpening) return
+    const { input: settings } = this.state
+    this.isOpening = true
+    let input: Input
+    try {
+      input = await Input.open(this.player.context, settings.device)
+    } catch (e) {
+      return this.tell((e as Error).message, true)
+    } finally {
+      this.isOpening = false
+    }
+    if (this.state.song.tracks.length === 0) this.addTrack()
+    const { song, track: index } = this.state
+    const track = song.tracks[index]!.id
+    if (settings.monitor) input.listen(this.player.mixer.input(track))
+    input.onUnplugged(() => void this.stopRecording())
+    input.record()
+    this.player.setLoop(null)
+    const isRunning = this.player.playing
+    if (!isRunning) void this.player.play(settings.countIn)
+    const { at, from } = this.player.since
+    const now = this.player.context.currentTime
+    const start = isRunning ? { at: now, from: from + now - at } : { at, from }
+    this.tape = { input, ...start }
+    this.update({ playing: true, recording: { track, startBar: 1 + start.from / secondsPerBar(song.bpm) } })
+  }
+
+  private async stopRecording() {
+    const { tape } = this
+    const { recording, loop, input: settings } = this.state
+    if (!tape || !recording) return
+    this.tape = null
+    const end = this.player.context.currentTime
+    this.player.pause()
+    this.player.setLoop(loop.on ? loop : null)
+    this.update({ playing: false, recording: null })
+    // What is played along with a sound reaches the computer later than the sound was started.
+    const late = tape.input.latency + delayOfMaster(this.state.song) / SAMPLE_RATE + settings.offset / 1000
+    const bar = secondsPerBar(this.state.song.bpm)
+    if (end - tape.at < SHORTEST_TAKE * bar) return tape.input.close()
+    await this.attempt(
+      (async () => {
+        const sound = await tape.input.take(tape.at + late, end + late)
+        tape.input.close()
+        const { name } = this.state.song.tracks.find((t) => t.id === recording.track) ?? { name: '' }
+        const wav = encode24(sound)
+        const { src } = await this.addOutsideAudio(`${name} 录音`.trim(), await this.decode(wav), wav)
+        this.placeTake(src, recording)
+      })(),
+    )
+  }
+
+  /** Onto its track, or onto a new one below if something is there already. With its tempo, it follows the song from now on. */
+  private placeTake(src: string, { track: id, startBar }: { track: string; startBar: number }) {
+    let { song } = this.state
+    const clip = { src, startBar, bars: 0, tempo: song.bpm }
+    clip.bars = this.barsOf({ ...clip, id: '' })
+    const end = startBar + clip.bars
+    let track = song.tracks.findIndex((t) => t.id === id)
+    const isTaken = track < 0 || song.tracks[track]!.clips.some((c) => c.startBar < end - 1e-6 && c.startBar + c.bars > startBar + 1e-6)
+    if (isTaken) {
+      const below = track + 1
+      ;({ song, track } = arrange.addTrack(song, audioNameOf(src)!))
+      if (below > 0) {
+        song = arrange.moveTrack(song, track, below)
+        track = below
+      }
+    }
+    this.place(arrange.addClip(song, track, clip))
+  }
+
+  /** While recording, the song keeps its tempo and its place. */
+  private get isLocked() {
+    if (this.tape) this.tell('录音中')
+    return this.tape !== null
   }
 
   setMetronome(metronome: boolean) {
@@ -1110,13 +1229,15 @@ export class Session {
   }
 
   seekBar(bar: number) {
+    if (this.isLocked) return
     this.player.seek((bar - 1) * secondsPerBar(this.state.song.bpm))
   }
 
   setLoop(change: Partial<SessionState['loop']>) {
     const loop = { ...this.state.loop, ...change }
     this.update({ loop })
-    this.player.setLoop(loop.on ? loop : null)
+    // A recording goes straight on.
+    if (!this.tape) this.player.setLoop(loop.on ? loop : null)
   }
 
   loopSelected() {
@@ -1128,7 +1249,7 @@ export class Session {
 
   /** Called on every frame while playing, so the song stops by itself at the end. */
   stopAtEnd() {
-    if (!this.player.playing || this.player.looping || this.player.position < this.length + 2) return
+    if (!this.player.playing || this.tape || this.player.looping || this.player.position < this.length + 2) return
     this.player.pause()
     this.player.seek(0)
     this.update({ playing: false })
@@ -1139,14 +1260,16 @@ export class Session {
   /** What would be lost if the page closed now. */
   get isUnsaved() {
     const { save, blocks, song, ai } = this.state
-    return save !== 'saved' || ai.proposal !== null || Object.keys(song.blocks).some((id) => blocks[id]!.draft !== blocks[id]!.code)
+    return save !== 'saved' || this.tape !== null || ai.proposal !== null || Object.keys(song.blocks).some((id) => blocks[id]!.draft !== blocks[id]!.code)
   }
 
   /** The song was opened in a newer page. Two pages would overwrite each other's changes. */
   retire() {
     this.saver.stop()
+    this.tape?.input.close()
+    this.tape = null
     this.player.pause()
-    this.update({ playing: false })
+    this.update({ playing: false, recording: null })
     this.tell('这首歌已在另一个页面打开，本页已停止保存', true)
   }
 

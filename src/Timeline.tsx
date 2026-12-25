@@ -51,6 +51,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const scroller = useRef<HTMLElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const playhead = useRef<HTMLDivElement>(null)
+  const take = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [dropping, setDropping] = useState(false)
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -84,6 +85,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       if (session.state.panels.follow && now !== last && inSight(last) && !inSight(now) && !drag.current)
         view.scrollLeft = (now - 1) * session.state.zoom - (view.clientWidth - HEADS) * 0.1
       last = now
+      const { recording, zoom } = session.state
+      if (take.current && recording) take.current.style.width = `${Math.max(0, now - recording.startBar) * zoom}px`
       playhead.current!.style.transform = `translateX(${(now - 1) * session.state.zoom}px)`
       // Scrolled out to the left, it would run across the track heads.
       playhead.current!.hidden = (now - 1) * session.state.zoom < view.scrollLeft
@@ -378,7 +381,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
               {i === state.track && picked.length === 0 && !state.effects && !proposal && target.kind === 'place' && (
                 <div className="spot" style={{ left: (target.startBar - 1) * zoom, width: target.bars * zoom - 1 }} />
               )}
-              {track.clips.length === 0 && (
+              {state.recording?.track === track.id && <div ref={take} className="take" style={{ left: (state.recording.startBar - 1) * zoom }} />}
+              {track.clips.length === 0 && !state.recording && (
                 <AddHere session={session} before={() => state.track !== i && session.setSpot(i, session.playhead)} />
               )}
               {track.clips.map((clip) => (

@@ -66,7 +66,11 @@ export function Dial({ label, hint, readout, place, lit, isUnset, onHold, onTurn
           from.current = { y: e.clientY, by: by + ((y - e.clientY) / WAY) * (e.shiftKey ? 0.1 : 1) }
           onTurn(from.current.by)
         }}
-        onPointerUp={letGo}
+        onPointerUp={(e) => {
+          letGo()
+          // The keys go to the clips again. The knob only has them when Tab leads there.
+          e.currentTarget.blur()
+        }}
         onPointerCancel={letGo}
         onDoubleClick={onReset}
         onContextMenu={(e) => {

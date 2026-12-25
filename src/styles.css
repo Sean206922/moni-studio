@@ -50,6 +50,10 @@ button { border: 0; background: none; cursor: pointer; }
 .transport .icon { width: 36px; height: 32px; background: var(--raised); }
 .transport .icon:hover { background: #3e3f44; }
 .play[aria-pressed='true'] { color: #7fc78f; }
+.transport .icon.record { color: #d8604f; }
+.transport .icon.record[aria-pressed='true'] { background: #c4412f; color: #fff; }
+.transport .icon.narrow { width: 24px; min-width: 24px; color: var(--quiet); }
+.transport .icon:disabled { opacity: 0.5; cursor: default; }
 .loop[aria-pressed='true'] { color: var(--loop); }
 .display { display: flex; align-items: baseline; gap: 14px; height: 32px; margin-left: 8px; padding: 0 12px; border-radius: 4px; background: var(--line); font-variant-numeric: tabular-nums; }
 .tap { height: 22px; padding: 0 6px; border-radius: 3px; background: var(--raised); color: var(--quiet); font-size: 10px; font-weight: 700; }
@@ -192,6 +196,7 @@ button { border: 0; background: none; cursor: pointer; }
 .clip[aria-pressed='true'] { background: color-mix(in srgb, var(--hue) 62%, var(--page)); outline: 2px solid var(--head); outline-offset: -2px; }
 /* Dashed: a place, or something that is not in the project yet. */
 .clip.draft { cursor: default; outline: 2px dashed var(--head); outline-offset: -2px; }
+.take { position: absolute; top: 3px; bottom: 3px; min-width: 2px; border-radius: 4px; background: #c4412f99; pointer-events: none; z-index: 1; }
 .spot { position: absolute; top: 3px; bottom: 3px; border: 1px dashed #8d8e91; border-radius: 4px; background: #ffffff0a; pointer-events: none; }
 .add-here { display: flex; gap: 6px; width: max-content; }
 .add-here .plain, .add-here .plain svg { display: inline-flex; align-items: center; gap: 6px; }
@@ -238,6 +243,11 @@ button { border: 0; background: none; cursor: pointer; }
 .dialog legend { float: left; width: 44px; padding: 0; color: var(--quiet); }
 .dialog label { display: flex; align-items: center; gap: 6px; }
 .dialog input { margin: 0; accent-color: var(--head); }
+.record-dialog select { flex: 1; min-width: 0; height: 26px; padding: 0 6px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; }
+.record-dialog input[type='number'] { width: 60px; height: 24px; padding: 0 4px; border: 0; border-radius: 3px; background: var(--raised); color: var(--text); font: inherit; text-align: right; }
+.record-dialog p { margin: 0; color: var(--warn); }
+.input-level { flex: 1; height: 8px; border-radius: 2px; background: #17181a; overflow: hidden; }
+.input-level i { display: block; height: 100%; background: linear-gradient(90deg, #7fc78f 75%, #d9b65b 92%, #d8604f); clip-path: inset(0 100% 0 0); }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .code { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-top: 1px solid var(--line); }
 .nothing { margin: auto; max-width: 60ch; display: grid; gap: 12px; justify-items: center; color: var(--quiet); text-align: center; line-height: 1.7; }
@@ -271,6 +281,8 @@ button { border: 0; background: none; cursor: pointer; }
 .many section { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .many pre { margin: 6px 0 0; font: 13px/1.5 ui-monospace, 'Cascadia Code', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .clip-panel { flex: none; width: 128px; overflow: auto; padding: 6px; border-right: 1px solid var(--line); background: #1a1b1d; }
+.clip-panel:has(.device + .device) { width: 248px; display: flex; align-items: flex-start; gap: 6px; }
+.clip-panel:has(.device + .device) .device { flex: 1; margin: 0; }
 .clip-panel .device { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; align-items: center; gap: 6px 0; padding-bottom: 8px; }
 .clip-panel h2 { grid-column: 1 / -1; margin: 0; justify-content: center; }
 .clip-panel .knob output { width: 54px; }

@@ -112,7 +112,13 @@ try {
   await settled()
   step('it is transposed and stays in time')
 
-  await page.getByRole('slider', { name: '音分' }).dblclick()
+  // The keys of a knob do nothing to the clip that is selected.
+  const { startBar } = await read()
+  await page.getByRole('slider', { name: '半音' }).press('ArrowUp')
+  assert.equal((await read()).pitch, 5.9)
+  await page.getByRole('slider', { name: '半音' }).press('ArrowDown')
+  assert.deepEqual([(await read()).pitch, (await read()).startBar], [4.9, startBar])
+  await page.getByRole('slider', { name: '音分' }).press('Delete')
   assert.equal((await read()).pitch, 5)
   await page.getByRole('slider', { name: '半音' }).dblclick()
   assert.equal((await read()).pitch, undefined)

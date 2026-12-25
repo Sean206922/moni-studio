@@ -29,7 +29,7 @@ try {
   await page.goto(url)
   await page.locator('.clip').first().waitFor()
   await button('添加轨道').click()
-  assert.deepEqual(await lane(3).getByRole('button').allInnerTexts(), ['新建片段', '新建鼓组', '导入', '用 Agent 编写'])
+  assert.deepEqual(await lane(3).getByRole('button').allInnerTexts(), ['新建片段', '新建鼓组', '导入', '录音', '用 Agent 编写'])
   assert.match(await page.locator('.ai .target').last().innerText(), /轨道 4 · 第 1 小节/)
   step('a new track offers all ways to fill it')
 

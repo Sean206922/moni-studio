@@ -37,6 +37,11 @@ export class Metronome {
     this.clicks = [...this.clicks.filter((click) => click.at > this.context.currentTime), { at, node }]
   }
 
+  /** Clicks for a number of beats before `end`, whether the metronome is on or not. */
+  countIn(beats: number, secondsPerBeat: number, end: number) {
+    for (let beat = 0; beat < beats; beat++) this.click(end - (beats - beat) * secondsPerBeat, beat % 4 === 0)
+  }
+
   /** Takes back everything from `at` on. */
   silence(at = 0) {
     for (const click of this.clicks) if (click.at >= at) click.node.stop()

@@ -67,6 +67,12 @@ export class Player {
     return this.playing ? this.positionAt(this.context.currentTime) : this.paused
   }
 
+  /** When the song began to run the way it does now, on the clock of the context, and from where. */
+  get since(): { at: number; from: number } {
+    const { at, from } = this.passes[0]!
+    return { at, from }
+  }
+
   /** Whether playback is on its way back to the start of the loop. */
   get looping() {
     return this.playing && this.passes.at(-1)!.until < Infinity
@@ -86,11 +92,15 @@ export class Player {
     if (song !== old) this.recue(({ track }) => clipsOf(song, track) !== clipsOf(old, track))
   }
 
-  async play() {
+  /** After as many bars of clicks as `countIn` says. */
+  async play(countIn = 0) {
     if (this.playing) return
     this.stopAudition()
     this.playing = true
-    this.startAt(this.paused)
+    const bar = secondsPerBar(this.song.bpm)
+    const at = this.context.currentTime + LOOK_AHEAD + countIn * bar
+    this.metronome.countIn(countIn * 4, bar / 4, at)
+    this.startAt(this.paused, at)
     this.timer = setInterval(() => this.lineUp(), 250)
     await this.context.resume()
   }
