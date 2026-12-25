@@ -3,14 +3,15 @@ import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import type { AgentAnswer } from '../shared/agent'
+import { OWN_AGENT, type AgentAnswer } from '../shared/agent'
 import { AGENT_FILE } from './agentFile'
 import { GUIDE } from './guide'
 
 /** Started by Claude Code and other MCP clients. Finds the running app, wherever its port is, and passes the calls on. */
 async function ask(tool: string, input: Record<string, unknown>, client: string): Promise<AgentAnswer> {
   try {
-    const { port, token } = JSON.parse(await readFile(AGENT_FILE, 'utf8'))
+    // The app says so itself when it starts this for its own agent.
+    const { port, token } = JSON.parse(process.env.MUSIC_IDE_APP ?? (await readFile(AGENT_FILE, 'utf8')))
     const res = await fetch(`http://127.0.0.1:${port}/agent`, { method: 'POST', headers: { 'x-agent-token': token }, body: JSON.stringify({ tool, input, client }) })
     if (res.ok) return await res.json()
   } catch {
@@ -77,7 +78,7 @@ serveStdio(() => {
   for (const [name, tool] of Object.entries(TOOLS))
     server.registerTool(name, { ...tool, inputSchema: tool.inputSchema as z.ZodObject }, async (input) => {
       const { title, name: client } = server.server.getClientVersion() ?? { name: 'MCP' }
-      const { text, isError } = await ask(name, input as Record<string, unknown>, title ?? client)
+      const { text, isError } = await ask(name, input as Record<string, unknown>, process.env.MUSIC_IDE_APP ? OWN_AGENT : (title ?? client))
       return { content: [{ type: 'text', text }], isError }
     })
   return server

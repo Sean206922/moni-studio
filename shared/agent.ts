@@ -10,3 +10,6 @@ export interface AgentAnswer {
   text: string
   isError?: boolean
 }
+
+/** How the app's own agent introduces itself when it works through Claude Code. */
+export const OWN_AGENT = 'Agent'

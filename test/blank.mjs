@@ -10,7 +10,7 @@ const KEY = 'sk-ant-test'
 let script = []
 const claude = await fakeClaude(KEY, async () => script.shift()())
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
-const { ANTHROPIC_AUTH_TOKEN: _, MUSIC_IDE_SONGS: __, ...env } = process.env
+const { ANTHROPIC_AUTH_TOKEN: _, MUSIC_IDE_SONGS: __, CLAUDECODE: ___, ...env } = process.env
 const { page, url, errors, close, stop, restart } = await openDemo({
   blank: true,
   env: { ...env, HOME: home, USERPROFILE: home, ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: claude.url },

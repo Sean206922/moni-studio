@@ -1,0 +1,148 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import path from 'node:path'
+import { AiError } from './ai'
+import { GUIDE } from './guide'
+import type { CodeReply, CodeRequest, CodeState } from '../shared/ai'
+
+const SYSTEM = `你是 music-ide 里的 Agent。用户在软件右边的面板里对你说话，你的回答显示在那里。
+
+${GUIDE}
+
+在这个面板里：
+- 每次请求都带着最新的歌曲内容，和 get_song 的结果一样，不用再读一遍。不用调用 read_guide，它的内容就在上面。
+- 用户的话有几种理解时，选最可能的一种直接做，不反问。
+- 每一块最多试 4 次。还是不行就告诉用户卡在哪里。
+- 最后用一句话说改了什么，用用户的语言，写法像版本说明，例如“低通降到 600 Hz，去掉了反拍的镲”。不寒暄，不解释过程，不贴代码，不用 Markdown，不用提醒试听。
+- 用户只是提问时，直接回答，不用写草稿。`
+
+/** What the page finds when the person has to do something first. */
+const NOT_THERE = '没有找到 Claude Code'
+const SIGNED_OUT = 'Claude Code 未登录'
+
+/**
+ * Runs the Claude Code that the user has installed and signed in to, as it is.
+ * The sign-in stays between it and the user: nothing here reads or keeps it.
+ */
+export class ClaudeCode {
+  private signIn: ChildProcess | null = null
+
+  constructor(
+    private readonly dir = path.join(homedir(), '.music-ide', 'agent'),
+    private readonly env = process.env,
+  ) {}
+
+  /** `address` says how the tools reach this very app, even if another one was started later. */
+  async reply({ prompt, conversation }: CodeRequest, mcpFile: string, address: { port: number; token: string }, signal: AbortSignal): Promise<CodeReply> {
+    await mkdir(this.dir, { recursive: true, mode: 0o700 })
+    const tools = path.join(this.dir, `mcp-${address.port}.json`)
+    // A file, because everybody on the computer can read the arguments of a program.
+    await writeFile(tools, JSON.stringify({ mcpServers: { 'music-ide': { command: process.execPath, args: [mcpFile], env: { MUSIC_IDE_APP: JSON.stringify(address) } } } }), { mode: 0o600 })
+    const args = [
+      '-p',
+      ...['--output-format', 'json'],
+      ...['--system-prompt', SYSTEM],
+      // Songs only: no files, no commands, and nothing of what the user has set up for programming.
+      ...['--tools', ''],
+      ...['--mcp-config', tools, '--strict-mcp-config'],
+      ...['--allowedTools', 'mcp__music-ide'],
+      ...['--setting-sources', ''],
+      '--disable-slash-commands',
+      ...(conversation ? ['--resume', conversation] : []),
+    ]
+    const { out, err } = await this.run(args, prompt, signal)
+    const result = resultIn(out)
+    if (!result) throw explain(err || out)
+    if (result.is_error || typeof result.result !== 'string') throw explain([result.result, ...(result.errors ?? [])].filter(Boolean).join('\n') || err)
+    return { text: result.result.trim(), conversation: result.session_id }
+  }
+
+  /** Whether requests can work, as far as Claude Code knows. */
+  async state(): Promise<CodeState> {
+    if (!(await this.find())) return 'missing'
+    const { out } = await this.run(['auth', 'status'], '').catch(() => ({ out: '' }))
+    return /"loggedIn":\s*true/.test(out) ? 'ready' : 'signed-out'
+  }
+
+  /** Starts the sign-in of Claude Code itself, which opens the browser. */
+  async startSignIn() {
+    const program = await this.find()
+    if (!program) throw new AiError(NOT_THERE, 'missing')
+    this.signIn?.kill()
+    const child = (this.signIn = spawn(program.file, [...program.args, 'auth', 'login', '--claudeai'], { env: this.cleanEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }))
+    child.on('error', () => {})
+    child.on('exit', () => this.signIn === child && (this.signIn = null))
+  }
+
+  private async run(args: string[], input: string, signal?: AbortSignal) {
+    const program = await this.find()
+    if (!program) throw new AiError(NOT_THERE, 'missing')
+    await mkdir(this.dir, { recursive: true, mode: 0o700 })
+    return new Promise<{ out: string; err: string }>((resolve, reject) => {
+      const child = spawn(program.file, [...program.args, ...args], { cwd: this.dir, env: this.cleanEnv(), signal, windowsHide: true })
+      let [out, err] = ['', '']
+      child.stdout.setEncoding('utf8').on('data', (text) => (out += text))
+      child.stderr.setEncoding('utf8').on('data', (text) => (err += text))
+      child.on('error', reject)
+      child.on('close', () => resolve({ out, err }))
+      // It may be gone before it has read everything.
+      child.stdin.on('error', () => {})
+      child.stdin.end(input)
+    })
+  }
+
+  /**
+   * Its own sign-in counts, not a key that lies around for other programs. If this
+   * app was started from inside Claude Code, what that session was told is not for us either.
+   */
+  private cleanEnv() {
+    const isInside = this.env.CLAUDECODE !== undefined
+    return Object.fromEntries(Object.entries(this.env).filter(([name]) => !/^ANTHROPIC_(API_KEY|AUTH_TOKEN)$/i.test(name) && !(isInside && /^(CLAUDE|ANTHROPIC_)/i.test(name))))
+  }
+
+  /** Windows starts .cmd files only through a shell, which would take the arguments apart. So this looks behind them. */
+  private async find(): Promise<{ file: string; args: string[] } | null> {
+    const isWindows = process.platform === 'win32'
+    const home = this.env.USERPROFILE ?? this.env.HOME ?? homedir()
+    const places = (this.env.PATH ?? this.env.Path ?? '').split(path.delimiter).filter(Boolean)
+    for (const place of [...places, path.join(home, '.local', 'bin')]) {
+      const file = path.join(place, isWindows ? 'claude.exe' : 'claude')
+      if (await isFile(file)) return { file, args: [] }
+      if (!isWindows || !(await isFile(path.join(place, 'claude.cmd')))) continue
+      const root = path.join(place, 'node_modules', '@anthropic-ai', 'claude-code')
+      const { bin } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8').catch(() => '{}')) as { bin?: string | Record<string, string> }
+      const main = typeof bin === 'string' ? bin : bin?.claude
+      if (!main || !(await isFile(path.join(root, main)))) continue
+      return /\.[cm]?js$/.test(main) ? { file: process.execPath, args: [path.join(root, main)] } : { file: path.join(root, main), args: [] }
+    }
+    return null
+  }
+}
+
+const isFile = (file: string) => stat(file).then((s) => s.isFile(), () => false)
+
+interface Result {
+  type: 'result'
+  result?: string
+  is_error: boolean
+  errors?: string[]
+  session_id: string
+}
+
+function resultIn(out: string): Result | null {
+  try {
+    const all = [JSON.parse(out)].flat()
+    return all.findLast((message) => message?.type === 'result') ?? null
+  } catch {
+    return null
+  }
+}
+
+function explain(text: string): AiError {
+  const line = text.trim().split('\n')[0] ?? ''
+  if (/log ?in|logged in|oauth|authenticat|api key/i.test(line)) return new AiError(SIGNED_OUT, 'signed-out')
+  if (/No conversation found/i.test(text)) return new AiError('这次对话已经找不到了', 'forgotten')
+  if (/limit/i.test(line)) return new AiError(`Claude 套餐额度已用完：${line}`)
+  return new AiError(line ? `Claude Code 出错：${line}` : 'Claude Code 没有回答，请重试')
+}

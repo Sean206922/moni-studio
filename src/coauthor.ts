@@ -1,6 +1,7 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
-import type { AgentCall } from '../shared/agent'
-import { askAi, NeedsKey, saveAiKey } from './api'
+import { OWN_AGENT, type AgentCall } from '../shared/agent'
+import type { Needs } from '../shared/ai'
+import { askAi, askClaudeCode, claudeCodeState, hasAiKey, NotReady, saveAiKey, signInToClaudeCode } from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
 import { Assistant } from './assistant'
@@ -65,16 +66,29 @@ export interface AiState {
   log: Entry[]
   /** What the AI is doing right now, and to what. */
   step: { title: string; text: string } | null
-  /** Why the user has to enter a key first, or null. */
-  needsKey: string | null
-  /** Whether a request waits for the key. */
+  /** Who answers: the user's own Claude Code, or the API with a key. */
+  source: Source
+  /** What the user has to do first, or null. */
+  needs: { what: Needs; reason: string; isSigningIn?: boolean } | null
+  /** Whether a request waits for that. */
   unsent: boolean
   /** Lines of the open code that go along with the next request. */
   lines: (Lines & { id: string }) | null
   proposal: Proposal | null
 }
 
-export const NO_AI: AiState = { log: [], step: null, needsKey: null, unsent: false, lines: null, proposal: null }
+export type Source = 'claude-code' | 'key'
+const SOURCE_KEY = 'music-ide:agent'
+const NO_KEY = { what: 'key', reason: '未设置 Claude API 密钥' } as const
+const CODE_NEEDS = {
+  ready: null,
+  'signed-out': { what: 'signed-out', reason: 'Claude Code 未登录' },
+  missing: { what: 'missing', reason: '没有找到 Claude Code' },
+} as const
+/** How long the page waits for somebody to sign in in the browser. */
+const SIGN_IN_LIMIT = 10 * 60_000
+
+export const NO_AI: AiState = { log: [], step: null, source: 'claude-code', needs: null, unsent: false, lines: null, proposal: null }
 
 export interface Entry {
   from: 'user' | 'ai' | 'error'
@@ -103,6 +117,9 @@ export class Coauthor {
   /** The same for the agent outside. */
   private outsideOutcome: Outcome | null = null
   private unsent: Request | null = null
+  /** What Claude Code is working on for the panel, and the conversation it remembers. */
+  private own: { request: Request; title: string; only: Piece | null } | null = null
+  private conversation: string | null = null
 
   constructor(
     private readonly session: Session,
@@ -115,6 +132,7 @@ export class Coauthor {
 
   async ask(request: Request) {
     if (this.running) return
+    if (this.state.source === 'claude-code') return this.askClaudeCode(request)
     const { song, blocks } = this.session.state
     const { proposal, lines } = this.state
     const task = proposal?.task ?? this.taskFor(request.onlyThis ?? false)
@@ -130,7 +148,7 @@ export class Coauthor {
     this.say({ from: 'user', text: request.text, title })
     const step = (text: string) => this.update({ step: { title, text } })
     step('思考中')
-    this.update({ needsKey: null, unsent: false, lines: null })
+    this.update({ needs: null, unsent: false, lines: null })
 
     const finished = new Map<Piece, FinishedBlock>()
     const edits = [...(proposal?.edits ?? [])]
@@ -227,13 +245,60 @@ export class Coauthor {
       if (reply) this.say({ from: 'ai', text: reply })
       if (finished.size > 0 || isTreated) this.propose(task, finished, edits.filter(({ before, after }) => before !== after), names)
     } catch (e) {
-      if (e instanceof NeedsKey) {
-        this.unsent = request
-        this.update({ needsKey: e.message, unsent: true, lines, log: this.state.log.slice(0, -1) })
-      } else if (!running.signal.aborted) this.say({ from: 'error', text: (e as Error).message })
+      if (e instanceof NotReady && e.needs !== 'forgotten') this.hold(request, e.message, e.needs, lines)
+      else if (!running.signal.aborted) this.say({ from: 'error', text: (e as Error).message })
     } finally {
       if (this.running === running) {
         this.running = null
+        this.update({ step: null })
+      }
+    }
+  }
+
+  /** Keeps a request until the user has done what it needs. */
+  private hold(request: Request, reason: string, what: Needs, lines: AiState['lines']) {
+    this.unsent = request
+    this.update({ needs: { what, reason }, unsent: true, lines, log: this.state.log.slice(0, -1) })
+  }
+
+  /** The same through the Claude Code of the user. It works with the tools for agents outside, so its drafts come in through `serve`. */
+  private async askClaudeCode(request: Request) {
+    const { proposal, lines } = this.state
+    const task = this.taskFor(request.onlyThis ?? false)
+    const title = proposal?.task.title ?? task.title
+    const prompt = [
+      this.songForOutside(),
+      request.onlyThis && '用户只想改选中的这一个片段，别的片段不变。照常用 draft_block 交，软件会另存一份代码。',
+      `<request>\n${request.text}${request.onlyAnswer ? '\n（只回答，不要写草稿）' : ''}\n</request>`,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    const running = (this.running = new AbortController())
+    running.signal.addEventListener('abort', () => this.renderer.cancel())
+    this.own = { request, title, only: request.onlyThis ? task.pieces[0]! : null }
+    this.say({ from: 'user', text: request.text, title })
+    this.update({ step: { title, text: '思考中' }, needs: null, unsent: false, lines: null })
+    const send = async () => {
+      const { text, conversation } = await askClaudeCode({ prompt, conversation: this.conversation }, running.signal)
+      if (running.signal.aborted) return
+      this.conversation = conversation
+      this.outsideOutcome = null
+      if (text) this.say({ from: 'ai', text })
+    }
+    try {
+      await send().catch((e) => {
+        if (!(e instanceof NotReady && e.needs === 'forgotten' && this.conversation)) throw e
+        this.conversation = null
+        return send()
+      })
+    } catch (e) {
+      if (running.signal.aborted) return
+      if (e instanceof NotReady && e.needs !== 'forgotten') this.hold(request, e.message, e.needs, lines)
+      else this.say({ from: 'error', text: (e as Error).message })
+    } finally {
+      if (this.running === running) {
+        this.running = null
+        this.own = null
         this.update({ step: null })
       }
     }
@@ -352,30 +417,35 @@ export class Coauthor {
       if (code === undefined) throw new Error(`没有叫 ${id} 的块。有 ${Object.keys(song.blocks).join('、')}`)
       return code
     }
-    if (this.running || this.state.step) throw new Error('软件里的 Agent 正在工作，请稍后再试')
-    if (proposal && !proposal.task.isOutside) throw new Error('软件里有一份 Agent 的草稿还没有决定。请用户先接受或拒绝')
+    const own = client === OWN_AGENT ? this.own : null
+    if (client === OWN_AGENT && !own) throw new Error('用户已经停止了这个请求')
+    if (own?.request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
+    if (!own && (this.running || this.state.step)) throw new Error('软件里的 Agent 正在工作，请稍后再试')
+    if (!own && proposal && !proposal.task.isOutside) throw new Error('软件里有一份 Agent 的草稿还没有决定。请用户先接受或拒绝')
     if (this.session.state.recording !== null) throw new Error('用户正在录音，请稍后再试')
     const code = String(input.code)
     if (tool === 'change_track' || tool === 'change_clip') {
       const edit = this.editOf(song, code, String(input.track), tool === 'change_clip' ? Number(input.startBar) : undefined)
       const after = codeOf(withEdits(song, [edit], this.lengthOf), edit)!
       if (after === edit.before) return `没有变化：${after}`
-      this.submit(client, { edit: { ...edit, after } })
+      this.submit(client, { edit: { ...edit, after } }, own?.title)
       return `已加入草稿：${after}`
     }
     if (tool !== 'draft_block' && tool !== 'draft_clip') throw new Error('没有这个工具')
 
-    const last = proposal?.drafts.find((d) => d.id === (tool === 'draft_block' ? input.block : input.name))
-    const piece = last?.piece ?? (tool === 'draft_block' ? this.pieceFor(String(input.block)) : this.newPieceFor(input))
-    this.update({ step: { title: client, text: `${client} 正在渲染草稿` } })
+    const only = tool === 'draft_block' && own?.only?.origin === input.block ? own!.only : null
+    const last = proposal?.drafts.find((d) => (only ? d.piece === only : d.id === (tool === 'draft_block' ? input.block : input.name)))
+    const piece = last?.piece ?? only ?? (tool === 'draft_block' ? this.pieceFor(String(input.block)) : this.newPieceFor(input))
+    this.update({ step: { title: own?.title ?? client, text: own ? `渲染 ${last?.id ?? input.block ?? input.name}` : `${client} 正在渲染草稿` } })
     let made
     try {
       made = await this.tryOut(code, piece.bars)
     } finally {
-      this.update({ step: null })
+      this.update({ step: own && this.own === own ? { title: own.title, text: '思考中' } : null })
     }
-    const id = last?.id ?? (piece.isNew ? this.session.reserveBlock(String(input.name)) : piece.origin!)
-    this.submit(client, { draft: { id, piece, block: { ...made.block, id } } })
+    if (own && this.own !== own) throw new Error('用户已经停止了这个请求')
+    const id = last?.id ?? (piece.isNew ? this.session.reserveBlock(String(input.name ?? input.block).replace(/-\d+$/, '')) : piece.origin!)
+    this.submit(client, { draft: { id, piece, block: { ...made.block, id } } }, own?.title)
     return `${made.heard}已作为草稿 ${id} 放进软件，等用户试听后决定。`
   }
 
@@ -400,7 +470,7 @@ export class Coauthor {
   }
 
   /** Adds to what the user has to decide about. Everything can be heard at once. */
-  private submit(client: string, { draft, edit }: { draft?: Draft; edit?: Edit }) {
+  private submit(client: string, { draft, edit }: { draft?: Draft; edit?: Edit }, title = client) {
     const { proposal } = this.state
     const drafts = [...(proposal?.drafts ?? [])]
     const edits = [...(proposal?.edits ?? [])]
@@ -410,9 +480,9 @@ export class Coauthor {
     }
     if (draft) put(drafts, draft)
     if (edit) put(edits, edit)
-    const task: Task = { title: client, isOutside: true, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
+    const task: Task = { title, isOutside: true, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
     if (!this.fits(task, drafts, edits)) throw new Error('渲染期间用户改了歌的速度或内容。用 get_song 重新读，再试一次')
-    if (!proposal) this.say({ from: 'ai', text: `${client} 提交了草稿` })
+    if (!proposal && !this.own) this.say({ from: 'ai', text: `${client} 提交了草稿` })
     this.show(task, drafts, edits, 'after')
     this.session.showPanel('editor', true)
   }
@@ -466,22 +536,62 @@ export class Coauthor {
     this.reject()
     this.assistant = new Assistant(askAi)
     this.lastOutcome = null
+    this.conversation = null
     this.update({ log: [], step: null })
   }
 
-  /** Told in advance, so that nobody writes a request first and then finds out. */
-  askForKey() {
-    this.update({ needsKey: '未设置 Claude API 密钥' })
+  /** Finds out in advance what is missing, so that nobody writes a request first and then hears of it. */
+  async prepare() {
+    const [hasKey, code] = await Promise.all([hasAiKey(), claudeCodeState()]).catch(() => [false, 'missing'] as const)
+    const chosen = localStorage.getItem(SOURCE_KEY)
+    const source: Source = chosen === 'key' || chosen === 'claude-code' ? chosen : code !== 'missing' || !hasKey ? 'claude-code' : 'key'
+    if (!this.running && !this.state.unsent) this.update({ source, needs: source === 'key' ? (hasKey ? null : NO_KEY) : CODE_NEEDS[code] })
+  }
+
+  /** What was waiting goes to the other one. */
+  async setSource(source: Source) {
+    if (this.running) return
+    localStorage.setItem(SOURCE_KEY, source)
+    this.update({ source, needs: null })
+    const needs = source === 'key' ? ((await hasAiKey()) ? null : NO_KEY) : CODE_NEEDS[await claudeCodeState()]
+    if (this.state.source !== source) return
+    if (needs) this.update({ needs })
+    else await this.sendWaiting()
+  }
+
+  /** Claude Code opens the browser and does the rest. This only waits until it is done. */
+  async signIn() {
+    const { needs } = this.state
+    if (!needs) return
+    const waiting = { ...needs, isSigningIn: true }
+    this.update({ needs: waiting })
+    try {
+      await signInToClaudeCode()
+      for (const start = Date.now(); Date.now() < start + SIGN_IN_LIMIT; ) {
+        await new Promise((r) => setTimeout(r, 2000))
+        // Something else was chosen in the meantime.
+        if (this.state.needs !== waiting) return
+        if ((await claudeCodeState()) === 'ready') return await this.sendWaiting()
+      }
+      throw new Error('登录没有完成，请重试')
+    } catch (e) {
+      this.say({ from: 'error', text: (e as Error).message })
+      if (this.state.needs === waiting) this.update({ needs })
+    }
+  }
+
+  private async sendWaiting() {
+    const { unsent } = this
+    this.unsent = null
+    this.update({ needs: null, unsent: false })
+    if (unsent) await this.ask(unsent)
   }
 
   /** Saves the key, then sends the request that was waiting for it. */
   async setKey(key: string) {
     try {
       await saveAiKey(key)
-      this.update({ needsKey: null, unsent: false })
-      const { unsent } = this
-      this.unsent = null
-      if (unsent) await this.ask(unsent)
+      await this.sendWaiting()
     } catch (e) {
       this.say({ from: 'error', text: (e as Error).message })
     }

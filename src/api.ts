@@ -1,14 +1,22 @@
 import type { AgentAnswer, AgentCall } from '../shared/agent'
 import type { SongEntry } from '../server/library'
 import type { ProjectSnapshot } from '../server/project'
-import type { AiReply, Conversation } from '../shared/ai'
+import type { AiReply, CodeReply, CodeRequest, CodeState, Conversation, Needs } from '../shared/ai'
 import type { Song } from '../shared/song'
 import { fromFile, toFile } from './treatment'
 
 /** Differs from song to song. */
 export const token = document.querySelector<HTMLMetaElement>('meta[name=session-token]')?.content ?? ''
 
-export class NeedsKey extends Error {}
+/** A request cannot work before the person has done something. */
+export class NotReady extends Error {
+  constructor(
+    message: string,
+    readonly needs: Needs | 'forgotten',
+  ) {
+    super(message)
+  }
+}
 
 async function call(method: 'GET' | 'PUT' | 'POST', route: string, body?: BodyInit, signal?: AbortSignal) {
   let res: Response
@@ -22,8 +30,8 @@ async function call(method: 'GET' | 'PUT' | 'POST', route: string, body?: BodyIn
   if (res.status === 403) throw new Error('改动未保存：服务已打开另一首歌。请刷新页面')
   // Files can be missing, but not whole functions: then the page is newer than the service that is still running.
   if (res.status === 404 && !route.includes('/')) throw new Error('软件已更新。请关闭 start.bat 窗口后重新运行')
-  const { error, needsKey } = await res.json().catch(() => ({ error: `服务出错（${res.status}），未保存` }))
-  throw needsKey ? new NeedsKey(error) : new Error(error)
+  const { error, needs } = await res.json().catch(() => ({ error: `服务出错（${res.status}），未保存` }))
+  throw needs ? new NotReady(error, needs) : new Error(error)
 }
 
 export const loadProject = async (): Promise<ProjectSnapshot> => {
@@ -49,6 +57,13 @@ export const hasAiKey = async (): Promise<boolean> => (await (await call('GET', 
 export const saveAiKey = (key: string) => call('PUT', 'ai-key', key)
 export const askAi = async (messages: Conversation, signal: AbortSignal): Promise<AiReply> =>
   (await call('POST', 'ai', JSON.stringify(messages), signal)).json()
+export const claudeCodeState = async (): Promise<CodeState> => (await (await call('GET', 'claude-code')).json()).state
+export const signInToClaudeCode = () => call('POST', 'claude-code-sign-in')
+export async function askClaudeCode(request: CodeRequest, signal: AbortSignal): Promise<CodeReply> {
+  const { error, needs, ...reply } = await (await call('POST', 'claude-code', JSON.stringify(request), signal)).json()
+  if (error) throw needs ? new NotReady(error, needs) : new Error(error)
+  return reply
+}
 export const agentCommand = async (): Promise<string> => (await (await call('GET', 'agent-command')).json()).command
 /** Waits a while for something to do. */
 export const nextAgentCall = async (signal: AbortSignal): Promise<(AgentCall & { id: string }) | null> => (await call('GET', 'agent-call', undefined, signal)).json()

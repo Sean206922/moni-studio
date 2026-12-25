@@ -17,7 +17,7 @@ const draft = (code) => [
 let script = []
 const claude = await fakeClaude(KEY, async () => script.shift()())
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
-const { ANTHROPIC_API_KEY: _, ANTHROPIC_AUTH_TOKEN: __, ...env } = process.env
+const { ANTHROPIC_API_KEY: _, ANTHROPIC_AUTH_TOKEN: __, CLAUDECODE: ___, ...env } = process.env
 const { page, url, song, errors, close } = await openDemo({
   env: { ...env, HOME: home, USERPROFILE: home, ANTHROPIC_BASE_URL: claude.url },
   record: true,

@@ -6,6 +6,7 @@ import { readRecipe } from '../shared/blockWav'
 import { isBlockId, parseSong } from '../shared/song'
 import { AiError, type Ai } from './ai'
 import { Bridge } from './bridge'
+import type { ClaudeCode } from './claudeCode'
 import type { Library } from './library'
 import type { Project } from './project'
 
@@ -40,14 +41,14 @@ class HttpError extends Error {
  * The local service. Only the app page may use /api: it carries a token for its
  * song that no other page, the render room included, can read.
  */
-export function createApp(library: Library, webDir: string, ai: Ai, mcpFile = '') {
+export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: ClaudeCode, mcpFile = '') {
   const bridge = new Bridge()
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : e instanceof AiError ? 502 : 500
       if (status === 500) console.error(e)
       if (res.headersSent) return res.destroy()
-      send(res, status, 'application/json', JSON.stringify({ error: (e as Error).message, needsKey: e instanceof AiError && e.needsKey }))
+      send(res, status, 'application/json', JSON.stringify({ error: (e as Error).message, needs: e instanceof AiError ? e.needs : undefined }))
     })
   })
 
@@ -102,6 +103,27 @@ export function createApp(library: Library, webDir: string, ai: Ai, mcpFile = ''
       return json({})
     }
     if (req.method === 'GET' && route === 'ai-key') return json({ ready: await ai.hasKey() })
+    if (req.method === 'GET' && route === 'claude-code') return json({ state: await claudeCode.state() })
+    if (req.method === 'POST' && route === 'claude-code-sign-in') {
+      await claudeCode.startSignIn()
+      return json({})
+    }
+    if (req.method === 'POST' && route === 'claude-code') {
+      const request = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
+      const cancelled = new AbortController()
+      res.on('close', () => cancelled.abort())
+      // This can take minutes. Spaces in front of the answer keep the connection alive.
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      res.flushHeaders()
+      const alive = setInterval(() => res.write(' '), 15_000)
+      const address = { port: (server.address() as { port: number }).port, token: bridge.token }
+      const answer = await claudeCode.reply(request, mcpFile, address, cancelled.signal).catch((e: Error) => {
+        if (!(e instanceof AiError) && !cancelled.signal.aborted) console.error(e)
+        return { error: e.message, needs: e instanceof AiError ? e.needs : undefined }
+      })
+      clearInterval(alive)
+      return void res.end(JSON.stringify(answer))
+    }
     if (req.method === 'PUT' && route === 'ai-key') {
       await ai.setKey((await body(req)).toString('utf8'))
       return json({})

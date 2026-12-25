@@ -8,18 +8,18 @@ import type { Session, SessionState } from './session'
 import { codeOf } from './treatment'
 
 export function AgentPanel({ session, state }: { session: Session; state: SessionState }) {
-  const { log, step, needsKey, proposal, unsent } = state.ai
+  const { log, step, needs, proposal, unsent } = state.ai
   const [isConnecting, setIsConnecting] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     end.current!.scrollIntoView({ block: 'end' })
-  }, [log, step, proposal, needsKey])
+  }, [log, step, proposal, needs])
 
   return (
     <aside className="ai" aria-label="Agent" hidden={!state.panels.agent}>
       <div className="ai-bar">
         <strong>Agent</strong>
-        <button className="plain push" aria-label="连接外部 Agent" aria-expanded={isConnecting} data-hint="连接 Claude Code　使用套餐额度" onClick={() => setIsConnecting(!isConnecting)}>
+        <button className="plain push" aria-label="从外部连接" aria-expanded={isConnecting} data-hint="从终端里的 Claude Code 改这首歌" onClick={() => setIsConnecting(!isConnecting)}>
           <Plug size={14} />
         </button>
         {log.length > 0 && (
@@ -41,7 +41,8 @@ export function AgentPanel({ session, state }: { session: Session; state: Sessio
             </button>
           </p>
         )}
-        {needsKey && <KeyForm reason={needsKey} unsent={unsent} onSave={(key) => session.ai.setKey(key)} onOther={isConnecting ? undefined : () => setIsConnecting(true)} />}
+        {needs?.what === 'key' && <KeyForm reason={needs.reason} unsent={unsent} onSave={(key) => session.ai.setKey(key)} onOther={() => void session.ai.setSource('claude-code')} />}
+        {needs && needs.what !== 'key' && <CodeSetup session={session} needs={needs} />}
         <div ref={end} />
       </div>
       <Ask session={session} state={state} />
@@ -57,7 +58,7 @@ function Connect({ session }: { session: Session }) {
   }, [session])
   return (
     <div className="ai-key ai-connect">
-      <p>连接 Claude Code</p>
+      <p>从终端连接</p>
       <code>{command}</code>
       <small>在终端运行一次，再重开 Claude Code。草稿仍在这里试听和接受</small>
       <button className="apply" disabled={!command} onClick={() => navigator.clipboard.writeText(command).then(() => session.tell('已复制'), () => session.tell('无法复制，请手动选中'))}>
@@ -231,6 +232,16 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
           <option value="agent">Agent</option>
           <option value="ask">Ask</option>
         </select>
+        <select
+          aria-label="由谁回答"
+          data-hint="Claude Code 使用套餐额度　API 密钥按用量计费"
+          value={state.ai.source}
+          disabled={step !== null}
+          onChange={(e) => void session.ai.setSource(e.target.value as typeof state.ai.source)}
+        >
+          <option value="claude-code">Claude Code</option>
+          <option value="key">API 密钥</option>
+        </select>
         <small>{text.trim() && obstacle}</small>
         <button className="apply" disabled={step !== null || obstacle !== null || !text.trim()} onClick={send}>
           发送 <kbd>Enter</kbd>
@@ -252,7 +263,33 @@ function Tag({ label, hue = '', onRemove }: { label: string; hue?: string; onRem
   )
 }
 
-function KeyForm({ reason, unsent, onSave, onOther }: { reason: string; unsent: boolean; onSave: (key: string) => void; onOther?: () => void }) {
+/** Claude Code answers with the plan of the user, once it is there and signed in. */
+function CodeSetup({ session, needs }: { session: Session; needs: NonNullable<SessionState['ai']['needs']> }) {
+  return (
+    <div className="ai-key ai-setup" role="status">
+      <p>{needs.isSigningIn ? '请在浏览器里完成登录' : needs.reason}</p>
+      {needs.what === 'signed-out' ? (
+        <button className="apply" disabled={needs.isSigningIn} data-hint="打开浏览器，登录 Claude 账号" onClick={() => void session.ai.signIn()}>
+          {needs.isSigningIn ? '等待登录' : '登录'}
+        </button>
+      ) : (
+        <>
+          <a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noreferrer">
+            安装
+          </a>
+          <button className="plain" onClick={() => void session.ai.setSource('claude-code')}>
+            重新检查
+          </button>
+        </>
+      )}
+      <button className="plain" data-hint="按用量计费" onClick={() => void session.ai.setSource('key')}>
+        改用 API 密钥
+      </button>
+    </div>
+  )
+}
+
+function KeyForm({ reason, unsent, onSave, onOther }: { reason: string; unsent: boolean; onSave: (key: string) => void; onOther: () => void }) {
   const [key, setKey] = useState('')
   const [isOpen, setOpen] = useState(false)
   if (!isOpen && !unsent)
@@ -262,11 +299,9 @@ function KeyForm({ reason, unsent, onSave, onOther }: { reason: string; unsent: 
         <button className="plain" onClick={() => setOpen(true)}>
           设置密钥
         </button>
-        {onOther && (
-          <button className="plain" data-hint="使用套餐额度，不需要密钥" onClick={onOther}>
-            改用 Claude Code
-          </button>
-        )}
+        <button className="plain" data-hint="使用套餐额度，不需要密钥" onClick={onOther}>
+          改用 Claude Code
+        </button>
       </div>
     )
   return (
@@ -287,11 +322,9 @@ function KeyForm({ reason, unsent, onSave, onOther }: { reason: string; unsent: 
       <button className="apply" disabled={!key.trim()}>
         {unsent ? '保存并发送' : '保存'}
       </button>
-      {onOther && (
-        <button type="button" className="plain" data-hint="使用套餐额度，不需要密钥" onClick={onOther}>
-          改用 Claude Code
-        </button>
-      )}
+      <button type="button" className="plain" data-hint="使用套餐额度，不需要密钥" onClick={onOther}>
+        改用 Claude Code
+      </button>
     </form>
   )
 }

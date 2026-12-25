@@ -6,11 +6,15 @@ import { fileURLToPath } from 'node:url'
 import { Ai } from './ai'
 import { AGENT_FILE } from './agentFile'
 import { createApp } from './app'
+import { ClaudeCode } from './claudeCode'
 import { Library } from './library'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const args = process.argv.slice(2)
 const firstPort = Number(process.env.PORT ?? 4600)
+
+// Started from inside Claude Code, this would inherit the access of that session, which is not meant for it.
+if (process.env.CLAUDECODE) for (const name of Object.keys(process.env)) if (/^ANTHROPIC_/i.test(name)) delete process.env[name]
 
 try {
   const library = await Library.open({
@@ -19,7 +23,7 @@ try {
     songsDir: process.env.MUSIC_IDE_SONGS ?? path.join(homedir(), 'Music', 'music-ide'),
     settingsDir: path.join(homedir(), '.music-ide'),
   })
-  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), new Ai(), path.join(root, 'dist', 'server', 'mcp.js'))
+  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), new Ai(), new ClaudeCode(), path.join(root, 'dist', 'server', 'mcp.js'))
   let port = firstPort
   server.on('error', (e: NodeJS.ErrnoException) => {
     if (e.code !== 'EADDRINUSE' || port >= firstPort + 20) throw e

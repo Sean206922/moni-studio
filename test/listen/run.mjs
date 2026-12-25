@@ -27,7 +27,7 @@ const loudness = (file) => {
 async function run(c) {
   let script = []
   const claude = isLive ? null : await fakeClaude('k', async () => script.shift())
-  const { ANTHROPIC_API_KEY, ...env } = process.env
+  const { ANTHROPIC_API_KEY, CLAUDECODE, ...env } = process.env
   const home = isLive ? homedir() : await mkdtemp(path.join(tmpdir(), 'listen-'))
   const { page, url, song, close } = await openDemo({
     env: isLive ? process.env : { ...env, HOME: home, USERPROFILE: home, ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: claude.url },

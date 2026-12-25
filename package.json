@@ -1,6 +1,6 @@
 {
   "name": "music-ide",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build && vite build --ssr",
     "start": "node dist/server/main.js",
     "test": "vitest run",
-    "test:e2e": "node test/blank.mjs && node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs && node test/mix.mjs && node test/arranging.mjs && node test/roll.mjs && node test/rides.mjs && node test/warp.mjs && node test/record.mjs && node test/outside.mjs && node test/live.mjs"
+    "test:e2e": "node test/blank.mjs && node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/agent.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs && node test/mix.mjs && node test/arranging.mjs && node test/roll.mjs && node test/rides.mjs && node test/warp.mjs && node test/record.mjs && node test/outside.mjs && node test/live.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

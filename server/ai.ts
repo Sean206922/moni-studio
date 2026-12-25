@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import type { AiReply, Conversation } from '../shared/ai'
+import type { AiReply, Conversation, Needs } from '../shared/ai'
 import { CODE, TREATMENT } from './guide'
 
 /** The only file that knows which company's model is used. */
@@ -103,7 +103,8 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
 export class AiError extends Error {
   constructor(
     message: string,
-    readonly needsKey = false,
+    /** `forgotten`: the conversation is gone, a new one can begin. */
+    readonly needs?: Needs | 'forgotten',
   ) {
     super(message)
   }
@@ -153,8 +154,8 @@ export class Ai {
 }
 
 function explain(e: unknown): unknown {
-  if (e instanceof Anthropic.CredentialsError) return new AiError('未设置 Claude API 密钥', true)
-  if (e instanceof Anthropic.AuthenticationError) return new AiError('Claude API 密钥无效', true)
+  if (e instanceof Anthropic.CredentialsError) return new AiError('未设置 Claude API 密钥', 'key')
+  if (e instanceof Anthropic.AuthenticationError) return new AiError('Claude API 密钥无效', 'key')
   if (e instanceof Anthropic.APIConnectionError) return new AiError('无法连接 Claude，请检查网络')
   if (e instanceof Anthropic.RateLimitError) return new AiError('请求过多，请稍后重试')
   if (e instanceof Anthropic.InternalServerError) return new AiError('Claude 繁忙，请稍后重试')

@@ -177,13 +177,16 @@
 
 几个片段共用代码时，可以选“仅此片段”。代码报错时，按“用 Agent 修复”。只想问问题，把 Agent 切到 Ask。
 
-第一次用时，在右边点“设置密钥”，填 Claude API 密钥，在 [platform.claude.com](https://platform.claude.com) 创建，按用量付费。密钥存在用户文件夹的 `.music-ide/claude-key`，不进工程文件夹。如果设过环境变量 `ANTHROPIC_API_KEY`，或者用 `ant auth login` 登录过（[ant 的安装方法](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)），就不用填。
+输入框下面可以选由谁回答：
 
-每次请求会把你说的话、`song.json`、选中的代码块和同一时段其他代码块的代码发给 Anthropic，Agent 需要时还会读别的代码块。声音文件不会发出去。现在用的模型 Claude Opus 5.6 要求账号允许保留数据 30 天。
+- **Claude Code**（默认）：软件在后台运行你电脑上的 [Claude Code](https://code.claude.com/docs/en/overview)，用你的 Claude 套餐额度，不用填密钥。没有登录时，面板上有“登录”，会打开浏览器，由 Claude Code 自己完成，本软件不经手也不保存登录信息。它在这里只有改歌的工具，不能读写文件，也不能运行命令。
+- **API 密钥**：在 [platform.claude.com](https://platform.claude.com) 创建，按用量付费。密钥存在用户文件夹的 `.music-ide/claude-key`，不进工程文件夹。如果设过环境变量 `ANTHROPIC_API_KEY`，或者用 `ant auth login` 登录过（[ant 的安装方法](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)），就不用填。
 
-### 用 Claude Code 改歌
+每次请求会把你说的话、`song.json`、选中的代码块和同一时段其他代码块的代码发给 Anthropic，Agent 需要时还会读别的代码块。声音文件不会发出去。用 API 密钥时的模型 Claude Opus 5.6 要求账号允许保留数据 30 天。
 
-软件带有 MCP 接口。电脑上装了 [Claude Code](https://code.claude.com/docs/en/overview) 时，可以在那里说要求，用自己的 Claude 账号，不用填密钥。
+### 从终端里的 Claude Code 改歌
+
+软件带有 MCP 接口。习惯在终端里工作，并且装了 [Claude Code](https://code.claude.com/docs/en/overview) 时，可以在那里说要求，用自己的 Claude 账号，不用填密钥。
 
 1. 点 Agent 面板右上角的插头，复制命令，在终端里运行一次。换了软件所在的文件夹，要重新运行。
 2. 重开 Claude Code。软件要开着，然后直接说，例如“第 5 小节起给和弦加一条自动化，慢慢打开低通”。
@@ -221,7 +224,7 @@ audio/vocal.wav    导入和录下的音频
 | 目录 | 作用 |
 | --- | --- |
 | `shared/` | `song.json` 的格式和检查，带代码的 WAV |
-| `server/` | 本机小服务：读写工程文件，保管密钥，把请求转给 AI。只有这台电脑能访问。换一家模型只要改 `ai.ts`。MCP 接口在 `mcp.ts`，经过 `bridge.ts` 交给打开着的页面 |
+| `server/` | 本机小服务：读写工程文件，保管密钥，把请求转给 AI。只有这台电脑能访问。换一家模型只要改 `ai.ts`，后台运行 Claude Code 的是 `claudeCode.ts`。MCP 接口在 `mcp.ts`，经过 `bridge.ts` 交给打开着的页面 |
 | `room/` | 渲染间：隔离的隐藏页面，代码进，WAV 出。每个用自己的域名 `room-数字.localhost`，一个卡死不影响下一个 |
 | `src/` | 界面、播放器和 AI 的草稿流程，播放器平时只播 WAV，代码刚改过的块在渲染好之前由合成器实时演奏。播放和导出共用 `mixer.ts`。旋钮怎么读写代码在 `knobs.ts`，轨道和片段的代码在 `treatment.ts`，轨道效果的声音在 `trackEffects.ts`，压缩器和限制器在 `dynamics.worklet.ts`，拧旋钮时的实时演奏在 `live.ts`，录音在 `recorder.ts`，变调和变速在 `warp.ts` |
 

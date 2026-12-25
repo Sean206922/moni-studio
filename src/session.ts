@@ -248,7 +248,7 @@ export class Session {
   }
 
   static async open(): Promise<Session> {
-    const [{ name, canRename = false, song, blocks, names }, hasKey] = await Promise.all([api.loadProject(), api.hasAiKey()])
+    const { name, canRename = false, song, blocks, names } = await api.loadProject()
     const sounds = new Map<string, AudioBuffer>()
     const session = new Session(
       {
@@ -288,7 +288,7 @@ export class Session {
       if (recipe && isFresh(recipe, code, song.bpm, song.blocks[id]!.bars)) void session.useStoredSound(id, recipe)
       else session.queue(id)
     }
-    if (!hasKey) session.ai.askForKey()
+    void session.ai.prepare()
     const sources = new Set(song.tracks.flatMap((t) => t.clips.map((c) => c.src)))
     for (const src of sources) if (audioNameOf(src)) void session.loadOutsideAudio(src)
     return session

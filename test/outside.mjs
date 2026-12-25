@@ -128,7 +128,7 @@ try {
   assert.equal(await status({ 'x-agent-token': token, origin: 'https://evil.example' }), 403)
   step('only programs that can read the token get in')
 
-  await button('连接外部 Agent').click()
+  await button('从外部连接').click()
   await page.locator('.ai-connect code').getByText(/claude mcp add .*mcp\.js"/).waitFor()
   await page.screenshot({ path: path.join(tmpdir(), 'connect.png') })
   assert.deepEqual(errors, [])
