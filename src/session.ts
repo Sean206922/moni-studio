@@ -66,6 +66,7 @@ export interface BlockState {
 
 export interface SessionState {
   name: string
+  canRename: boolean
   song: Song
   blocks: Record<string, BlockState>
   /** The audio files in the song folder, used or not, by name. */
@@ -82,8 +83,12 @@ export interface SessionState {
   rides: Record<string, Ride>
   /** The track that keys and pasted clips go to. */
   track: number
-  /** Where on that track the next new clip goes. */
-  spot: Range
+  /** The empty stretch of that track that is selected. Never together with clips. */
+  spot: Range | null
+  /** Whether the timeline shows what can be put there. */
+  offering: boolean
+  /** The editor keeps out of the way until there is something to edit. */
+  editing: boolean
   /** Pixels per bar. The grid follows from it. */
   zoom: number
   loop: Range & { on: boolean }
@@ -107,14 +112,16 @@ export type Target =
   | { kind: 'block'; id: string; clip: Clip; title: string }
   | { kind: 'blocks'; ids: string[]; startBar: number; bars: number; title: string }
   | { kind: 'place'; track: Track | null; startBar: number; bars: number; title: string }
+  /** Nothing is selected. */
+  | { kind: 'song'; title: string }
 
 /** How the page is set up. Kept in this browser, for all songs. */
 export interface Panels {
   browser: boolean
   editor: boolean
   agent: boolean
-  /** Whether the editor shows notes instead of code. */
-  notes: boolean
+  /** What the editor shows of a clip. */
+  tab: 'code' | 'notes' | 'clip'
   /** Whether the knobs stand beside the code. */
   knobs: boolean
   /** The groups of knobs that are folded up. */
@@ -135,7 +142,7 @@ const PANELS: Panels = {
   browser: true,
   editor: true,
   agent: true,
-  notes: false,
+  tab: 'code',
   knobs: true,
   folded: [],
   height: 320,
@@ -203,6 +210,8 @@ export class Session {
   /** The newest code of blocks that are to be played live, while the one before it is worked out. */
   private readonly toPerform = new Map<string, string>()
   private isPreparing = false
+  /** What the timeline can do for the menus, while it is there. */
+  view?: { zoomIn(): void; zoomOut(): void; zoomToSong(): void }
   /** For the notes of a MIDI file, so that nothing has to wait for a render. */
   private reader?: Renderer
   private readonly listeners = new Set<() => void>()
@@ -238,22 +247,24 @@ export class Session {
   }
 
   static async open(): Promise<Session> {
-    const [{ name, song, blocks, names }, hasKey] = await Promise.all([api.loadProject(), api.hasAiKey()])
-    const firstTrack = song.tracks.findIndex((t) => t.clips.length > 0)
+    const [{ name, canRename = false, song, blocks, names }, hasKey] = await Promise.all([api.loadProject(), api.hasAiKey()])
     const sounds = new Map<string, AudioBuffer>()
     const session = new Session(
       {
         name,
+        canRename,
         song,
         blocks: Object.fromEntries(Object.entries(blocks).map(([id, { code }]) => [id, newBlock(code)])),
         audio: names.audio,
         missing: {},
         warpFailed: [],
-        picked: firstTrack < 0 ? [] : [song.tracks[firstTrack]!.clips[0]!.id],
+        picked: [],
         effects: false,
         rides: {},
-        track: Math.max(0, firstTrack),
-        spot: { startBar: 1, bars: NEW_CLIP_BARS },
+        track: 0,
+        spot: null,
+        offering: false,
+        editing: false,
         zoom: ZOOM.start,
         loop: { startBar: 1, bars: 4, on: false },
         playing: false,
@@ -262,7 +273,8 @@ export class Session {
         audition: null,
         tapped: null,
         exporting: false,
-        panels: { ...PANELS, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') },
+        // Automation is a way of working on one song, not a setting.
+        panels: { ...PANELS, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}'), automation: false },
         message: null,
         ai: NO_AI,
         save: 'saved',
@@ -299,6 +311,14 @@ export class Session {
     this.adopt({ song, codes }, picked)
   }
 
+  get canUndo() {
+    return this.past.length > 0
+  }
+
+  get canRedo() {
+    return this.future.length > 0
+  }
+
   undo() {
     if (this.isLocked) return
     const moment = this.past.pop()
@@ -327,12 +347,17 @@ export class Session {
     const same = song.tracks.findIndex((t) => t.id === old.song.tracks[old.track]?.id)
     const still = (picked ?? old.picked).filter((id) => arrange.findClip(song, id))
     const to = picked && arrange.findClip(song, still[0])?.track
+    const track = to ?? (same >= 0 ? same : Math.max(0, Math.min(old.track, song.tracks.length - 1)))
+    const { spot } = old
+    const isFree = spot !== null && still.length === 0 && same === track && arrange.isEmpty(song, track, spot)
     this.update({
       song,
       blocks: this.withCodes(codes),
       picked: still,
       effects: picked === undefined && (old.effects === 'master' || same >= 0) && old.effects,
-      track: to ?? (same >= 0 ? same : Math.max(0, Math.min(old.track, song.tracks.length - 1))),
+      track,
+      spot: isFree ? spot : null,
+      offering: isFree && old.offering,
     })
     this.followSong()
     this.update({ playing: this.player.playing })
@@ -364,7 +389,17 @@ export class Session {
   /** The editor and the agent go to the first of them. */
   pick(picked: string[]) {
     const track = arrange.findClip(this.state.song, picked[0])?.track ?? this.state.track
-    this.update({ picked, track, effects: false })
+    this.update({ picked, track, effects: false, spot: null, offering: false })
+  }
+
+  /** Back to the whole song. */
+  clearSelection() {
+    this.update({ picked: [], effects: false, spot: null, offering: false })
+  }
+
+  get hasSelection() {
+    const { picked, spot, effects } = this.state
+    return picked.length > 0 || spot !== null || effects !== false
   }
 
   togglePick(id: string) {
@@ -382,21 +417,37 @@ export class Session {
     this.update({ track, effects: this.state.effects === 'track' && track === this.state.track && 'track' })
   }
 
+  /** Selects the whole track: the editor shows its effects, and the agent works on everything in it. */
+  selectTrack(track: number) {
+    this.update({ track, picked: [], spot: null, offering: false, effects: 'track' })
+  }
+
   showEffects(track: number, shown = true) {
-    this.update({ track, picked: [], effects: shown && 'track' })
-    if (shown) this.showPanel('editor', true)
+    if (!shown) return this.clearSelection()
+    this.selectTrack(track)
+    this.showPanel('editor', true)
+  }
+
+  /** Goes from page to page in the editor. What is selected stays selected. */
+  showTab(tab: Panels['tab'] | 'effects') {
+    const { effects, picked, track } = this.state
+    if (tab === 'effects') return this.update({ effects: effects || 'track' })
+    this.setPanels({ tab })
+    if (effects && picked.length === 0 && this.state.song.tracks[track]?.clips.length) this.pickAll({ track })
+    else this.update({ effects: false })
   }
 
   showMasterEffects(shown = true) {
-    this.update({ picked: [], effects: shown && 'master' })
+    this.update({ picked: [], spot: null, offering: false, effects: shown && 'master' })
     if (shown) this.showPanel('editor', true)
   }
 
-  /** Always something to go on with, so that neither the editor nor the agent is ever a dead end. */
+  /** What is selected, or the whole song. The timeline, the editor and the agent all go by this. */
   get target(): Target {
     const { song, spot, track: index, effects } = this.state
     // Beside the effects of a track, the agent works on everything that the track plays.
-    const clips = effects === 'track' ? song.tracks[index]!.clips : this.pickedClips
+    const isTrack = effects === 'track' && this.state.picked.length === 0
+    const clips = isTrack ? (song.tracks[index]?.clips ?? []) : this.pickedClips
     const coded = clips.filter(({ src }) => blockIdOf(src))
     const ids = [...new Set(coded.map(({ src }) => blockIdOf(src)!))]
     if (ids.length > 1) {
@@ -410,23 +461,33 @@ export class Session {
         title: `${on.length === 1 ? `${on[0]!.name} · ` : ''}${ids.length} 个代码块`.trim(),
       }
     }
-    const clip = effects === 'track' || ids.length > 0 ? coded[0] : this.selectedClip?.clip
+    const clip = isTrack || ids.length > 0 ? coded[0] : this.selectedClip?.clip
     const id = clip && blockIdOf(clip.src)
     if (id) return { kind: 'block', id, clip, title: id }
     if (clip) {
       const startBar = Math.floor(clip.startBar + 1e-9)
       const bars = Math.min(MAX_BLOCK_BARS, Math.max(1, Math.ceil(clip.bars - 1e-9)))
-      return { kind: 'place', track: null, startBar, bars, title: `新轨道 · 第 ${startBar} 小节` }
+      return { kind: 'place', track: null, startBar, bars, title: `新轨道 · ${barsLabel(startBar, bars)}` }
     }
     const track = song.tracks[index] ?? null
-    return { kind: 'place', track, ...spot, title: `${track?.name ?? '新轨道'} · 第 ${spot.startBar} 小节` }
+    const place = isTrack && track ? { startBar: this.freeBar(index, 1), bars: NEW_CLIP_BARS } : spot
+    if (!place || !track) return { kind: 'song', title: '整首歌' }
+    return { kind: 'place', track, ...place, title: `${track.name} · ${barsLabel(place.startBar, place.bars)}` }
   }
 
-  /** Marks the place for the next clip. New clips begin on a bar and stop before the next clip. */
-  setSpot(track: number, bar: number, bars = NEW_CLIP_BARS) {
+  /** The first whole bar from `bar` on that no clip of the track covers. */
+  private freeBar(track: number, bar: number): number {
+    const clips = this.state.song.tracks[track]?.clips ?? []
+    let free = Math.max(1, Math.floor(bar + 1e-9))
+    for (let hit; (hit = clips.find((c) => c.startBar < free + 1 - 1e-9 && free < c.startBar + c.bars - 1e-9)); ) free = Math.ceil(hit.startBar + hit.bars - 1e-9)
+    return free
+  }
+
+  /** Selects an empty stretch, in whole bars, and stops before the next clip. */
+  setSpot(track: number, bar: number, bars = NEW_CLIP_BARS, offering = false) {
     const startBar = Math.max(1, Math.floor(bar + 1e-9))
     const room = this.state.song.tracks[track] ? arrange.roomAt(this.state.song, track, startBar, bars) : bars
-    this.update({ picked: [], effects: false, track, spot: { startBar, bars: room } })
+    this.update({ picked: [], effects: false, track, spot: { startBar, bars: room }, offering })
   }
 
   /** The first of the selected clips. */
@@ -539,7 +600,7 @@ export class Session {
   }
 
   /** Lands on the current track, at the playhead unless a bar is given. Several clips keep their distances. */
-  paste(startBar = this.bar) {
+  paste(startBar = this.state.spot?.startBar ?? this.bar) {
     const { copied } = this
     let { song } = this.state
     if (copied.length === 0 || !song.tracks[this.state.track]) return
@@ -595,7 +656,7 @@ export class Session {
   addTrack() {
     const { song, track } = arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
     this.commit(song)
-    this.setSpot(track, this.playhead)
+    this.update({ track, picked: [], effects: false, spot: null, offering: false })
   }
 
   changeMaster(change: Partial<Master>) {
@@ -838,19 +899,28 @@ export class Session {
 
   /** Puts a new code clip where the target is. */
   newBlock(kind: 'notes' | 'drums' = 'notes') {
-    const { target } = this
-    if (target.kind !== 'place') return
-    const { startBar, bars } = target
+    const { startBar, bars, track: on } = this.somewhere()
+    const length = blockBarsFor(bars)
     const id = kind === 'drums' ? this.createBlock('drums', NEW_DRUMS) : this.createBlock('block', NEW_BLOCK)
-    const { song, track } = target.track
+    const { song, track } = on
       ? { song: this.state.song, track: this.state.track }
       : arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
-    this.place(arrange.addClip(arrange.withBlock(song, id, bars), track, { src: blockSrc(id), startBar, bars }))
-    this.setPanels({ editor: true, ...(kind === 'drums' && { notes: true }) })
+    this.place(arrange.addClip(arrange.withBlock(song, id, length), track, { src: blockSrc(id), startBar, bars }))
+    this.setPanels({ editor: true, tab: kind === 'drums' ? 'notes' : this.state.panels.tab === 'clip' ? 'code' : this.state.panels.tab })
   }
 
-  setTargetBars(bars: number) {
-    this.update({ spot: { ...this.state.spot, bars } })
+  /** The selected place, or else the next free one on the current track, from the playhead on. */
+  private somewhere(): Extract<Target, { kind: 'place' }> {
+    const { target } = this
+    if (target.kind === 'place') return target
+    const { track: index, song } = this.state
+    const startBar = this.freeBar(index, this.playhead)
+    const track = song.tracks[index] ?? null
+    return { kind: 'place', track, startBar, bars: track ? arrange.roomAt(song, index, startBar, NEW_CLIP_BARS) : NEW_CLIP_BARS, title: '' }
+  }
+
+  setOffering(offering: boolean) {
+    this.update({ offering })
   }
 
   /** Gives the selected clips a copy of the code that is theirs alone, so editing it leaves the other clips as they are. */
@@ -902,9 +972,8 @@ export class Session {
 
   /** Opens the file dialog. What it brings goes to the target. */
   async importHere() {
-    const { target } = this
+    const target = this.somewhere()
     const files = await pickFiles()
-    if (target.kind !== 'place') return
     const track = this.state.song.tracks.findIndex((t) => t.id === target.track?.id)
     await this.importFiles(files, track < 0 ? null : track, target.startBar)
   }
@@ -1284,7 +1353,7 @@ export class Session {
 
   /** Where a clip from the browser goes: the marked place, or else the playhead. */
   get nextBar() {
-    return this.state.picked.length === 0 && this.state.effects === false ? this.state.spot.startBar : this.bar
+    return this.state.spot?.startBar ?? this.bar
   }
 
   /** The bar an edit at the playhead goes to. A moving playhead cannot be placed exactly, so the grid helps. */
@@ -1321,6 +1390,14 @@ export class Session {
 
   // Leaving
 
+  /** Resolves when the files are up to date. */
+  async whenSaved() {
+    for (let i = 0; this.state.save !== 'saved'; i++) {
+      if (i > 100) throw new Error('改动尚未保存，请稍后再试')
+      await new Promise((done) => setTimeout(done, 50))
+    }
+  }
+
   /** What would be lost if the page closed now. */
   get isUnsaved() {
     const { save, blocks, song, ai } = this.state
@@ -1352,7 +1429,13 @@ export class Session {
   }
 
   showPanel(panel: 'browser' | 'editor' | 'agent' | 'knobs', shown: boolean) {
+    if (panel === 'editor') this.update({ editing: true })
     this.setPanels({ [panel]: shown })
+  }
+
+  get isEditorOpen() {
+    const { panels, editing, ai } = this.state
+    return panels.editor && (editing || ai.proposal !== null)
   }
 
   setPanels(change: Partial<Panels>) {
@@ -1543,8 +1626,17 @@ export class Session {
 
   private update(change: Partial<SessionState>) {
     this.state = { ...this.state, ...change }
+    if (this.state.picked.length > 0 || this.state.effects) this.state.editing = true
     for (const listener of this.listeners) listener()
   }
+}
+
+const barsLabel = (startBar: number, bars: number) => (bars === 1 ? `第 ${startBar} 小节` : `${startBar}–${startBar + bars - 1} 小节`)
+
+/** A clip that is longer than a block can be repeats it, whole times if that is possible. */
+export function blockBarsFor(bars: number): number {
+  if (bars <= MAX_BLOCK_BARS) return bars
+  return [8, 7, 6, 5, 4].find((length) => bars % length === 0) ?? MAX_BLOCK_BARS
 }
 
 const newBlock = (code: string): BlockState => ({ code, draft: code, status: 'waiting' })

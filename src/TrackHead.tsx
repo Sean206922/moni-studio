@@ -47,10 +47,10 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
   return (
     <div
       className="head"
-      data-hint="拖动 调整轨道顺序　右键 更多"
+      data-hint="单击 选择轨道　拖动 调整顺序　右键 更多"
       onPointerDown={(e) => {
-        session.goToTrack(index)
-        if (e.button === 0 && !(e.target as Element).closest('input, button, label')) onGrab(e)
+        // A click selects the track, a drag moves it. Its buttons and faders leave the selection alone.
+        if (e.button === 0 && !(e.target as Element).closest('input, button, select')) onGrab(e)
       }}
       onContextMenu={openMenu}
     >

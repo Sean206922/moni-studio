@@ -8,6 +8,8 @@ export interface ProjectSnapshot {
   name: string
   song: Song
   blocks: Record<string, { code: string; recipe: Recipe | null }>
+  /** Only songs in the folder for songs can get another name. */
+  canRename?: boolean
   /** Every name on disk, used by the song or not, so that new files never replace old ones. */
   names: { blocks: string[]; audio: string[] }
 }
@@ -114,11 +116,29 @@ export class Project {
     return write
   }
 
+  /** Whether nobody has done anything with it since it was made. */
+  async isBlank(): Promise<boolean> {
+    const { song, names } = await this.read()
+    const withoutIds = (s: Song) => JSON.stringify(s, (key, value) => (key === 'id' ? undefined : value))
+    return names.blocks.length + names.audio.length === 0 && withoutIds(song) === withoutIds(parseSong(starter()))
+  }
+
+  /** Until everything that is being written has arrived. */
+  async settled() {
+    await Promise.allSettled(this.writing.values())
+  }
+
   private async createStarter() {
-    const track = { id: newId(), name: '轨道 1', volume: 1, pan: 0, mute: false, solo: false, clips: [] }
-    await this.writeSong({ version: 1, bpm: 120, blocks: {}, tracks: [track] })
+    await this.writeSong(starter())
   }
 }
+
+const starter = (): Song => ({
+  version: 1,
+  bpm: 120,
+  blocks: {},
+  tracks: Array.from({ length: 4 }, (_, i) => ({ id: newId(), name: `轨道 ${i + 1}`, volume: 1, pan: 0, mute: false, solo: false, clips: [] })),
+})
 
 let writes = 0
 

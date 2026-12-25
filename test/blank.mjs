@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readdir, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { choose, openDemo, parseFile } from './browser.mjs'
+import { fakeClaude } from './fake-claude.mjs'
+
+/** From an empty start to a named song, and the agent with nothing selected. */
+const KEY = 'sk-ant-test'
+let script = []
+const claude = await fakeClaude(KEY, async () => script.shift()())
+const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
+const { ANTHROPIC_AUTH_TOKEN: _, MUSIC_IDE_SONGS: __, ...env } = process.env
+const { page, url, errors, close, stop, restart } = await openDemo({
+  blank: true,
+  env: { ...env, HOME: home, USERPROFILE: home, ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: claude.url },
+})
+page.setDefaultTimeout(8000)
+const step = (name) => console.log(`ok  ${name}`)
+const button = (name) => page.getByRole('button', { name, exact: true })
+const title = (name) => page.locator('h1').getByText(name, { exact: true }).waitFor()
+const tags = async () => (await page.locator('.ai-about .target').allInnerTexts()).map((t) => t.trim())
+const songs = path.join(home, 'Music', 'music-ide')
+const read = async (name) => {
+  await page.locator('.status').getByText('已保存').waitFor()
+  return parseFile(await readFile(path.join(songs, name, 'song.json'), 'utf8'))
+}
+const use = (input) => [
+  { type: 'thinking', thinking: '', signature: 'sig' },
+  { type: 'tool_use', id: `toolu_${Math.random().toString(36).slice(2)}`, name: 'try_draft', input },
+]
+const said = (text) => [{ type: 'text', text }]
+const ask = async (text) => {
+  await page.getByLabel('对 Agent 说').fill(text)
+  await page.keyboard.press('Enter')
+}
+
+try {
+  await page.goto(url)
+  await title('未命名')
+  assert.equal(await page.locator('.clip').count(), 0)
+  assert.equal(await page.locator('.lane').getByRole('button').count(), 0)
+  assert.equal(await page.locator('.head').count(), 5)
+  assert.equal(await page.locator('.code').isVisible(), false)
+  assert.deepEqual(await tags(), ['整首歌'])
+  step('the program opens with an empty song, nothing selected and nothing in the way')
+
+  script = [() => use({ name: 'beat', track: '轨道 1', startBar: 1, bars: 2, code: 's("bd*4")' }), () => said('写了鼓。')]
+  await ask('写一段鼓')
+  await button('接受').click()
+  await page.locator('.clip', { hasText: 'beat' }).waitFor()
+  assert.deepEqual((await read('未命名')).tracks[0].clips.map(({ src, startBar, bars }) => [src, startBar, bars]), [['blocks/beat.js', 1, 2]])
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await tags(), ['整首歌'])
+  script = [
+    () => use({ block: 'beat', code: 's("bd*4, ~ sd")' }),
+    () => use({ name: 'bass', track: '轨道 2', startBar: 1, bars: 2, code: 'note("a1*8").s("sawtooth").lpf(300)' }),
+    () => said('加了军鼓和贝斯。'),
+  ]
+  await ask('再加军鼓和贝斯')
+  await page.getByRole('button', { name: /^全部接受/ }).click()
+  await page.locator('.clip', { hasText: 'bass' }).waitFor()
+  const { tracks } = await read('未命名')
+  assert.deepEqual(tracks.slice(0, 2).map((t) => t.clips.map((c) => c.src)), [['blocks/beat.js'], ['blocks/bass.js']])
+  assert.equal(await readFile(path.join(songs, '未命名/blocks/beat.js'), 'utf8'), 's("bd*4, ~ sd")')
+  step('with nothing selected, the agent works on the whole song: it writes new clips and changes others')
+
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('a')
+  await page.locator('.ride-picker').first().waitFor()
+  await choose(page, '文件', '另存为')
+  await page.getByLabel('歌曲名称').fill('夜车')
+  await page.keyboard.press('Enter')
+  await title('夜车')
+  assert.equal(await page.locator('.clip').count(), 2)
+  await choose(page, '文件', '新建歌曲')
+  await title('未命名 2')
+  assert.equal(await page.locator('.ride-picker').count(), 0)
+  assert.equal(await page.locator('.clip').count(), 0)
+  assert.deepEqual((await readdir(songs)).sort(), ['夜车', '未命名', '未命名 2'].sort())
+  step('a song is saved under another name, and a new one starts clean')
+
+  await page.locator('.browser .row', { hasText: '夜车' }).click()
+  await title('夜车')
+  await read('夜车')
+  await stop()
+  const again = await restart()
+  await page.goto(again)
+  await title('未命名 2')
+  assert.equal(await page.locator('.clip').count(), 0)
+  assert.equal((await readdir(songs)).length, 3)
+  await page.locator('.browser .row', { hasText: '夜车' }).click()
+  await page.locator('.clip', { hasText: 'bass' }).waitFor()
+  step('the next start is blank again, without leaving empty songs behind, and the old song is one click away')
+
+  assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET/.test(e)), [])
+  step('no page errors')
+} catch (e) {
+  await page.screenshot({ path: path.join(tmpdir(), 'blank-failure.png') })
+  console.error(e, errors)
+  process.exitCode = 1
+} finally {
+  await close()
+  claude.close()
+}

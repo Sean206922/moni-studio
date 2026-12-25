@@ -8,7 +8,7 @@ import { CODE, TREATMENT } from './guide'
 /** The only file that knows which company's model is used. */
 const MODEL = 'claude-opus-5-6'
 
-const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上的每个音频块是一段 Strudel 代码渲染出来的声音。请求里有 <selected_block> 时，你改这一块；有好几个 <selected_block> 时，你一次改这一批；有 <new_clip> 时，你在那条轨道的那几个小节新写一块。用户要的只是轨道或片段的处理时，不用写块。块的代码写好就用 try_draft 试渲染。用户会放进整首歌里对比试听，再决定要不要。你的草稿在用户接受之前不会写进工程。
+const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上的每个音频块是一段 Strudel 代码渲染出来的声音。请求里有 <selected_block> 时，你改这一块；有好几个 <selected_block> 时，你一次改这一批；有 <new_clip> 时，你在那条轨道的那几个小节新写一块；有 <whole_song /> 时，用户没有选中任何地方，范围是整首歌。用户要的只是轨道或片段的处理时，不用写块。块的代码写好就用 try_draft 试渲染。用户会放进整首歌里对比试听，再决定要不要。你的草稿在用户接受之前不会写进工程。
 
 ${CODE}
 
@@ -32,6 +32,11 @@ ${TREATMENT}
 - 用户要的是同一个改动贯穿整条轨道，所以手法要一致，同时留住各块之间原有的差别，例如主歌轻、副歌重。
 - 最后一句话里带上哪几块没有动。
 
+范围是整首歌时：
+- <selected_block> 是歌里全部的代码。只改用户说到的，别的不要动。改已有的块用 block 说明是哪一块。
+- 也可以新写片段：try_draft 不写 block，写 name、track、startBar 和 bars。track 写已有轨道的名字，没有这个名字就会新建一条。同一个 name 再交一次，就换掉上一次的。
+- 需要几层声音时，每一层各写一个片段，放在各自的轨道上。空歌也从这里开始。
+
 新写一块时：
 - 先看同一时段其他块的和弦、节奏和音区，写出它们缺的那一部分，不要重复它们。
 - 长度就是 <new_clip> 的 bars。它会接在前后的片段之间，开头和结尾要衔接得上。
@@ -48,6 +53,9 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
         code: { type: 'string', description: '这一块的完整 Strudel 代码' },
         block: { type: 'string', description: '有好几个 <selected_block> 时，这是哪一块的代码。写它的 id' },
         name: { type: 'string', description: '新写一块时给它的短名字，用字母、数字和 -。改已有的块时不用填' },
+        track: { type: 'string', description: '只在范围是整首歌、新写片段时填：轨道的名字' },
+        startBar: { type: 'integer', description: '同上：从第几小节开始，从 1 数起' },
+        bars: { type: 'integer', description: '同上：长度，1 到 8 小节' },
       },
       required: ['code'],
       additionalProperties: false,

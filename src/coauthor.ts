@@ -8,7 +8,7 @@ import { brief, report, type Lines, type Outcome } from './brief'
 import { loudness, measure } from './loudness'
 import type { StandIn } from './player'
 import { Renderer } from './renderer'
-import type { FinishedBlock, Session } from './session'
+import { blockBarsFor, type FinishedBlock, type Session } from './session'
 import { codeOf, nameOf, trackCalled, withEdits, type Edit } from './treatment'
 
 /** Puts a finished draft into the song. Null when its place is gone. */
@@ -32,6 +32,8 @@ interface Task {
   title: string
   /** More than one when a whole selection is worked on. */
   pieces: Piece[]
+  /** Nothing was selected: every block may change, and new clips may come. */
+  isSong?: boolean
   /** Whether the drafts come from an agent outside of the app. */
   isOutside?: boolean
   /** The part of the song that this is about. */
@@ -114,7 +116,7 @@ export class Coauthor {
     const { song, blocks } = this.session.state
     const { proposal, lines } = this.state
     const task = proposal?.task ?? this.taskFor(request.onlyThis ?? false)
-    const { pieces, bars, startBar, track, title } = task
+    const { pieces, bars, startBar, track, title, isSong = false } = task
     const { bpm } = song
     const given = pieces.map((piece) => {
       const draft = proposal?.drafts.find((d) => d.piece === piece)
@@ -131,13 +133,14 @@ export class Coauthor {
     const finished = new Map<Piece, FinishedBlock>()
     const edits = [...(proposal?.edits ?? [])]
     let isTreated = false
-    let name = given[0]?.id ?? null
+    const names = new Map<Piece, string>()
     let count = 0
     try {
       const reply = await this.assistant.ask(
         brief({
           song: withEdits(song, edits, this.lengthOf),
           audio: this.session.state.audio,
+          isSong,
           startBar,
           bars,
           track,
@@ -180,16 +183,34 @@ export class Coauthor {
             isTreated = true
             return `已加入草稿：${after}`
           },
-          tryDraft: async (text, { name: wantedName, block: which }) => {
+          tryDraft: async (text, { name: wantedName, block: which, ...where }) => {
             if (request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
-            const target = given.length === 1 ? given[0]! : given.find(({ id }) => id === which)
-            if (!target) throw new Error(`用 block 说明这是哪一块的新代码：${given.map(({ id }) => id).join('、')}`)
+            if (isSong && which === undefined && wantedName !== undefined) {
+              let piece = [...names].find(([, name]) => name === wantedName)?.[0]
+              if (!piece) {
+                // Together with what this request has made so far, so that two clips can share a new track.
+                const now = [...finished.keys()].reduce((so, p) => p.place(so, names.get(p) ?? p.origin!)?.song ?? so, this.withDraft(this.session.state.song))
+                piece = this.newPieceFor({ name: wantedName, ...where }, now)
+                names.set(piece, wantedName)
+              }
+              step(`渲染 ${wantedName}`)
+              try {
+                const { block, heard } = await this.tryOut(text, piece.bars)
+                finished.set(piece, block)
+                if (!pieces.includes(piece)) pieces.push(piece)
+                return heard
+              } finally {
+                step('思考中')
+              }
+            }
+            const target = given.length === 1 && !isSong ? given[0]! : given.find(({ id }) => id === which)
+            if (!target) throw new Error(`用 block 说明这是哪一块的新代码：${given.map(({ id }) => id).join('、')}${isSong ? '。新片段要写 name、track、startBar 和 bars' : ''}`)
             const { piece } = target
             step(given.length === 1 ? `渲染草稿 ${++count}` : `渲染 ${target.id}（${finished.size}/${given.length}）`)
             try {
               const { block, heard } = await this.tryOut(text, piece.bars)
               finished.set(piece, block)
-              name ??= wantedName ?? null
+              if (wantedName) names.set(piece, wantedName)
               return heard
             } finally {
               step('思考中')
@@ -197,11 +218,11 @@ export class Coauthor {
           },
         },
         running.signal,
-        pieces.length,
+        pieces.length + (isSong ? 4 : 0),
       )
       this.lastOutcome = null
       if (reply) this.say({ from: 'ai', text: reply })
-      if (finished.size > 0 || isTreated) this.propose(task, finished, edits.filter(({ before, after }) => before !== after), name)
+      if (finished.size > 0 || isTreated) this.propose(task, finished, edits.filter(({ before, after }) => before !== after), names)
     } catch (e) {
       if (e instanceof NeedsKey) {
         this.unsent = request
@@ -240,11 +261,16 @@ export class Coauthor {
 
   private taskFor(onlyThis: boolean): Task {
     const { target } = this.session
+    if (target.kind === 'song') {
+      const used = Object.keys(this.session.state.song.blocks).filter((id) => this.session.usesOf(blockSrc(id)) > 0)
+      return { title: target.title, isSong: true, pieces: used.map((id) => this.pieceOf(id)), startBar: 1, bars: Infinity }
+    }
     if (target.kind === 'place') {
-      const { track, startBar, bars, title } = target
+      const { track, startBar, bars: clipBars, title } = target
+      const bars = blockBarsFor(clipBars)
       return {
         title,
-        pieces: [newPiece(track, startBar, bars)],
+        pieces: [newPiece(track, startBar, bars, undefined, clipBars)],
         startBar,
         bars,
         track: track?.name ?? null,
@@ -357,12 +383,11 @@ export class Coauthor {
     return this.pieceOf(id)
   }
 
-  private newPieceFor(input: Record<string, unknown>): Piece {
+  /** `song` has the drafts so far in it, so that several clips can go to one new track. */
+  private newPieceFor(input: Record<string, unknown>, song = this.withDraft(this.session.state.song)): Piece {
     const [name, trackName, startBar, bars] = [String(input.name), String(input.track), Number(input.startBar), Number(input.bars)]
     if (!isBlockId(name)) throw new Error('name 只能包含文字、数字、- 和 _')
     if (!(Number.isInteger(startBar) && startBar >= 1 && Number.isInteger(bars) && bars >= 1 && bars <= MAX_BLOCK_BARS)) throw new Error(`startBar 从 1 数起，bars 是 1 到 ${MAX_BLOCK_BARS} 的整数`)
-    // Together with the drafts so far, so that several clips can go to one new track.
-    const song = this.withDraft(this.session.state.song)
     const track = trackCalled(song.tracks, trackName)
     const inTheWay = track?.clips.find((c) => c.startBar < startBar + bars - 1e-9 && startBar < c.startBar + c.bars - 1e-9)
     if (inTheWay) throw new Error(`“${trackName}”从第 ${inTheWay.startBar} 小节起已有 ${inTheWay.bars} 小节的片段。换个位置，或者用一条新轨道`)
@@ -398,6 +423,7 @@ export class Coauthor {
       brief({
         song: proposal ? this.withDraft(song) : song,
         audio,
+        isSong: task.isSong,
         startBar: task.startBar,
         bars: task.bars,
         track: task.track,
@@ -460,14 +486,14 @@ export class Coauthor {
     this.update({ lines })
   }
 
-  private propose(task: Task, finished: Map<Piece, FinishedBlock>, edits: Edit[], wantedName: string | null) {
+  private propose(task: Task, finished: Map<Piece, FinishedBlock>, edits: Edit[], names: Map<Piece, string>) {
     const { proposal } = this.state
     const old = proposal?.drafts ?? []
     const drafts = task.pieces.flatMap((piece): Draft[] => {
       const last = old.find((d) => d.piece === piece)
       const block = finished.get(piece)
       if (!block) return last ? [last] : []
-      const id = last?.id ?? (piece.isNew ? this.session.reserveBlock((wantedName ?? 'block').replace(/-\d+$/, '')) : piece.origin!)
+      const id = last?.id ?? (piece.isNew ? this.session.reserveBlock((names.get(piece) ?? piece.origin ?? 'block').replace(/-\d+$/, '')) : piece.origin!)
       return [{ id, piece, block: { ...block, id } }]
     })
     if (drafts.length + edits.length === 0) return this.close(null)
@@ -539,7 +565,7 @@ export class Coauthor {
       ;({ song, ref } = placed)
       if (piece.origin === null) clips.push(arrange.clipAt(song, ref)!.id)
     }
-    const left = drafts.length > 0 ? task.pieces.length - drafts.length : 0
+    const left = drafts.length > 0 && !task.isSong ? task.pieces.length - drafts.length : 0
     const next = withEdits(song, edits, this.lengthOf)
     this.decided(task, '接受了')
     this.matched = null
@@ -579,8 +605,10 @@ export class Coauthor {
     this.say({ from: 'error', text: `草稿已失效：${proposal.task.title} 的速度、长度或内容已更改` })
   }
 
-  private fits({ pieces }: Task, drafts: Draft[], edits: Edit[]) {
+  private fits({ pieces: all, isSong }: Task, drafts: Draft[], edits: Edit[]) {
     const { song, blocks } = this.session.state
+    // Of a whole song, only what is drafted has to stay as it was.
+    const pieces = isSong ? drafts.map((d) => d.piece) : all
     return (
       drafts.every(({ id, piece, block }) => song.bpm === block.recipe.bpm && piece.place(song, id) !== null) &&
       edits.every((edit) => codeOf(song, edit) === edit.before) &&
@@ -604,7 +632,7 @@ export class Coauthor {
 }
 
 /** A clip that does not exist yet, on a track that is there or on a new one. */
-function newPiece(track: { id: string } | null, startBar: number, bars: number, newTrack: { id: string; name?: string } = { id: newId() }): Piece {
+function newPiece(track: { id: string } | null, startBar: number, bars: number, newTrack: { id: string; name?: string } = { id: newId() }, clipBars = bars): Piece {
   const clip = newId()
   return {
     origin: null,
@@ -618,7 +646,7 @@ function newPiece(track: { id: string } | null, startBar: number, bars: number, 
         ;({ song, track: index } = arrange.addTrack(song, newTrack.name ?? id))
         song = arrange.withTrack(song, index, (t) => ({ ...t, id: newTrack.id }))
       }
-      return arrange.addClip(arrange.withBlock(song, id, bars), index, { id: clip, src: blockSrc(id), startBar, bars })
+      return arrange.addClip(arrange.withBlock(song, id, bars), index, { id: clip, src: blockSrc(id), startBar, bars: clipBars })
     },
   }
 }

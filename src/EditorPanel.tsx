@@ -6,7 +6,6 @@ import { EditorView, lineNumbers } from '@codemirror/view'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { audioNameOf, blockIdOf, MAX_BLOCK_BARS, NO_MASTER, secondsPerBar, type Clip, type Track } from '../shared/song'
 import { speedOf } from '../shared/warp'
-import { AddHere } from './AddHere'
 import { MASTER_RIDES, TRACK_RIDES } from './automation'
 import { ClipPanel } from './ClipPanel'
 import { CodeEditor } from './CodeEditor'
@@ -32,7 +31,7 @@ export function EditorPanel({ session, state }: { session: Session; state: Sessi
   const hue =
     state.effects === 'master' ? 'hue-master' : selected ? clipHue(selected.clip, tracks[selected.ref.track]!, selected.ref.track) : trackHue(tracks[state.track], state.track)
   return (
-    <section className={`code ${hue}`} aria-label="编辑器" hidden={!state.panels.editor}>
+    <section className={`code ${hue}`} aria-label="编辑器" hidden={!session.isEditorOpen}>
       <Divider session={session} height={state.panels.height} />
       <Content session={session} state={state} />
     </section>
@@ -49,16 +48,68 @@ function Content({ session, state }: { session: Session; state: SessionState }) 
   }
   if (!clip)
     return (
-      <div className="nothing">
-        <p>{session.target.title}</p>
-        <AddHere session={session} />
-      </div>
+      <>
+        <div className="code-bar">
+          <Tabs session={session} state={state} />
+        </div>
+        <div className="nothing">
+          <p>未选择片段</p>
+        </div>
+      </>
     )
   const srcs = [...new Set(session.pickedClips.map(({ src }) => src))]
-  if (srcs.length > 1) return <Many srcs={srcs} session={session} />
+  if (srcs.length > 1) return <Many srcs={srcs} session={session} state={state} />
   const id = blockIdOf(clip.src)
   if (!id) return <OutsideAudio key={clip.src} src={clip.src} session={session} state={state} />
   return <Block key={id} id={id} src={clip.src} session={session} state={state} />
+}
+
+/** What there is to see of the selection. One page at a time, and always in the same place. */
+function Tabs({ session, state }: { session: Session; state: SessionState }) {
+  const isCode = session.pickedClips.length === 0 || session.pickedClips.some(({ src }) => blockIdOf(src))
+  const shown = state.effects ? 'effects' : isCode ? state.panels.tab : 'clip'
+  const tabs = [
+    ['code', '代码', '代码和声音旋钮　N 切换音符'],
+    ['notes', '音符', '钢琴卷帘和步进　N 切换代码'],
+    ['clip', '片段', '增益、淡入淡出、倒放、变调'],
+    ['effects', '效果', '整条轨道的效果'],
+  ] as const
+  return (
+    <div className="ab tabs" role="group" aria-label="编辑方式">
+      {tabs.map(([tab, label, hint]) => (
+        <button
+          key={tab}
+          aria-pressed={shown === tab}
+          disabled={tab === 'effects' ? state.song.tracks.length === 0 : tab !== 'clip' && !isCode}
+          data-hint={hint}
+          onClick={() => session.showTab(tab)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The clip itself, apart from its code: knobs, the same as code, and its sound. */
+function ClipPage({ session }: { session: Session }) {
+  const { clip } = session.selectedClip!
+  const problem = session.state.missing[clip.src]
+  return (
+    <div className="work">
+      <ClipPanel session={session} />
+      <div className="clip-page">
+        <ClipLine session={session} />
+        {problem ? (
+          <div className="nothing">
+            <p>{problem}</p>
+          </div>
+        ) : (
+          <WholeSound sound={session.sounds.get(clip.src)} session={session} />
+        )}
+      </div>
+    </div>
+  )
 }
 
 function Block({ id, src, session, state }: { id: string; src: string; session: Session; state: SessionState }) {
@@ -66,7 +117,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
   const [voice, setVoice] = useState<number | null>(null)
   const [shown, setShown] = useState<Span | null>(null)
   const showCode = (at: Span) => {
-    session.setPanels({ notes: false })
+    session.showTab('code')
     setShown(at)
   }
   const block = state.blocks[id]!
@@ -76,13 +127,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
   return (
     <>
       <div className="code-bar">
-        <div className="ab" role="group" aria-label="编辑方式" data-hint="代码或音符　N">
-          {[false, true].map((notes) => (
-            <button key={String(notes)} aria-pressed={state.panels.notes === notes} onClick={() => session.setPanels({ notes })}>
-              {notes ? '音符' : '代码'}
-            </button>
-          ))}
-        </div>
+        <Tabs session={session} state={state} />
         <NameField name={id} label="代码块名称" hint="代码块名称" onRename={(name) => session.renameBlock(id, name)} />
         <label data-hint="代码块长度　片段更长时循环">
           长度{' '}
@@ -113,14 +158,6 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
           )}
         </span>
         <button
-          className="plain"
-          disabled={!session.canExport(id)}
-          data-hint="导出 WAV　内含代码，可再次导入编辑"
-          onClick={() => session.exportBlock(id)}
-        >
-          导出代码块
-        </button>
-        <button
           className="apply"
           disabled={!changed && block.status !== 'failed'}
           data-hint={`应用并渲染　${MOD} Enter`}
@@ -129,10 +166,11 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
           应用 <kbd>{MOD} Enter</kbd>
         </button>
       </div>
-      <ClipLine session={session} />
+      {state.panels.tab === 'clip' ? (
+        <ClipPage session={session} />
+      ) : (
       <div className="work">
-        <ClipPanel session={session} />
-        {state.panels.notes ? (
+        {state.panels.tab === 'notes' ? (
           <NoteEditor session={session} state={state} id={id} voice={voice} onVoice={setVoice} />
         ) : (
           <CodeEditor
@@ -150,6 +188,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
         )}
         <KnobPanel session={session} ids={[id]} voice={voice} onVoice={setVoice} onShow={showCode} />
       </div>
+      )}
       {block.error && !changed && (
         <p className="code-error" role="alert">
           {block.error}
@@ -171,25 +210,23 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
 }
 
 /** Several blocks at once: the knobs work on all of them, and the code shows what they do. */
-function Many({ srcs, session }: { srcs: string[]; session: Session }) {
+function Many({ srcs, session, state }: { srcs: string[]; session: Session; state: SessionState }) {
   const ids = srcs.flatMap((src) => blockIdOf(src) ?? [])
   const outside = srcs.length - ids.length
   const clips = session.pickedClips
   return (
     <>
       <div className="code-bar">
+        <Tabs session={session} state={state} />
         <strong>
           {clips.length} 个片段，{ids.length} 个代码块
         </strong>
         {outside > 0 && <span>另有 {outside} 个音频片段</span>}
-        <button className="plain push" data-hint="整条轨道的效果" onClick={() => session.showEffects(session.state.track)}>
-          轨道效果
-        </button>
       </div>
-      <ClipLine session={session} />
-      {ids.length > 0 ? (
+      {state.panels.tab === 'clip' || ids.length === 0 ? (
+        <ClipPage session={session} />
+      ) : (
         <div className="work">
-          <ClipPanel session={session} />
           <div className="many">
             {ids.map((id) => (
               <section key={id}>
@@ -205,13 +242,6 @@ function Many({ srcs, session }: { srcs: string[]; session: Session }) {
             ))}
           </div>
           <KnobPanel key={ids.join()} session={session} ids={ids} />
-        </div>
-      ) : (
-        <div className="work">
-          <ClipPanel session={session} />
-          <div className="nothing">
-            <p>音频片段没有代码</p>
-          </div>
         </div>
       )}
     </>
@@ -247,17 +277,12 @@ function EffectsEditor({ track, session, state }: { track: Track | null; session
       setTyped({ text, error: (e as Error).message, code })
     }
   }
-  const blocks = new Set(track?.clips.flatMap(({ src }) => blockIdOf(src) ?? [])).size
   const problem = typed?.error ?? error
   return (
     <>
       <div className="code-bar">
+        <Tabs session={session} state={state} />
         <strong>{track ? `${track.name} · 轨道效果` : '主输出 · 效果'}</strong>
-        {blocks > 0 && (
-          <button className="plain push" data-hint="选择轨道上的全部片段" onClick={() => session.pickAll({ track: state.track })}>
-            编辑 {blocks} 个代码块
-          </button>
-        )}
       </div>
       <div className="work effects">
         <CodeEditor text={typed?.text ?? code} onEdit={edit} onApply={() => {}} onUndo={() => session.undo()} />
@@ -322,7 +347,7 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
   ]
   const [open, setOpen] = useState(changes[0]!.id)
   const { id, title, before, after, kind } = changes.find((c) => c.id === open) ?? changes[0]!
-  const isMany = changes.length > 1 || (task.pieces.length > 1 && drafts.length > 0)
+  const isMany = changes.length > 1 || (!task.isSong && task.pieces.length > 1 && drafts.length > 0)
   const amount = louder === null ? 0 : Math.abs(louder)
   // Without a sound of the old version there is nothing to compare with.
   const isAlone = louder === null && edits.length === 0 && before !== ''
@@ -423,10 +448,10 @@ function Changes({ before, after }: { before: string; after: string }) {
 
 function OutsideAudio({ src, session, state }: { src: string; session: Session; state: SessionState }) {
   const sound = session.sounds.get(src)
-  const problem = state.missing[src]
   return (
     <>
       <div className="code-bar">
+        <Tabs session={session} state={state} />
         <strong>{audioNameOf(src)}</strong>
         {sound && (
           <span>
@@ -434,21 +459,8 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
           </span>
         )}
         {sound && <Tempo session={session} clip={session.selectedClip!.clip} />}
-        <button className="plain push" data-hint="在新轨道上编写同一段" onClick={() => session.goToAgent()}>
-          用 Agent 配一轨
-        </button>
       </div>
-      <ClipLine session={session} />
-      <div className="work">
-        <ClipPanel session={session} />
-        {problem ? (
-          <div className="nothing">
-            <p>{problem}</p>
-          </div>
-        ) : (
-          <WholeSound sound={sound} session={session} />
-        )}
-      </div>
+      <ClipPage session={session} />
     </>
   )
 }
@@ -473,6 +485,7 @@ function ClipLine({ session }: { session: Session }) {
   }
   return (
     <div className="clip-line">
+      <small>片段代码</small>
       <input
         key={about}
         aria-label="片段代码"

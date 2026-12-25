@@ -41,7 +41,9 @@ export const saveCode = (id: string, code: string) => call('PUT', `code/${encode
 export const saveRender = (id: string, wav: Uint8Array<ArrayBuffer>) =>
   call('PUT', `render/${encodeURIComponent(id)}`, wav)
 export const listSongs = async (): Promise<SongEntry[]> => (await call('GET', 'songs')).json()
-export const newSong = (name: string) => call('POST', 'new-song', name)
+export const newSong = () => call('POST', 'new-song')
+export const renameSong = (name: string) => call('POST', 'rename-song', name)
+export const copySong = (name: string) => call('POST', 'copy-song', name)
 export const openSong = (id: string) => call('POST', 'open-song', id)
 export const hasAiKey = async (): Promise<boolean> => (await (await call('GET', 'ai-key')).json()).ready
 export const saveAiKey = (key: string) => call('PUT', 'ai-key', key)

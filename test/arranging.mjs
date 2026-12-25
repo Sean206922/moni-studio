@@ -64,6 +64,7 @@ try {
   assert.equal(level(await raw(), startBar - 1, startBar), 0)
   await page.keyboard.press('0')
   const gain = page.getByRole('slider', { name: '增益', exact: true })
+  await page.getByRole('button', { name: '片段', exact: true }).click()
   await gain.focus()
   await page.keyboard.press('PageDown')
   assert.ok((await read()).tracks[2].clips[0].gain < 0.8)
@@ -74,7 +75,7 @@ try {
   const whole = await raw()
   await clip(2, 0).click()
   await page.keyboard.press('Control+j')
-  await page.locator('.whole-sound canvas').waitFor()
+  await page.locator('.clip.outside').waitFor()
   const [, bounced] = (await read()).tracks[2].clips
   assert.match(bounced.src, /^audio\/pluck/)
   const same = await raw()

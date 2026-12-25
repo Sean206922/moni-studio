@@ -47,7 +47,8 @@ try {
   await page.goto(url)
   await ready()
   await button('添加轨道').click()
-  await lane(3).getByRole('button', { name: '新建鼓组' }).click()
+  await page.locator('.lane').nth(3).click({ position: { x: 5, y: 30 } })
+  await page.locator('.add-here').getByRole('button', { name: '新建鼓组' }).click()
   await page.getByRole('application', { name: '步进' }).waitFor()
   assert.equal(await page.locator('.step.on').count(), 4 * (2 + 2 + 8))
   await page.getByLabel('音符网格').selectOption('1/16')
@@ -79,7 +80,7 @@ try {
   step('lines can be added, exchanged and removed')
 
   await lane(3).click({ position: { x: 56 * 8 + 5, y: 5 } })
-  await page.locator('.nothing').getByRole('button', { name: '新建片段' }).click()
+  await page.locator('.add-here').getByRole('button', { name: '新建片段' }).click()
   await page.getByRole('application', { name: '钢琴卷帘' }).waitFor()
   assert.equal((await notes()).length, 16)
   await page.locator('[data-note^="c3 0 "]').click()

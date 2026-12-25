@@ -104,7 +104,7 @@ export function NoteEditor({ session, state, id, voice, onVoice }: Props) {
       {!('kind' in sheet) ? (
         <div className="nothing">
           <p>{voices.length === 0 ? '没有声音' : sheet.reason}</p>
-          <button className="plain" onClick={() => session.setPanels({ notes: false })}>
+          <button className="plain" onClick={() => session.showTab('code')}>
             打开代码
           </button>
         </div>

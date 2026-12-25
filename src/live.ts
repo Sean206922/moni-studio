@@ -193,7 +193,7 @@ export class Live {
     if (!engine || (name && !engine.getSound(name))) return
     const until = zero + (start + bars) * bar
     // In the middle of a note, its attack is long over.
-    const now = isTakenUp ? { ...value, attack: BLEND, decay: 0.01 } : { ...value }
+    const now = isTakenUp ? { ...value, attack: BLEND, decay: 0.01, sustain: value.sustain ?? 1 } : { ...value }
     const gate = new Gate(this.context)
     engine.setSuperdoughAudioController({
       nodes: Object.fromEntries(performance.orbits),

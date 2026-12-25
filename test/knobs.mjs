@@ -161,7 +161,7 @@ try {
   await settled()
   assert.equal((await readSong()).tracks[0].fx, 'track.hpf(300)')
   assert.equal(await knob('高通').getAttribute('aria-valuetext'), '300 Hz')
-  await button('编辑 1 个代码块').click()
+  await button('代码').click()
   await page.locator('.chips').waitFor()
   step('typed effects move the knobs, and a mistake changes nothing')
 

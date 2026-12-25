@@ -81,16 +81,22 @@ export function createApp(library: Library, webDir: string, ai: Ai, mcpFile = ''
     const [kind, id] = route.split('/')
     const json = (value: unknown) => send(res, 200, 'application/json', JSON.stringify(value))
 
-    if (req.method === 'GET' && route === 'project') return json(await project.read())
+    if (req.method === 'GET' && route === 'project') return json({ ...(await project.read()), canRename: library.canRename(project) })
     if (req.method === 'PUT' && route === 'song') {
       const song = badRequest(await body(req), (b) => parseSong(JSON.parse(b.toString('utf8'))))
       await project.writeSong(song)
       return json({})
     }
     if (req.method === 'GET' && route === 'songs') return json(await library.list())
-    if (req.method === 'POST' && (route === 'new-song' || route === 'open-song')) {
+    if (req.method === 'POST' && ['new-song', 'open-song', 'rename-song', 'copy-song'].includes(route)) {
       const wanted = (await body(req)).toString('utf8')
-      await (route === 'new-song' ? library.create(wanted) : library.select(wanted)).catch((e: Error) => {
+      const work = {
+        'new-song': () => library.create(),
+        'open-song': () => library.select(wanted),
+        'rename-song': () => library.rename(project, wanted),
+        'copy-song': () => library.saveAs(project, wanted),
+      }[route]!
+      await work().catch((e: Error) => {
         throw new HttpError(400, e.message)
       })
       return json({})

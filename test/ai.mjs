@@ -57,7 +57,7 @@ try {
 
   script = [() => draft(BROKEN), () => draft(LOUD), () => [{ type: 'text', text: '改成了方波。' }]]
   await page.getByText('未设置 Claude API 密钥').waitFor()
-  await button('保存').waitFor()
+  await button('设置密钥').waitFor()
   await ask('更有冲劲')
   await button('保存并发送').waitFor()
   await page.getByLabel('Claude API 密钥').fill('sk-ant-wrong')
@@ -153,7 +153,7 @@ try {
   await button('新对话').click()
   await button('添加轨道').click()
   await page.locator('.lane').nth(3).click({ position: { x: 56 * 4 + 5, y: 5 } })
-  await page.locator('.lane').nth(3).getByRole('button', { name: '用 Agent 编写' }).click()
+  await page.locator('.add-here').getByRole('button', { name: '用 Agent 编写' }).click()
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '对 Agent 说')
   await saved()
   const beforeDraft = await fingerprint()
@@ -220,7 +220,7 @@ try {
   step('broken code can be handed to the agent')
 
   await button('旋律：轨道效果').click()
-  await page.locator('.ai .target').last().getByText(/^旋律 · \d 个代码块$/).waitFor()
+  await page.locator('.ai .target').last().getByText('旋律', { exact: true }).waitFor()
   await page.keyboard.press('Control+a')
   await page.getByText(/^\d 个片段，\d 个代码块$/).waitFor()
   const all = async () => Object.fromEntries(await Promise.all(['groove', 'chords', 'pluck'].map(async (id) => [id, await readFile(path.join(song, 'blocks', `${id}.js`), 'utf8')])))
@@ -302,6 +302,7 @@ try {
   assert.deepEqual(await treated(), [undefined, undefined])
   step('accepted, they are in the song, and can be taken back')
 
+  await button('片段').click()
   const line = page.getByLabel('片段代码')
   await line.fill('clip.gain(0.7).reverse()')
   await line.press('Enter')

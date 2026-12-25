@@ -8,16 +8,22 @@ const root = path.resolve(import.meta.dirname, '..')
 
 /**
  * Starts the built app on a private copy of the demo song and opens it in Chrome.
+ * With `blank`, it starts as it does for a user, without a song.
  * With `plain`, the browser slows down what is out of sight, as it does for a user.
  * With `record`, the page keeps in `recorded` what goes to the speakers.
  */
-export async function openDemo({ env = process.env, record = false, plain = false } = {}) {
+export async function openDemo({ env = process.env, record = false, plain = false, blank = false } = {}) {
   const song = path.join(await mkdtemp(path.join(tmpdir(), 'music-ide-')), 'demo-song')
   await cp(path.join(root, 'demo-song'), song, { recursive: true, filter: (f) => !f.endsWith('.wav') })
   const port = String(5100 + Math.floor(Math.random() * 900))
+  // The settings of whoever runs this stay as they are.
+  if (env === process.env) {
+    const home = path.dirname(song)
+    env = { ...env, HOME: home, USERPROFILE: home }
+  }
   let service
   const start = () => {
-    service = spawn('node', [path.join(root, 'dist/server/main.js'), song, '--no-open'], {
+    service = spawn('node', [path.join(root, 'dist/server/main.js'), ...(blank ? [] : [song]), '--no-open'], {
       env: { ...env, PORT: port },
       stdio: ['ignore', 'pipe', 'inherit'],
     })
@@ -65,9 +71,15 @@ export function parseFile(text) {
   return song
 }
 
+/** An item of the menu bar. */
+export async function choose(page, menu, item) {
+  await page.getByRole('navigation', { name: '菜单' }).getByRole('button', { name: menu, exact: true }).click()
+  await page.getByRole('menu').getByRole('menuitem').getByText(item, { exact: true }).click()
+}
+
 /** Goes through the export dialog. Each option is the text beside its button. */
 export async function exportSong(page, ...options) {
-  await page.getByRole('button', { name: '导出', exact: true }).click()
+  await choose(page, '文件', '导出')
   const dialog = page.getByRole('dialog', { name: '导出' })
   for (const option of options) await dialog.getByLabel(option, { exact: false }).first().check()
   const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: '导出' }).click()])

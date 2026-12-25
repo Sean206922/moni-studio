@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { exportSong, openDemo, parseFile } from './browser.mjs'
+import { choose, exportSong, openDemo, parseFile } from './browser.mjs'
 
 /** Outside audio: transposing it, and letting it follow the tempo of the song. */
 const { page, url, song, errors, close } = await openDemo()
@@ -83,7 +83,7 @@ try {
   await settled()
   await page.keyboard.press('Home')
   await button('添加轨道').click()
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.nothing, .track').getByRole('button', { name: '导入' }).first().click()])
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), choose(page, '文件', '导入')])
   await chooser.setFiles({ name: 'beeps.wav', mimeType: 'audio/wav', buffer: beeps() })
   await page.locator('.clip.outside').waitFor()
   await page.locator('.clip.outside').click()

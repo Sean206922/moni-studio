@@ -1,6 +1,7 @@
 import { createHash, randomBytes, createHmac } from 'node:crypto'
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { isBlockId } from '../shared/song'
 import { Project } from './project'
 
@@ -18,20 +19,17 @@ export interface SongEntry {
 export class Library {
   private constructor(
     readonly songsDir: string,
-    private readonly settingsDir: string,
     private readonly secret: Buffer,
     private readonly extra: Set<string>,
     private readonly projects: Map<string, Project>,
     public current: Project,
   ) {}
 
-  /** `folder` is what the user asked for. Without it, the song from last time opens, or else `fallback`. */
-  static async open({ folder, fallback, songsDir, settingsDir }: { folder?: string; fallback: string; songsDir: string; settingsDir: string }) {
-    const last = await readFile(path.join(settingsDir, 'last-song'), 'utf8').catch(() => '')
-    const project =
-      (!folder && last && (await Project.open(last).catch(() => null))) || (await Project.open(folder ?? fallback))
-    const extra = new Set([path.resolve(fallback), project.dir])
-    return new Library(songsDir, settingsDir, await secretIn(settingsDir), extra, new Map([[project.dir, project]]), project)
+  /** `folder` is what the user asked for. Without it, there is a blank song, and `sample` stays in the list. */
+  static async open({ folder, sample, songsDir, settingsDir }: { folder?: string; sample: string; songsDir: string; settingsDir: string }) {
+    const project = folder ? await Project.open(folder) : await blankIn(songsDir).catch(() => Project.open(sample))
+    const extra = new Set([path.resolve(sample), project.dir])
+    return new Library(songsDir, await secretIn(settingsDir), extra, new Map([[project.dir, project]]), project)
   }
 
   /**
@@ -64,26 +62,50 @@ export class Library {
   async select(id: string) {
     const dir = (await this.songs()).find(({ dir }) => idOf(dir) === id)?.dir
     if (!dir) throw new Error('找不到这首歌的文件夹')
-    await this.use(dir)
+    this.use(await Project.open(dir))
   }
 
-  async create(wanted: string) {
+  /** A blank one. It gets its name later, like in other music software. */
+  async create() {
+    this.use(await blankIn(this.songsDir))
+  }
+
+  canRename(project: Project) {
+    return path.dirname(project.dir) === path.resolve(this.songsDir)
+  }
+
+  /** The song that is open gets another name. */
+  async rename(project: Project, wanted: string) {
+    if (!this.canRename(project)) throw new Error('这首歌不在歌曲文件夹里，请用“另存为”')
+    const dir = await this.freeDir(wanted)
+    await project.settled()
+    await patiently(() => rename(project.dir, dir))
+    this.projects.delete(project.dir)
+    this.extra.delete(project.dir)
+    this.use(await Project.open(dir))
+  }
+
+  /** Goes on with a copy. The old song stays as it is. */
+  async saveAs(project: Project, wanted: string) {
+    const dir = await this.freeDir(wanted)
+    await project.settled()
+    await cp(project.dir, dir, { recursive: true, errorOnExist: true, force: false, filter: (file) => !file.endsWith('.tmp') })
+    this.use(await Project.open(dir))
+  }
+
+  private async freeDir(wanted: string) {
     const name = wanted.trim().replace(/\s+/g, ' ')
     // The same letters as in file names of blocks, plus spaces: safe on every system.
     if (!isBlockId(name.replaceAll(' ', '-'))) throw new Error('歌名只能包含文字、数字、空格、- 和 _')
-    const dir = path.join(this.songsDir, name)
+    const dir = path.join(path.resolve(this.songsDir), name)
     await mkdir(this.songsDir, { recursive: true })
-    await mkdir(dir).catch((e: NodeJS.ErrnoException) => {
-      throw e.code === 'EEXIST' ? new Error(`“${name}”已存在`) : e
-    })
-    await this.use(dir)
+    if (await stat(dir).catch(() => null)) throw new Error(`“${name}”已存在`)
+    return dir
   }
 
-  private async use(dir: string) {
-    this.current = this.projects.get(dir) ?? (await Project.open(dir))
-    this.projects.set(dir, this.current)
-    await mkdir(this.settingsDir, { recursive: true, mode: 0o700 })
-    await writeFile(path.join(this.settingsDir, 'last-song'), dir)
+  private use(project: Project) {
+    this.current = this.projects.get(project.dir) ?? project
+    this.projects.set(project.dir, this.current)
   }
 
   private async songs() {
@@ -91,6 +113,32 @@ export class Library {
     const all = [...new Set([...this.extra, ...names.map((name) => path.join(this.songsDir, name))])]
     const found = await Promise.all(all.map((dir) => stat(path.join(dir, 'song.json')).then(({ mtimeMs }) => [{ dir, changed: mtimeMs }], () => [])))
     return found.flat()
+  }
+}
+
+/** One that is still blank from last time does, so that they do not pile up. */
+async function blankIn(songsDir: string): Promise<Project> {
+  for (let i = 1; ; i++) {
+    const dir = path.join(path.resolve(songsDir), i === 1 ? '未命名' : `未命名 ${i}`)
+    if (!(await stat(dir).catch(() => null))) {
+      await mkdir(dir, { recursive: true })
+      return Project.open(dir)
+    }
+    const old = await Project.open(dir).catch(() => null)
+    if (await old?.isBlank()) return old!
+  }
+}
+
+/** Windows refuses for a moment while another program looks into the folder. */
+async function patiently(work: () => Promise<void>) {
+  for (let wait = 50; ; wait *= 2) {
+    try {
+      return await work()
+    } catch (e) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e
+      if (wait > 2000) throw new Error('没有改名：文件夹被其他程序占用')
+      await setTimeout(wait)
+    }
   }
 }
 

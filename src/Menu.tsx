@@ -19,7 +19,7 @@ export interface MenuState {
 }
 
 /** The menu of a right click. Closes on any click outside, on Esc and on scrolling. */
-export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => void }) {
+export function Menu({ x, y, groups, onClose, onSide }: MenuState & { onClose: () => void; /** In a menu bar, left and right go to the menus beside it. */ onSide?: (by: number) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const cameFrom = useRef(document.activeElement as HTMLElement | null)
 
@@ -53,6 +53,7 @@ export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => voi
       e.preventDefault()
       return leave()
     }
+    if (onSide && /^Arrow(Left|Right)$/.test(e.key)) return onSide(e.key === 'ArrowLeft' ? -1 : 1)
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
     if (!step) return
     e.preventDefault()
@@ -70,7 +71,7 @@ export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => voi
               key={`${label} ${keys}`}
               role={checked === undefined ? 'menuitem' : 'menuitemradio'}
               aria-checked={checked}
-              className={swatch}
+              className={swatch ?? (items.some((item) => item.checked !== undefined) ? 'choice' : undefined)}
               aria-label={swatch && label}
               disabled={disabled}
               onClick={() => {
@@ -78,7 +79,7 @@ export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => voi
                 run()
               }}
             >
-              {!swatch && label}
+              {!swatch && <span>{label}</span>}
               {checked && <Check size={14} />}
               {keys && <kbd>{keys}</kbd>}
             </button>

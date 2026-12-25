@@ -37,6 +37,9 @@ export function roomAt(song: Song, track: number, startBar: number, wanted: numb
   return Math.max(1, Math.min(wanted, Math.floor(next - startBar + 1e-9)))
 }
 
+export const isEmpty = (song: Song, track: number, { startBar, bars }: Range) =>
+  song.tracks[track]?.clips.every((c) => c.startBar >= startBar + bars - 1e-9 || c.startBar + c.bars <= startBar + 1e-9) ?? false
+
 export function withTrack(song: Song, index: number, change: (track: Track) => Track): Song {
   return { ...song, tracks: song.tracks.map((t, i) => (i === index ? change(t) : t)) }
 }

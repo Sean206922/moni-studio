@@ -1,4 +1,4 @@
-import { ArrowRightToLine, Spline, ZoomIn, ZoomOut } from 'lucide-react'
+import { Plus, Spline, ZoomIn, ZoomOut } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -17,6 +17,7 @@ import { AutomationLane } from './AutomationLane'
 import { pointsOf, restOf } from './automation'
 import { SOURCE } from './Browser'
 import { ClipView } from './ClipView'
+import { GridChoice } from './GridChoice'
 import { trackHue } from './hue'
 import { isTyping, MOD, nameOf, wantsCopy, wantsFree } from './keys'
 import { Menu, type MenuState } from './Menu'
@@ -41,6 +42,13 @@ interface Drag {
   /** Works from the song as it is now, because an import can finish during a drag. */
   result?: () => Preview | null
 }
+/** What a drag over empty space covers, in bars from the start and in tracks. */
+interface Band {
+  from: number
+  to: number
+  top: number
+  bottom: number
+}
 interface Preview {
   song: Song
   picked: string[]
@@ -53,6 +61,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const playhead = useRef<HTMLDivElement>(null)
   const take = useRef<HTMLDivElement>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
+  const band = useRef<{ x: number; y: number; adds: string[] } | null>(null)
+  const [area, setArea] = useState<Band | null>(null)
   const [dropping, setDropping] = useState(false)
   const [menu, setMenu] = useState<MenuState | null>(null)
   /** The clip whose name is being typed. */
@@ -68,7 +78,6 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const picked = preview?.picked ?? state.picked
   const current = state.song.tracks[state.track]?.id
   const pickedSrcs = new Set(song.tracks.flatMap((t) => t.clips.filter((c) => picked.includes(c.id)).map((c) => c.src)))
-  const { target } = session
   const bars = Math.max(32, Math.ceil(songBars(song)) + 8, Math.ceil(innerWidth / zoom))
   const width = bars * zoom
 
@@ -119,6 +128,10 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   }, [session, zoomTo])
 
   useEffect(() => {
+    session.view = { zoomIn: () => zoomTo(session.state.zoom * ZOOM_STEP), zoomOut: () => zoomTo(session.state.zoom / ZOOM_STEP), zoomToSong }
+  }, [session, zoomTo, zoomToSong])
+
+  useEffect(() => {
     const view = scroller.current!
     let wanted = session.state.zoom
     let frame = 0
@@ -143,14 +156,15 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
 
   const cancelDrag = () => {
     drag.current = null
+    band.current = null
+    setArea(null)
     setPreview(null)
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = nameOf(e)
-      if (key === 'Escape' && drag.current) return cancelDrag()
+      if (key === 'Escape' && (drag.current || band.current)) return cancelDrag()
       if (isTyping(e)) return
-      if (key === 'Escape' && session.state.picked.length > 1) session.pick(session.state.picked.slice(0, 1))
       if (key === '+' || key === '=') zoomTo(session.state.zoom * ZOOM_STEP)
       if (key === '-') zoomTo(session.state.zoom / ZOOM_STEP)
       if (key === 'z') zoomToSong()
@@ -187,7 +201,52 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     grid.current!.setPointerCapture(e.pointerId)
   }
 
+  /** In empty space, a click or a drag selects: clips if it touches any, or else that stretch of the track. */
+  const beginBand = (e: PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return
+    const { x, y } = pointAt(e)
+    band.current = { x, y, adds: e.shiftKey ? session.state.picked : [] }
+  }
+
+  const areaTo = (e: { clientX: number; clientY: number }): Band => {
+    const [from, to] = [band.current!, pointAt(e)]
+    const row = (y: number) => Math.min(song.tracks.length, Math.max(0, Math.floor(y / ROW)))
+    return {
+      from: Math.max(0, Math.min(from.x, to.x)) / zoom,
+      to: Math.max(from.x, to.x, 0) / zoom,
+      top: Math.min(row(from.y), row(to.y)),
+      bottom: Math.max(row(from.y), row(to.y)),
+    }
+  }
+  const clipsIn = ({ from, to, top, bottom }: Band) =>
+    state.song.tracks.slice(top, bottom + 1).flatMap((t) => t.clips.filter((c) => c.startBar - 1 < to && from < c.startBar - 1 + c.bars).map((c) => c.id))
+
+  const endBand = (e: PointerEvent) => {
+    const { y, x, adds } = band.current!
+    const covered = areaTo(e)
+    const row = Math.floor(y / ROW)
+    const isDrag = area !== null
+    cancelDrag()
+    const found = isDrag ? clipsIn(covered) : []
+    if (found.length > 0) return session.pick([...new Set([...adds, ...found])])
+    if (adds.length > 0) return
+    if (row >= state.song.tracks.length) return session.clearSelection()
+    const first = isDrag ? covered.from : x / zoom
+    if (isDrag) session.setSpot(row, 1 + first, Math.max(1, Math.ceil(covered.to - 1e-9) - Math.floor(first + 1e-9)), true)
+    else session.setSpot(row, 1 + first, undefined, true)
+    if (!session.player.playing) session.seekBar(1 + (isDrag ? Math.floor(first) : Math.max(0, snap(first, session.grid))))
+  }
+
   const continueDrag = (e: PointerEvent) => {
+    if (band.current) {
+      const { x, y } = pointAt(e)
+      if (area || Math.abs(x - band.current.x) > 4 || Math.abs(y - band.current.y) > ROW / 2) {
+        // Not before: a held pointer would take the double click away from the track.
+        if (!area) grid.current!.setPointerCapture(e.pointerId)
+        setArea(areaTo(e))
+      }
+      return
+    }
     const d = drag.current
     if (!d) return
     const { x, y } = pointAt(e)
@@ -198,10 +257,15 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     setPreview(d.result())
   }
 
-  const endDrag = () => {
+  const endDrag = (e: PointerEvent) => {
+    if (band.current) return endBand(e)
     const result = drag.current?.result?.()
     if (result) session.commit(result.song, { picked: result.picked })
-    else if (drag.current && !drag.current.result && drag.current.mode !== 'track') session.pick([drag.current.id])
+    else if (drag.current && !drag.current.result) {
+      const { id, mode } = drag.current
+      if (mode === 'track') session.selectTrack(session.state.song.tracks.findIndex((t) => t.id === id))
+      else session.pick([id])
+    }
     cancelDrag()
   }
 
@@ -223,7 +287,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     else void session.importFiles([...e.dataTransfer.files], track, startBar)
   }
 
-  /** Like a click in the empty part of a track: the next thing lands here. */
+  /** A right click: the next thing lands here. */
   const goTo = (e: MouseEvent, track: number) => {
     const { startBar } = placeOf(e)
     session.setSpot(track, startBar)
@@ -333,32 +397,24 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
         onPointerCancel={cancelDrag}
       >
         <div className="corner">
+          <button className="icon" aria-label="添加轨道" data-hint="添加轨道" onClick={() => session.addTrack()}>
+            <Plus size={16} />
+          </button>
           <button className="icon" aria-label="缩小" data-hint={`缩小时间线　-　或 ${MOD} 加滚轮`} onClick={() => zoomTo(zoom / ZOOM_STEP)}>
             <ZoomOut size={16} />
           </button>
           <button className="icon" aria-label="放大" data-hint={`放大时间线　+　或 ${MOD} 加滚轮`} onClick={() => zoomTo(zoom * ZOOM_STEP)}>
             <ZoomIn size={16} />
           </button>
-          <button className="plain" data-hint="显示整首歌　Z" onClick={zoomToSong}>
-            全曲
-          </button>
+          <GridChoice session={session} state={state} />
           <button
-            className="icon push"
+            className="icon"
             aria-label="自动化"
             aria-pressed={state.panels.automation}
             data-hint="自动化　A"
             onClick={() => session.setPanels({ automation: !state.panels.automation })}
           >
             <Spline size={16} />
-          </button>
-          <button
-            className="icon"
-            aria-label="自动滚屏"
-            aria-pressed={state.panels.follow}
-            data-hint="自动滚屏"
-            onClick={() => session.setPanels({ follow: !state.panels.follow })}
-          >
-            <ArrowRightToLine size={16} />
           </button>
         </div>
         <Ruler session={session} state={state} bars={bars} onMenu={setMenu} />
@@ -368,8 +424,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
             <div
               className="lane"
               style={{ width }}
-              data-hint="双击 新建片段　拖入 音频或 MIDI　右键 更多"
-              onPointerDown={(e) => e.button === 0 && e.target === e.currentTarget && goTo(e, i)}
+              data-hint="单击或拖动 选择　双击 新建片段　拖入 音频或 MIDI　右键 更多"
+              onPointerDown={(e) => e.target === e.currentTarget && beginBand(e)}
               onDoubleClick={(e) => {
                 if (e.target === e.currentTarget) {
                   session.setSpot(i, 1 + pointAt(e).x / zoom)
@@ -378,13 +434,10 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
               }}
               onContextMenu={(e) => e.target === e.currentTarget && openLaneMenu(e, i)}
             >
-              {i === state.track && picked.length === 0 && !state.effects && !proposal && target.kind === 'place' && (
-                <div className="spot" style={{ left: (target.startBar - 1) * zoom, width: target.bars * zoom - 1 }} />
+              {i === state.track && state.spot && !area && (
+                <div className="spot" style={{ left: (state.spot.startBar - 1) * zoom, width: state.spot.bars * zoom - 1 }} />
               )}
               {state.recording?.track === track.id && <div ref={take} className="take" style={{ left: (state.recording.startBar - 1) * zoom }} />}
-              {track.clips.length === 0 && !state.recording && (
-                <AddHere session={session} before={() => state.track !== i && session.setSpot(i, session.playhead)} />
-              )}
               {track.clips.map((clip) => (
                 <ClipView
                   key={clip.id}
@@ -421,12 +474,9 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
             </div>
           </div>
         ))}
-        <div className="more">
-          <button className="plain" onClick={() => session.addTrack()}>
-            添加轨道
-          </button>
-          {song.tracks.length === 0 && <AddHere session={session} />}
-        </div>
+        <div className="more" data-hint="双击 添加轨道" onPointerDown={beginBand} onDoubleClick={() => session.addTrack()} />
+        {area && <Area {...area} zoom={zoom} rows={song.tracks.length} isEmpty={clipsIn(area).length === 0} />}
+        {state.offering && state.spot && !proposal && !state.recording && !area && <AddHere session={session} style={offerAt(scroller.current!, state.track, state.spot.startBar, zoom)} />}
         <div className="track master">
           <MasterHead session={session} song={song} />
           {state.panels.automation && <div style={{ width }}>{lane(null, null)}</div>}
@@ -440,6 +490,28 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       {menu && <Menu {...menu} onClose={closeMenu} />}
     </main>
   )
+}
+
+/** While it is empty, whole bars on the first track. Otherwise a frame around the clips. */
+function Area({ from, to, top, bottom, zoom, rows, isEmpty }: Band & { zoom: number; rows: number; isEmpty: boolean }) {
+  if (isEmpty && top >= rows) return null
+  const [left, right] = isEmpty ? [Math.floor(from + 1e-9), Math.max(Math.floor(from + 1e-9) + 1, Math.ceil(to - 1e-9))] : [from, to]
+  const height = isEmpty ? ROW : (Math.min(bottom, rows - 1) - top + 1) * ROW
+  return <div className={isEmpty ? 'area' : 'area over'} style={{ left: HEADS + left * zoom, width: (right - left) * zoom, top: AXIS + top * ROW, height: height - 1 }} />
+}
+
+const OFFER = { width: 520, height: 38 }
+
+/** Below the place, or above it if there is no room, and always in sight. */
+function offerAt(view: HTMLElement, track: number, startBar: number, zoom: number) {
+  const row = AXIS + track * ROW
+  const below = row + ROW + 2
+  const isRoom = below + OFFER.height < view.scrollTop + view.clientHeight - MASTER_ROW
+  const most = view.scrollLeft + view.clientWidth - OFFER.width - 8
+  return {
+    left: Math.max(view.scrollLeft + HEADS + 4, Math.min(HEADS + (startBar - 1) * zoom, most)),
+    top: isRoom || track === 0 ? below : row - OFFER.height - 2,
+  }
 }
 
 /** Lies over the title of a clip. Enter keeps the name, Esc does not, and an empty one brings the default back. */

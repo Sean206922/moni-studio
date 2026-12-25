@@ -15,7 +15,7 @@ const settled = async () => {
 }
 const render = (id) => stat(path.join(song, 'renders', `${id}.wav`)).then((s) => s.mtimeMs)
 const code = (id) => readFile(path.join(song, 'blocks', `${id}.js`), 'utf8')
-/** How loud and how bright the last or the next so many seconds are. */
+/** How loud and how bright the next so many seconds are, and how loud their quietest tenth of a second. */
 const listen = (seconds) =>
   page.evaluate(async (seconds) => {
     recorded.length = 0
@@ -27,7 +27,10 @@ const listen = (seconds) =>
       steps += (all[i] - all[i - 1]) ** 2
       jump = Math.max(jump, Math.abs(all[i] - all[i - 1]))
     }
-    return { rms: Math.sqrt(sum / all.length), brightness: Math.sqrt(steps / sum), jump }
+    const tenth = Math.round(all.length / seconds / 10)
+    const parts = Array.from({ length: Math.floor(all.length / tenth) }, (_, i) => all.slice(i * tenth, (i + 1) * tenth))
+    const low = Math.min(...parts.map((part) => Math.sqrt(part.reduce((s, v) => s + v * v, 0) / part.length)))
+    return { low, rms: Math.sqrt(sum / all.length), brightness: Math.sqrt(steps / sum), jump }
   }, seconds)
 /** Takes a knob, moves it and says how long it takes until less than half of the sound is left. */
 const quieten = async (name, pixels) => {
@@ -78,6 +81,15 @@ try {
   await page.waitForTimeout(300)
   const again = await listen(2)
   assert.ok(Math.abs(again.rms / wav.rms - 1) < 0.25 && Math.abs(again.brightness / wav.brightness - 1) < 0.3, JSON.stringify({ wav, again }))
+  // Held notes are taken up anew with every turn, and must go on.
+  const turned = listen(1.5)
+  for (let i = 1; i <= 5; i++) {
+    await page.mouse.move(box.x + 20, box.y + 18 - i)
+    await page.waitForTimeout(250)
+  }
+  const louder = await turned
+  assert.ok(louder.low > wav.low * 0.7, JSON.stringify({ wav, louder }))
+  await page.mouse.move(box.x + 20, box.y + 18)
   await page.mouse.up()
   await settled()
   assert.equal(await render('chords'), rendered)

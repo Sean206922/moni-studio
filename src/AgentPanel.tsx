@@ -1,9 +1,9 @@
 import { Plug, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { MAX_BLOCK_BARS } from '../shared/song'
 import { agentCommand } from './api'
 import type { Entry } from './coauthor'
 import { titleOf } from './EditorPanel'
+import { mentionables, tagsOf, type Mentionable } from './mentions'
 import type { Session, SessionState } from './session'
 import { codeOf } from './treatment'
 
@@ -92,8 +92,26 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
   const [text, setText] = useState('')
   const [onlyThis, setOnlyThis] = useState(false)
   const [mode, setMode] = useState<'agent' | 'ask'>('agent')
+  const field = useRef<HTMLTextAreaElement>(null)
+  /** What stands behind an @ that is being typed, up to the cursor. */
+  const [query, setQuery] = useState<string | null>(null)
+  const [at, setAt] = useState(0)
   const { step, proposal, lines } = state.ai
   const { target } = session
+  const tags = tagsOf(session)
+  const found = query === null || proposal ? [] : mentionables(session).filter(({ label }) => label.toLowerCase().includes(query.toLowerCase())).slice(0, 8)
+  const look = ({ value, selectionStart }: HTMLTextAreaElement) => {
+    setQuery(/@([^\s@]*)$/.exec(value.slice(0, selectionStart))?.[1] ?? null)
+    setAt(0)
+  }
+  /** Selects it, so that the timeline shows the same as the tags. */
+  const mention = ({ add }: Mentionable) => {
+    const { value, selectionStart } = field.current!
+    const start = value.slice(0, selectionStart).lastIndexOf('@')
+    setText(value.slice(0, start) + value.slice(selectionStart))
+    setQuery(null)
+    add()
+  }
   const ids = target.kind === 'block' ? [target.id] : target.kind === 'blocks' ? target.ids : []
   const uses = target.kind === 'block' ? session.usesOf(target.clip.src) : 0
   const pointed = lines && target.kind === 'block' && lines.id === target.id ? lines : null
@@ -115,36 +133,28 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
     ? '继续修改'
     : mode === 'ask'
       ? '提问'
-      : ids.length > 1
-        ? `修改 ${ids.length} 个代码块`
-        : ids.length > 0
-        ? `修改 ${ids[0]}`
+      : ids.length > 0
+        ? `修改 ${tags.length === 1 ? tags[0]!.label : `${ids.length} 个代码块`}`
+        : target.kind === 'song'
+        ? '编写或修改　@ 引用轨道和代码块'
         : '描述新片段'
   return (
     <div className="ai-ask">
       <div className="ai-about">
-        <span className="target">{proposal ? `${titleOf(proposal)}  · 草稿` : target.kind === 'block' ? `${target.id}.js` : target.title}</span>
-        {!proposal && pointed && (
-          <span className="target">
-            第 {pointed.from} 到 {pointed.to} 行
-            <button aria-label="不带这几行" onClick={() => session.ai.pointAt(null)}>
-              <X size={12} />
-            </button>
-          </span>
-        )}
-        {!proposal && target.kind === 'place' && target.track && (
-          <select
-            aria-label="新片段的长度"
-            data-hint="新片段长度"
-            value={target.bars}
-            onChange={(e) => session.setTargetBars(Number(e.target.value))}
-          >
-            {Array.from({ length: MAX_BLOCK_BARS }, (_, i) => (
-              <option key={i} value={i + 1}>
-                {i + 1} 小节
-              </option>
+        {proposal ? (
+          <span className="target">{titleOf(proposal)}  · 草稿</span>
+        ) : (
+          <>
+            {tags.length === 0 && (
+              <span className="target whole" data-hint="没有选择时，范围是整首歌">
+                整首歌
+              </span>
+            )}
+            {tags.map(({ key, label, hue, remove }) => (
+              <Tag key={key} label={label} hue={hue} onRemove={remove} />
             ))}
-          </select>
+            {pointed && <Tag label={`第 ${pointed.from} 到 ${pointed.to} 行`} onRemove={() => session.ai.pointAt(null)} />}
+          </>
         )}
         {!proposal && uses > 1 && (
           <select
@@ -158,13 +168,51 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
           </select>
         )}
       </div>
+      {found.length > 0 && (
+        <div className="mentions" role="listbox" aria-label="引用">
+          {found.map((one, i) => (
+            <button
+              key={one.key}
+              role="option"
+              aria-selected={i === at}
+              // Before the field loses the focus.
+              onPointerDown={(e) => {
+                e.preventDefault()
+                mention(one)
+              }}
+            >
+              <i className={one.hue} />
+              {one.label}
+              <small>{one.kind}</small>
+            </button>
+          ))}
+        </div>
+      )}
       <textarea
+        ref={field}
         aria-label="对 Agent 说"
         rows={3}
         value={text}
         placeholder={obstacle ?? example}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value)
+          look(e.target)
+        }}
+        onSelect={(e) => query !== null && look(e.currentTarget)}
+        onBlur={() => setQuery(null)}
         onKeyDown={(e) => {
+          if (found.length > 0 && !e.nativeEvent.isComposing) {
+            const by = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+            if (by) {
+              e.preventDefault()
+              return setAt((at + by + found.length) % found.length)
+            }
+            if (e.key === 'Enter' || e.key === 'Tab') {
+              e.preventDefault()
+              return mention(found[at]!)
+            }
+            if (e.key === 'Escape') return setQuery(null)
+          }
           // Enter also confirms a word in Chinese input. That Enter must not send.
           if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
           e.preventDefault()
@@ -190,8 +238,35 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
   )
 }
 
+/** One part of the selection. The cross takes it out of the selection as well. */
+function Tag({ label, hue = '', onRemove }: { label: string; hue?: string; onRemove: () => void }) {
+  return (
+    <span className={`target tag ${hue}`}>
+      {label}
+      <button aria-label={`取消选择 ${label}`} data-hint="取消选择" onClick={onRemove}>
+        <X size={12} />
+      </button>
+    </span>
+  )
+}
+
 function KeyForm({ reason, unsent, onSave, onOther }: { reason: string; unsent: boolean; onSave: (key: string) => void; onOther?: () => void }) {
   const [key, setKey] = useState('')
+  const [isOpen, setOpen] = useState(false)
+  if (!isOpen && !unsent)
+    return (
+      <div className="ai-key ai-setup">
+        <p>{reason}</p>
+        <button className="plain" onClick={() => setOpen(true)}>
+          设置密钥
+        </button>
+        {onOther && (
+          <button className="plain" data-hint="使用套餐额度，不需要密钥" onClick={onOther}>
+            改用 Claude Code
+          </button>
+        )}
+      </div>
+    )
   return (
     <form
       className="ai-key"

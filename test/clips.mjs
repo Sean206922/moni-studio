@@ -75,6 +75,7 @@ try {
   await page.getByRole('button', { name: '包络', exact: true }).click()
   assert.equal(await page.getByRole('slider', { name: '起音' }).count(), 0)
   await page.reload()
+  await clip(0, 0).click()
   await page.locator('.device-title').first().waitFor()
   assert.equal(await page.getByRole('slider', { name: '起音' }).count(), 0)
   await page.keyboard.press('Control+b')

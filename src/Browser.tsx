@@ -51,8 +51,6 @@ function Group({ label, action, children }: { label: string; action?: ReactNode;
 
 function Songs({ session, name }: { session: Session; name: string }) {
   const [songs, setSongs] = useState<SongEntry[]>([])
-  const [naming, setNaming] = useState(false)
-  const [error, setError] = useState('')
   useEffect(() => {
     const load = () => void listSongs().then(setSongs, (e: Error) => session.tell(e.message, true))
     load()
@@ -61,55 +59,30 @@ function Songs({ session, name }: { session: Session; name: string }) {
     return () => removeEventListener('focus', load)
   }, [session])
 
-  const go = async (work: Promise<unknown>, failed: (message: string) => void) => {
+  const go = async (work: Promise<unknown>) => {
     try {
       await work
       location.assign('/')
     } catch (e) {
-      failed((e as Error).message)
+      session.tell((e as Error).message, true)
     }
-  }
-  const stop = () => {
-    setNaming(false)
-    setError('')
   }
   return (
     <Group
       label="歌曲"
       action={
-        <button className="icon" aria-label="新建歌曲" data-hint="新建歌曲" onClick={() => setNaming(true)}>
+        <button className="icon" aria-label="新建歌曲" data-hint="新建歌曲" onClick={() => void go(newSong())}>
           <Plus size={14} />
         </button>
       }
     >
-      {naming && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            const wanted = String(new FormData(e.currentTarget).get('name')).trim()
-            if (wanted) void go(newSong(wanted), setError)
-          }}
-        >
-          <input
-            name="name"
-            className="name"
-            aria-label="歌曲名称"
-            placeholder="歌曲名称"
-            autoFocus
-            maxLength={64}
-            onKeyDown={(e) => e.key === 'Escape' && stop()}
-            onBlur={(e) => e.target.value.trim() || stop()}
-          />
-          {error && <small role="alert">{error}</small>}
-        </form>
-      )}
       {songs.map(({ id, name: title, open, place, changed }) => (
         <button
           key={id}
           className="row"
           aria-current={open || undefined}
           data-hint={place ?? title}
-          onClick={() => open || void go(openSong(id), (message) => session.tell(message, true))}
+          onClick={() => open || void go(openSong(id))}
         >
           <Music size={14} />
           <span>{open ? name : title}</span>

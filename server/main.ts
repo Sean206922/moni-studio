@@ -15,7 +15,7 @@ const firstPort = Number(process.env.PORT ?? 4600)
 try {
   const library = await Library.open({
     folder: args.find((a) => !a.startsWith('--')),
-    fallback: path.join(root, 'demo-song'),
+    sample: path.join(root, 'demo-song'),
     songsDir: process.env.MUSIC_IDE_SONGS ?? path.join(homedir(), 'Music', 'music-ide'),
     settingsDir: path.join(homedir(), '.music-ide'),
   })

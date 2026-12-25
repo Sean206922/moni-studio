@@ -1,10 +1,13 @@
-import { Circle, Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Repeat, SkipBack, SlidersHorizontal, X } from 'lucide-react'
+import { Circle, Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Redo2, Repeat, SkipBack, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { secondsPerBar } from '../shared/song'
+import { copySong, newSong, renameSong } from './api'
 import { AgentPanel } from './AgentPanel'
 import { Browser } from './Browser'
 import { EditorPanel } from './EditorPanel'
 import { ExportDialog } from './ExportDialog'
+import { MenuBar, type DialogName } from './MenuBar'
+import { NameDialog } from './NameDialog'
 import { RecordDialog } from './RecordDialog'
 import { isTyping, MOD, nameOf } from './keys'
 import type { Session, SessionState } from './session'
@@ -36,7 +39,7 @@ export function App({ session }: { session: Session }) {
   const { panels, message } = state
   return (
     <div
-      className={`app${panels.browser ? '' : ' no-browser'}${panels.editor ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}`}
+      className={`app${panels.browser ? '' : ' no-browser'}${session.isEditorOpen ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}`}
       style={{ '--editor': `${panels.height}px` } as CSSProperties}
     >
       <TopBar session={session} state={state} />
@@ -59,6 +62,7 @@ export function App({ session }: { session: Session }) {
 
 function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void) | undefined {
   const { song, track, loop, panels } = session.state
+  const { isEditorOpen } = session
   const current = song.tracks[track]
   // On a fader or a knob the arrows belong to it, and in a menu every key belongs to the menu.
   if ((e.target as Element).closest?.('.menu') || (key.startsWith('Arrow') && (e.target as Element).matches?.('input'))) return
@@ -71,8 +75,12 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
     c: () => session.setLoop({ on: !loop.on }),
     m: () => current && session.changeTrack(track, { mute: !current.mute }),
     s: () => current && session.changeTrack(track, { solo: !current.solo }),
-    e: () => session.showPanel('editor', !panels.editor),
-    n: () => session.setPanels({ editor: true, notes: !panels.notes }),
+    e: () => session.showPanel('editor', !isEditorOpen),
+    n: () => {
+      session.showPanel('editor', true)
+      session.showTab(panels.tab === 'notes' ? 'code' : 'notes')
+    },
+    Escape: () => session.hasSelection && session.clearSelection(),
     a: () => session.setPanels({ automation: !panels.automation }),
     b: () => session.showPanel('knobs', !panels.knobs),
     r: () => session.reversePicked(),
@@ -115,8 +123,13 @@ function anywhere(session: Session, key: string): (() => void) | undefined {
 
 function TopBar({ session, state }: { session: Session; state: SessionState }) {
   const { song, loop, panels, playing, recording, tapped } = state
-  const [isExporting, setExporting] = useState(false)
-  const [isSettingUp, setSettingUp] = useState(false)
+  const [dialog, setDialog] = useState<DialogName | null>(null)
+  const close = () => setDialog(null)
+  /** The service has another song now, or the same one under another name. */
+  const goTo = async (work: Promise<unknown>) => {
+    await work
+    location.assign('/')
+  }
   return (
     <header className="top">
       <div className="views start">
@@ -129,7 +142,16 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         >
           <PanelLeft size={16} />
         </button>
-        <h1>{state.name}</h1>
+        <MenuBar session={session} state={state} onDialog={setDialog} onNew={() => void goTo(newSong()).catch((e: Error) => session.tell(e.message, true))} />
+        <button className="icon" aria-label="撤销" data-hint={`撤销　${MOD} Z`} disabled={!session.canUndo} onClick={() => session.undo()}>
+          <Undo2 size={16} />
+        </button>
+        <button className="icon" aria-label="重做" data-hint={`重做　${MOD} Y`} disabled={!session.canRedo} onClick={() => session.redo()}>
+          <Redo2 size={16} />
+        </button>
+        <h1 data-hint={state.canRename ? '双击重命名' : state.name} onDoubleClick={() => setDialog(state.canRename ? 'rename' : 'copy')}>
+          {state.name}
+        </h1>
       </div>
       <div className="transport" role="group" aria-label="走带">
         <button className="icon" aria-label="回到开头" data-hint="回到开头　Home" onClick={() => session.seekBar(1)}>
@@ -148,13 +170,14 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
           className="icon record"
           aria-label="录音"
           aria-pressed={recording !== null}
-          data-hint={recording ? '停止录音　F9' : '录音到当前轨道　F9'}
+          data-hint={recording ? '停止录音　F9' : '录音到当前轨道　F9　右键 录音设置'}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            if (!recording) setDialog('record')
+          }}
           onClick={() => void session.record()}
         >
           <Circle size={16} fill="currentColor" />
-        </button>
-        <button className="icon narrow" aria-label="录音设置" aria-haspopup="dialog" data-hint="录音设置　输入、预备拍、监听、延迟" disabled={recording !== null} onClick={() => setSettingUp(true)}>
-          <SlidersHorizontal size={14} />
         </button>
         <button
           className="icon loop"
@@ -186,9 +209,9 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         <button
           className="icon"
           aria-label="编辑器"
-          aria-pressed={panels.editor}
+          aria-pressed={session.isEditorOpen}
           data-hint="编辑器　E"
-          onClick={() => session.showPanel('editor', !panels.editor)}
+          onClick={() => session.showPanel('editor', !session.isEditorOpen)}
         >
           <PanelBottom size={16} />
         </button>
@@ -201,12 +224,11 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         >
           <PanelRight size={16} />
         </button>
-        <button className="plain" data-hint="导出混音或分轨" aria-haspopup="dialog" onClick={() => setExporting(true)}>
-          导出
-        </button>
       </div>
-      {isSettingUp && <RecordDialog session={session} state={state} onClose={() => setSettingUp(false)} />}
-      {isExporting && <ExportDialog session={session} state={state} onClose={() => setExporting(false)} />}
+      {dialog === 'record' && <RecordDialog session={session} state={state} onClose={close} />}
+      {dialog === 'export' && <ExportDialog session={session} state={state} onClose={close} />}
+      {dialog === 'rename' && <NameDialog title="重命名" name={state.name} action="重命名" onDone={(name) => session.whenSaved().then(() => goTo(renameSong(name)))} onClose={close} />}
+      {dialog === 'copy' && <NameDialog title="另存为" name={state.name} action="保存" onDone={(name) => session.whenSaved().then(() => goTo(copySong(name)))} onClose={close} />}
     </header>
   )
 }

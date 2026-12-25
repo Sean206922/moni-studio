@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { exportSong, openDemo, parseFile } from './browser.mjs'
+import { choose, exportSong, openDemo, parseFile } from './browser.mjs'
 
 /** Everything here is done with the mouse and keyboard, on a song at 120 bpm: a bar is 88200 samples. */
 const BAR = 88200
@@ -53,7 +53,7 @@ const kept = async (download) => {
   const file = await download
   return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) }
 }
-const download = (button) => kept(Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button }).click()]).then(([file]) => file))
+const download = (act) => kept(Promise.all([page.waitForEvent('download'), act()]).then(([file]) => file))
 const toBar = (bar) => page.locator('.ruler').click({ position: { x: (bar - 1) * 56 + 1, y: 12 } })
 const pcm16 = (samples) => {
   const wav = Buffer.alloc(44 + samples.length * 2)
@@ -184,7 +184,7 @@ try {
   step('a dropped WAV is stored untouched, and trims inside its own length')
 
   await clip(2, 1).click()
-  const exported = await download('导出代码块')
+  const exported = await download(() => choose(page, '文件', '导出代码块'))
   assert.equal(exported.name, 'pluck.wav')
   const filesBefore = await readdir(path.join(song, 'blocks'))
   await dropFiles([asFile('pluck.wav', exported.bytes)], 3, 10)

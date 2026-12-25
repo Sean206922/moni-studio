@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
-import { openDemo, parseFile } from './browser.mjs'
+import { choose, openDemo, parseFile } from './browser.mjs'
 
 /** Recording. The "microphone" hears what the page plays, so a take can be compared with the song itself. */
 const { page, url, song, errors, close } = await openDemo()
@@ -106,7 +106,7 @@ try {
   console.log(`    the loop through the browser takes ${late.toFixed(1)} ms`)
   assert.ok(late > -50 && late < 100, `${late}`)
 
-  await button('录音设置').click()
+  await choose(page, '走带', '录音设置')
   const dialog = page.getByRole('dialog', { name: '录音设置' })
   await dialog.getByText('自动补偿').waitFor()
   await dialog.getByLabel('额外补偿').fill('40')
@@ -168,7 +168,7 @@ try {
   await button('添加轨道').click()
   const meter = page.locator('.track:not(.master)').last().locator('.meter i').first()
   const level = async (isOn) => {
-    await button('录音设置').click()
+    await choose(page, '走带', '录音设置')
     await page.waitForFunction(() => Number(document.querySelector('.input-level i').dataset.place) > 0.9)
     await dialog.getByRole('checkbox').setChecked(isOn)
     await dialog.getByRole('button', { name: '完成' }).click()
