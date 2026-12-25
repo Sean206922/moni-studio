@@ -6,7 +6,7 @@ export default defineConfig(({ isSsrBuild }) => ({
   // The service ships as one file that needs nothing but Node.
   ssr: { noExternal: true },
   build: isSsrBuild
-    ? { target: 'node20', emptyOutDir: true }
+    ? { target: 'node20', emptyOutDir: true, outDir: 'dist/server', rollupOptions: { input: ['server/main.ts', 'server/mcp.ts'] } }
     : {
         outDir: 'dist/web',
         target: 'es2023',

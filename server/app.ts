@@ -5,6 +5,7 @@ import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
 import { isBlockId, parseSong } from '../shared/song'
 import { AiError, type Ai } from './ai'
+import { Bridge } from './bridge'
 import type { Library } from './library'
 import type { Project } from './project'
 
@@ -39,7 +40,8 @@ class HttpError extends Error {
  * The local service. Only the app page may use /api: it carries a token for its
  * song that no other page, the render room included, can read.
  */
-export function createApp(library: Library, webDir: string, ai: Ai) {
+export function createApp(library: Library, webDir: string, ai: Ai, mcpFile = '') {
+  const bridge = new Bridge()
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : e instanceof AiError ? 502 : 500
@@ -57,6 +59,12 @@ export function createApp(library: Library, webDir: string, ai: Ai) {
     const isRoom = ROOM_HOST.exec(host)?.[1] === String(port)
     if (isRoom ? !/^\/(room\.html|assets\/.+)$/.test(pathname) : host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
       throw new HttpError(403, 'forbidden')
+    if (pathname === '/agent') {
+      // Programs send no Origin. Pages always do, and none of them has any business here.
+      if (req.method !== 'POST' || req.headers.origin !== undefined || !isSame(req.headers['x-agent-token'], bridge.token)) throw new HttpError(403, 'forbidden')
+      const call = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
+      return send(res, 200, 'application/json', JSON.stringify(await bridge.ask(library.tokenOf(library.current), call)))
+    }
     if (pathname.startsWith('/api/')) {
       const project = projectOf(req)
       if (!project) throw new HttpError(403, 'forbidden')
@@ -66,11 +74,7 @@ export function createApp(library: Library, webDir: string, ai: Ai) {
   }
 
   function projectOf(req: IncomingMessage) {
-    const given = Buffer.from(String(req.headers['x-session-token'] ?? ''))
-    return library.byToken((token) => {
-      const wanted = Buffer.from(token)
-      return given.length === wanted.length && timingSafeEqual(given, wanted)
-    })
+    return library.byToken((token) => isSame(req.headers['x-session-token'], token))
   }
 
   async function api(project: Project, req: IncomingMessage, res: ServerResponse, route: string) {
@@ -101,6 +105,17 @@ export function createApp(library: Library, webDir: string, ai: Ai) {
       const cancelled = new AbortController()
       res.on('close', () => cancelled.abort())
       return json(await ai.reply(messages, cancelled.signal))
+    }
+    if (req.method === 'GET' && route === 'agent-command') return json({ command: `claude mcp add --scope user music-ide -- node "${mcpFile}"` })
+    if (req.method === 'GET' && route === 'agent-call') {
+      const gone = new AbortController()
+      res.on('close', () => gone.abort())
+      return json(await bridge.next(library.tokenOf(project), gone.signal))
+    }
+    if (req.method === 'POST' && route === 'agent-answer') {
+      const { id, ...answer } = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
+      bridge.answer(id, answer)
+      return json({})
     }
     if (id === undefined || !isBlockId(id) || route.split('/').length !== 2) throw new HttpError(404, 'not found')
     if (req.method === 'PUT' && kind === 'code') {
@@ -147,7 +162,12 @@ export function createApp(library: Library, webDir: string, ai: Ai) {
     return send(res, 200, type, content)
   }
 
-  return { server }
+  return { server, agentToken: bridge.token }
+}
+
+function isSame(given: unknown, wanted: string) {
+  const [a, b] = [Buffer.from(String(given ?? '')), Buffer.from(wanted)]
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 function send(res: ServerResponse, status: number, type: string, content: string | Uint8Array) {

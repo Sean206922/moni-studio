@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Ai } from './ai'
+import { AGENT_FILE } from './agentFile'
 import { createApp } from './app'
 import { Library } from './library'
 
@@ -17,7 +19,7 @@ try {
     songsDir: process.env.MUSIC_IDE_SONGS ?? path.join(homedir(), 'Music', 'music-ide'),
     settingsDir: path.join(homedir(), '.music-ide'),
   })
-  const { server } = createApp(library, path.join(root, 'dist', 'web'), new Ai())
+  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), new Ai(), path.join(root, 'dist', 'server', 'mcp.js'))
   let port = firstPort
   server.on('error', (e: NodeJS.ErrnoException) => {
     if (e.code !== 'EADDRINUSE' || port >= firstPort + 20) throw e
@@ -25,6 +27,7 @@ try {
   })
   server.on('listening', () => {
     const url = `http://localhost:${port}/`
+    void announce(port, agentToken).catch(() => console.error('外部 Agent 无法连接：没有写入 agent.json'))
     console.log(`工程：${library.current.dir}\n打开：${url}\n关掉这个窗口就会停止。`)
     if (!args.includes('--no-open')) openBrowser(url)
   })
@@ -32,6 +35,12 @@ try {
 } catch (e) {
   console.error((e as Error).message)
   process.exitCode = 1
+}
+
+/** Of several apps, the one that was started last is the one that agents reach. */
+async function announce(port: number, token: string) {
+  await mkdir(path.dirname(AGENT_FILE), { recursive: true, mode: 0o700 })
+  await writeFile(AGENT_FILE, JSON.stringify({ port, token }), { mode: 0o600 })
 }
 
 function openBrowser(url: string) {

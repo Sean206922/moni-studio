@@ -392,6 +392,10 @@ button { border: 0; background: none; cursor: pointer; }
 .ai-user { padding-left: 9px; border-left: 2px solid var(--quiet); }
 .ai-error { color: var(--bad); }
 .ai-key { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 6px; background: var(--page); }
+.ai-bar { gap: 6px; }
+.ai-bar svg { display: block; }
+.ai-connect { flex: none; margin: 12px 12px 0; }
+.ai-connect code { padding: 6px 8px; border-radius: 4px; background: var(--line); font: 12px ui-monospace, 'Cascadia Code', Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
 .ai-key input { width: 100%; margin-top: 4px; padding: 6px 8px; border: 0; border-radius: 4px; background: var(--line); }
 .ab { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-radius: 4px; overflow: hidden; }
 .ab button { padding: 6px; background: var(--raised); color: var(--quiet); }

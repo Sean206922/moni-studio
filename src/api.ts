@@ -1,3 +1,4 @@
+import type { AgentAnswer, AgentCall } from '../shared/agent'
 import type { SongEntry } from '../server/library'
 import type { ProjectSnapshot } from '../server/project'
 import type { AiReply, Conversation } from '../shared/ai'
@@ -46,3 +47,7 @@ export const hasAiKey = async (): Promise<boolean> => (await (await call('GET', 
 export const saveAiKey = (key: string) => call('PUT', 'ai-key', key)
 export const askAi = async (messages: Conversation, signal: AbortSignal): Promise<AiReply> =>
   (await call('POST', 'ai', JSON.stringify(messages), signal)).json()
+export const agentCommand = async (): Promise<string> => (await (await call('GET', 'agent-command')).json()).command
+/** Waits a while for something to do. */
+export const nextAgentCall = async (signal: AbortSignal): Promise<(AgentCall & { id: string }) | null> => (await call('GET', 'agent-call', undefined, signal)).json()
+export const answerAgent = (id: string, answer: AgentAnswer) => call('POST', 'agent-answer', JSON.stringify({ id, ...answer }))

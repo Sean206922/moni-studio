@@ -1,6 +1,7 @@
-import { X } from 'lucide-react'
+import { Plug, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { MAX_BLOCK_BARS } from '../shared/song'
+import { agentCommand } from './api'
 import type { Entry } from './coauthor'
 import { titleOf } from './EditorPanel'
 import type { Session, SessionState } from './session'
@@ -8,6 +9,7 @@ import { codeOf } from './treatment'
 
 export function AgentPanel({ session, state }: { session: Session; state: SessionState }) {
   const { log, step, needsKey, proposal, unsent } = state.ai
+  const [isConnecting, setIsConnecting] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     end.current!.scrollIntoView({ block: 'end' })
@@ -17,12 +19,16 @@ export function AgentPanel({ session, state }: { session: Session; state: Sessio
     <aside className="ai" aria-label="Agent" hidden={!state.panels.agent}>
       <div className="ai-bar">
         <strong>Agent</strong>
+        <button className="plain push" aria-label="连接外部 Agent" aria-expanded={isConnecting} data-hint="连接 Claude Code　使用套餐额度" onClick={() => setIsConnecting(!isConnecting)}>
+          <Plug size={14} />
+        </button>
         {log.length > 0 && (
           <button className="plain" onClick={() => session.ai.startOver()}>
             新对话
           </button>
         )}
       </div>
+      {isConnecting && <Connect session={session} />}
       <div className="ai-log">
         {log.map((entry, i) => (
           <LogEntry key={i} entry={entry} session={session} state={state} />
@@ -35,11 +41,29 @@ export function AgentPanel({ session, state }: { session: Session; state: Sessio
             </button>
           </p>
         )}
-        {needsKey && <KeyForm reason={needsKey} unsent={unsent} onSave={(key) => session.ai.setKey(key)} />}
+        {needsKey && <KeyForm reason={needsKey} unsent={unsent} onSave={(key) => session.ai.setKey(key)} onOther={isConnecting ? undefined : () => setIsConnecting(true)} />}
         <div ref={end} />
       </div>
       <Ask session={session} state={state} />
     </aside>
+  )
+}
+
+/** For people who would rather use the agent that they have already. */
+function Connect({ session }: { session: Session }) {
+  const [command, setCommand] = useState('')
+  useEffect(() => {
+    agentCommand().then(setCommand, (e: Error) => session.tell(e.message))
+  }, [session])
+  return (
+    <div className="ai-key ai-connect">
+      <p>连接 Claude Code</p>
+      <code>{command}</code>
+      <small>在终端运行一次，再重开 Claude Code。草稿仍在这里试听和接受</small>
+      <button className="apply" disabled={!command} onClick={() => navigator.clipboard.writeText(command).then(() => session.tell('已复制'), () => session.tell('无法复制，请手动选中'))}>
+        复制命令
+      </button>
+    </div>
   )
 }
 
@@ -50,7 +74,7 @@ function LogEntry({ entry, session, state }: { entry: Entry; session: Session; s
     !state.ai.proposal &&
     accepted.codes.every(({ id, after }) => id in state.song.blocks && state.blocks[id]!.code === after && state.blocks[id]!.draft === after) &&
     accepted.edits.every((edit) => codeOf(state.song, edit) === edit.after) &&
-    (accepted.edits.length > 0 || accepted.codes.some(({ before }) => before !== null) || state.song.tracks.some((t) => t.clips.some((c) => c.id === accepted.clip)))
+    (accepted.edits.length > 0 || accepted.codes.some(({ before }) => before !== null) || state.song.tracks.some((t) => t.clips.some((c) => accepted.clips.includes(c.id))))
   return (
     <div className={`ai-${entry.from}`} role={entry.from === 'error' ? 'alert' : undefined}>
       {title && <span className="target">{title}</span>}
@@ -166,7 +190,7 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
   )
 }
 
-function KeyForm({ reason, unsent, onSave }: { reason: string; unsent: boolean; onSave: (key: string) => void }) {
+function KeyForm({ reason, unsent, onSave, onOther }: { reason: string; unsent: boolean; onSave: (key: string) => void; onOther?: () => void }) {
   const [key, setKey] = useState('')
   return (
     <form
@@ -186,6 +210,11 @@ function KeyForm({ reason, unsent, onSave }: { reason: string; unsent: boolean; 
       <button className="apply" disabled={!key.trim()}>
         {unsent ? '保存并发送' : '保存'}
       </button>
+      {onOther && (
+        <button type="button" className="plain" data-hint="使用套餐额度，不需要密钥" onClick={onOther}>
+          改用 Claude Code
+        </button>
+      )}
     </form>
   )
 }

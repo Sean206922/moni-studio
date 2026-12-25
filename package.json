@@ -1,14 +1,14 @@
 {
   "name": "music-ide",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "scripts": {
-    "build": "tsc --noEmit && vite build && vite build --ssr server/main.ts --outDir dist/server",
+    "build": "tsc --noEmit && vite build && vite build --ssr",
     "start": "node dist/server/main.js",
     "test": "vitest run",
-    "test:e2e": "node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs && node test/mix.mjs && node test/arranging.mjs && node test/roll.mjs && node test/rides.mjs && node test/warp.mjs && node test/record.mjs"
+    "test:e2e": "node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs && node test/mix.mjs && node test/arranging.mjs && node test/roll.mjs && node test/rides.mjs && node test/warp.mjs && node test/record.mjs && node test/outside.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
@@ -21,6 +21,7 @@
     "@codemirror/view": "^6.44.4",
     "@lezer/common": "^1.5.7",
     "@lezer/javascript": "^1.5.8",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@strudel/core": "^1.3.0",
     "@strudel/mini": "^1.3.0",
     "@strudel/tonal": "^1.3.0",
@@ -30,7 +31,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "signalsmith-stretch": "^1.3.2",
-    "superdough": "^1.4.0"
+    "superdough": "^1.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

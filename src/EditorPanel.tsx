@@ -317,7 +317,7 @@ export function titleOf({ drafts, edits }: Proposal): string {
 function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean; session: Session }) {
   const { drafts, edits, task, hearing, louder } = proposal
   const changes = [
-    ...drafts.map(({ id, piece, block }) => ({ id, title: id, before: piece.before ?? '', after: block.recipe.code, kind: piece.before === null ? '新片段' : task.isNew ? '仅此片段' : '草稿' })),
+    ...drafts.map(({ id, piece, block }) => ({ id, title: id, before: piece.before ?? '', after: block.recipe.code, kind: piece.before === null ? '新片段' : piece.isNew ? '仅此片段' : '草稿' })),
     ...edits.map(({ id, title, before, after }) => ({ id, title, before, after, kind: '草稿' })),
   ]
   const [open, setOpen] = useState(changes[0]!.id)

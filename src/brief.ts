@@ -2,7 +2,7 @@ import { blockIdOf, type Song } from '../shared/song'
 import type { Measurement } from './loudness'
 import { toFile } from './treatment'
 
-export type Outcome = '接受了' | '拒绝了' | '没有接受，要求接着这份草稿改'
+export type Outcome = '接受了' | '拒绝了' | '没有接受，要求接着这份草稿改' | '还没有决定，草稿已经算在下面的内容里'
 
 /** Numbers that catch mistakes. They say nothing about whether it sounds good. */
 export function report({ lufs, peakDb, silentBars }: Measurement) {
@@ -24,7 +24,8 @@ interface Situation {
   codeOf: (id: string) => string
   loudnessOf: (id: string) => number | undefined
   lastOutcome: Outcome | null
-  request: string
+  /** Left out for an agent that hears from the user elsewhere. */
+  request?: string
 }
 
 /** Lines that the user points at, counted from 1. */
@@ -52,14 +53,14 @@ export function brief({ song, audio, startBar, bars, blocks, track, codeOf, loud
     `<song.json>\n${JSON.stringify(toFile(song), forReading)}\n</song.json>`,
     audio.length > 0 && `<audio>${audio.join('、')}</audio>`,
     ...others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`),
-    blocks.length === 0 && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
+    blocks.length === 0 && track !== undefined && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
     ...blocks.flatMap(({ id, bars, code, lines, like, error }) => [
       `<selected_block id="${id}" bars="${bars}">\n${code}\n</selected_block>`,
       lines && `用户指着第 ${lines.from} 到 ${lines.to} 行：\n${code.split('\n').slice(lines.from - 1, lines.to).join('\n')}`,
       like && `这一块现在的声音：${report(like)}`,
       error && `这一块现在渲染报错：${error}`,
     ]),
-    `<request>\n${request}\n</request>`,
+    request !== undefined && `<request>\n${request}\n</request>`,
   ]
     .filter(Boolean)
     .join('\n\n')
