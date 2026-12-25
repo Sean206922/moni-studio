@@ -5,6 +5,7 @@ import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { AGENT_FILE } from '../server/agentFile'
+import { chosenHome } from '../server/places'
 
 /** The program as a window of its own. The same service and the same pages as in the browser, so there is one kind of song. */
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -16,6 +17,8 @@ const SAVE_TIME = 3000
 let service: UtilityProcess | null = null
 let window: BrowserWindow | null = null
 let isQuitting = false
+
+if (!app.commandLine.hasSwitch('user-data-dir')) keepDataWithSongs()
 
 // Songs, sizes and the last saved state belong to one running program.
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -31,6 +34,16 @@ else {
     void stopService().then(() => app.quit())
   })
   void app.whenReady().then(start)
+}
+
+/** What Chromium stores can get large. A choice that cannot be read is reported by the service. */
+function keepDataWithSongs() {
+  try {
+    const home = chosenHome()
+    if (home) app.setPath('userData', path.join(home, 'data'))
+  } catch {
+    // The usual place does for the message.
+  }
 }
 
 async function start() {

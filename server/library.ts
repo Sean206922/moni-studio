@@ -32,7 +32,13 @@ export class Library {
 
   /** `folder` is what the user asked for. Without it, there is a blank song, and `sample` stays in the list. */
   static async open({ folder, sample, songsDir, settingsDir }: { folder?: string; sample: string; songsDir: string; settingsDir: string }) {
-    const project = folder ? await Project.open(folder) : await blankIn(songsDir).catch(() => Project.open(sample))
+    const project = folder ? await Project.open(folder) : await blankIn(songsDir).catch(async (e) => {
+      // The desktop program has no sample. Opening it anyway would make a song inside the program's own folder.
+      await stat(sample).catch(() => {
+        throw e
+      })
+      return Project.open(sample)
+    })
     const extra = new Set([path.resolve(sample), project.dir])
     return new Library(songsDir, await secretIn(settingsDir), extra, new Set([project]), project)
   }

@@ -1,6 +1,6 @@
 {
   "name": "music-ide",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "music-ide",
   "author": "music-ide",
   "main": "dist/server/desktop.js",
@@ -79,6 +79,7 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
+      "include": "desktop/installer.nsh",
       "deleteAppDataOnUninstall": false,
       "language": "2052"
     }

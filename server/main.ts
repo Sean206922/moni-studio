@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Ai } from './ai'
@@ -8,6 +7,7 @@ import { AGENT_FILE } from './agentFile'
 import { createApp } from './app'
 import { ClaudeCode } from './claudeCode'
 import { Library } from './library'
+import { chosenHome, SETTINGS_DIR, songsIn } from './places'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const args = process.argv.slice(2)
@@ -23,8 +23,8 @@ try {
   const library = await Library.open({
     folder: args.find((a) => !a.startsWith('--')),
     sample: path.join(root, 'demo-song'),
-    songsDir: process.env.MUSIC_IDE_SONGS ?? path.join(homedir(), 'Music', 'music-ide'),
-    settingsDir: path.join(homedir(), '.music-ide'),
+    songsDir: process.env.MUSIC_IDE_SONGS ?? songsIn(chosenHome()),
+    settingsDir: SETTINGS_DIR,
   })
   const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), new Ai(), new ClaudeCode(), path.join(root, 'dist', 'server', 'mcp.js'))
   let port = firstPort
