@@ -49,10 +49,26 @@ try {
   await page.keyboard.press('Space')
 
   const url = page.url()
+  await page.locator('.status').getByText('已保存').waitFor()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer())
+  await new Promise((done) => setTimeout(done, 1500))
+  // A page that crashed stays lost for Playwright, so this asks the window itself.
+  const seen = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript("document.querySelectorAll('.clip').length + document.querySelector('.status').innerText"))
+  assert.match(await seen(), /^1[^]*已保存/)
+  step('after a crash the window opens the same song again')
+
   assert.equal(await isThere(url), true)
   // Closed right after a change: it must still arrive.
-  await page.getByLabel(/速度/).first().fill('137')
-  await page.keyboard.press('Enter')
+  await app.evaluate(({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0]
+    return webContents.executeJavaScript("document.querySelector('.tempo input').focus(); document.querySelector('.tempo input').select()").then(async () => {
+      webContents.insertText('137')
+      webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+      webContents.sendInputEvent({ type: 'char', keyCode: 'Enter' })
+      webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+      await new Promise((done) => setTimeout(done, 100))
+    })
+  })
   const gone = app.waitForEvent('close')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
   await gone

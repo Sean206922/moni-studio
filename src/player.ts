@@ -62,7 +62,15 @@ export class Player {
     this.live = new Live(context)
     this.metronome = new Metronome(context)
     this.setSong(song)
+    // The sound device was taken away or failed. Without this the page would show a song that runs and is not heard.
+    context.addEventListener('error', () => {
+      this.pause()
+      this.onLost()
+    })
   }
+
+  /** Called when the sound device fails. The song is paused by then. */
+  onLost = () => {}
 
   static async create(song: Song, sounds: ReadonlyMap<string, AudioBuffer>) {
     const context = new AudioContext({ sampleRate: 44100 })

@@ -141,6 +141,7 @@ function open(url: string) {
   own.on('close', () => rememberWindow(own))
   own.on('closed', () => (window = null))
   waitForSaving(own)
+  comeBack(own)
   void own.loadURL(url)
 }
 
@@ -154,6 +155,19 @@ function waitForSaving(own: BrowserWindow) {
     const answer = dialog.showMessageBoxSync(own, { type: 'warning', message: '还有没完成的内容', detail: '可能是没保存的修改、没应用的代码、正在录的音，或正在工作的 Agent。现在关闭会丢失它们。', buttons: ['取消', '仍然关闭'], defaultId: 0, cancelId: 0, noLink: true })
     if (answer === 1) e.preventDefault()
     else isQuitting = false
+  })
+}
+
+/** If the page crashes, it opens again with the same song and conversation: all of that is on the disk as soon as it happens. */
+function comeBack(own: BrowserWindow) {
+  let last = 0
+  own.webContents.on('render-process-gone', (_, { reason }) => {
+    if (reason === 'clean-exit' || isQuitting) return
+    console.error(`page gone: ${reason}`)
+    const isAgain = Date.now() - last < 30_000
+    last = Date.now()
+    if (isAgain && dialog.showMessageBoxSync(own, { type: 'error', message: '页面又停止了', detail: '歌曲已保存。', buttons: ['重新打开', '退出'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return own.destroy()
+    own.webContents.reload()
   })
 }
 

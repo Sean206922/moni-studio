@@ -293,6 +293,10 @@ export class Session {
       if (recipe && isFresh(recipe, code, song.bpm, song.blocks[id]!.bars)) void session.useStoredSound(id, recipe)
       else session.queue(id)
     }
+    session.player.onLost = () => {
+      session.update({ playing: false })
+      session.tell('声音设备出错，已暂停。请重新播放', true)
+    }
     void session.ai.prepare()
     const wanted = sessionStorage.getItem(CHAT_KEY)
     sessionStorage.removeItem(CHAT_KEY)
