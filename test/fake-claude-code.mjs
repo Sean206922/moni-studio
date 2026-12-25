@@ -17,7 +17,7 @@ export async function fakeClaudeCode({ signedIn = true } = {}) {
   await writeFile(file('signed-in'), String(signedIn))
   return {
     dir,
-    /** What the next runs do: calls of tools as [name, input], waits as numbers, and at last the answer. */
+    /** What the next runs do: calls of tools as [name, input], thinking as milliseconds, pauses in an answer as negative ones, words of an answer, and at last the answer. */
     plan: (...runs) => writeFile(file('runs.json'), JSON.stringify(runs)),
     runs: async () => (await readFile(file('log'), 'utf8').catch(() => '')).split('\n').filter(Boolean).map((line) => JSON.parse(line)),
   }

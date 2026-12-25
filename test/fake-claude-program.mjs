@@ -11,8 +11,10 @@ export default async function program(dir) {
     console.log(JSON.stringify({ type: 'result', is_error: false, session_id: 'session-1', ...result }))
     process.exit(result.is_error ? 1 : 0)
   }
-  if (args[0] === 'auth' && args[1] === 'status') return console.log(JSON.stringify({ loggedIn: isSignedIn }, null, 2))
-  if (args[0] === 'auth') return wait(500).then(() => writeFile(`${dir}/signed-in`, 'true'))
+  // With the settings of this user it takes another service for a sign-in.
+  const isPlain = args[args.indexOf('--setting-sources') + 1] === ''
+  if (args.includes('status')) return console.log(JSON.stringify({ loggedIn: isSignedIn || !isPlain }, null, 2))
+  if (args.includes('login')) return wait(500).then(() => writeFile(`${dir}/signed-in`, 'true'))
 
   let prompt = ''
   for await (const chunk of process.stdin) prompt += chunk
@@ -39,9 +41,17 @@ export default async function program(dir) {
     })
   await send('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } })
   server.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+  const say = (message) => console.log(JSON.stringify(message))
+  const event = (event) => say({ type: 'stream_event', event })
+  say({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-6' })
   const answer = steps.pop()
+  let isAnswering = false
   for (const step of steps) {
-    if (typeof step === 'number') await wait(step)
+    if (!isAnswering || Array.isArray(step) || step > 0)
+      event({ type: 'content_block_start', index: 0, content_block: typeof step === 'string' ? { type: 'text', text: '' } : Array.isArray(step) ? { type: 'tool_use', id: 't', name: `mcp__music-ide__${step[0]}`, input: {} } : { type: 'thinking', thinking: '' } })
+    isAnswering = typeof step === 'string' || step < 0
+    if (typeof step === 'number') await wait(Math.abs(step))
+    else if (typeof step === 'string') event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: step } })
     else answers.push(await send('tools/call', { name: step[0], arguments: step[1] }))
   }
   await log()

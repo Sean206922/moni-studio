@@ -1,7 +1,8 @@
-import { Plug, X } from 'lucide-react'
+import { Check, LoaderCircle, Plug, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { agentCommand } from './api'
-import type { Entry } from './coauthor'
+import { MODELS, type ModelName } from '../shared/ai'
+import type { Entry, Run, Source, Step } from './coauthor'
 import { titleOf } from './EditorPanel'
 import { mentionables, tagsOf, type Mentionable } from './mentions'
 import type { Session, SessionState } from './session'
@@ -33,15 +34,8 @@ export function AgentPanel({ session, state }: { session: Session; state: Sessio
         {log.map((entry, i) => (
           <LogEntry key={i} entry={entry} session={session} state={state} />
         ))}
-        {step && (
-          <p className="ai-step" role="status">
-            {step.text}
-            <button className="plain" onClick={() => session.ai.cancel()}>
-              停止
-            </button>
-          </p>
-        )}
-        {needs?.what === 'key' && <KeyForm reason={needs.reason} unsent={unsent} onSave={(key) => session.ai.setKey(key)} onOther={() => void session.ai.setSource('claude-code')} />}
+        {step && <Working step={step} />}
+        {needs?.what === 'key' && <KeyForm reason={needs.reason} unsent={unsent} onSave={(key) => session.ai.setKey(key)} onOther={() => void session.ai.choose('claude-code')} />}
         {needs && needs.what !== 'key' && <CodeSetup session={session} needs={needs} />}
         <div ref={end} />
       </div>
@@ -49,6 +43,53 @@ export function AgentPanel({ session, state }: { session: Session; state: Sessio
     </aside>
   )
 }
+
+/** What has been done, what is being done, and the answer as it comes. */
+function Working({ step: { text, since, did, answer } }: { step: Step }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <div className="ai-step">
+      <Done did={did} />
+      {answer && <p className="ai-answer">{answer}</p>}
+      <div role="status">
+        <LoaderCircle size={13} className="turning" />
+        {text}
+        <time>{Math.max(0, Math.floor((now - since) / 1000))} 秒</time>
+      </div>
+    </div>
+  )
+}
+
+const Done = ({ did }: { did: string[] }) =>
+  did.map((what, i) => (
+    <div key={i}>
+      {what.endsWith('重写') ? <X size={13} /> : <Check size={13} />}
+      {what}
+    </div>
+  ))
+
+/** One line about a finished request. The steps are behind it. */
+function RunLine({ run: { did, seconds, model } }: { run: Run }) {
+  const line = [model && modelName(model), `${seconds} 秒`, did.length > 0 && `${did.length} 步`].filter(Boolean).join(' · ')
+  if (did.length === 0) return <small>{line}</small>
+  return (
+    <details className="ai-run">
+      <summary>{line}</summary>
+      <Done did={did} />
+    </details>
+  )
+}
+
+/** `claude-sonnet-5-6` as people say it. */
+function modelName(id: string) {
+  const [, family = '', version = ''] = /^claude-([a-z]+)-(\d+(?:-\d)?)(?!\d)/.exec(id) ?? []
+  return family ? `${capital(family)} ${version.replace('-', '.')}` : id
+}
+const capital = (word: string) => word[0]!.toUpperCase() + word.slice(1)
 
 /** For people who would rather use the agent that they have already. */
 function Connect({ session }: { session: Session }) {
@@ -80,6 +121,7 @@ function LogEntry({ entry, session, state }: { entry: Entry; session: Session; s
     <div className={`ai-${entry.from}`} role={entry.from === 'error' ? 'alert' : undefined}>
       {title && <span className="target">{title}</span>}
       <p>{entry.text}</p>
+      {entry.run && <RunLine run={entry.run} />}
       {canTakeBack && (
         <button className="plain" onClick={() => session.ai.takeBack(accepted)}>
           还原
@@ -233,19 +275,41 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
           <option value="ask">Ask</option>
         </select>
         <select
-          aria-label="由谁回答"
-          data-hint="Claude Code 使用套餐额度　API 密钥按用量计费"
-          value={state.ai.source}
+          aria-label="模型"
+          data-hint="套餐额度通过 Claude Code 使用　API 密钥按用量计费　Fable 可能在套餐外计费"
+          value={`${state.ai.source}/${state.ai.source === 'key' ? (state.ai.model ?? 'opus') : (state.ai.model ?? '')}`}
           disabled={step !== null}
-          onChange={(e) => void session.ai.setSource(e.target.value as typeof state.ai.source)}
+          onChange={(e) => {
+            const [source, model] = e.target.value.split('/')
+            void session.ai.choose(source as Source, (model || null) as ModelName | null)
+          }}
         >
-          <option value="claude-code">Claude Code</option>
-          <option value="key">API 密钥</option>
+          <optgroup label="Claude 套餐">
+            <option value="claude-code/">默认模型</option>
+            {MODELS.map((model) => (
+              <option key={model} value={`claude-code/${model}`}>
+                {capital(model)}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="API 密钥">
+            {MODELS.map((model) => (
+              <option key={model} value={`key/${model}`}>
+                {capital(model)} · API
+              </option>
+            ))}
+          </optgroup>
         </select>
         <small>{text.trim() && obstacle}</small>
-        <button className="apply" disabled={step !== null || obstacle !== null || !text.trim()} onClick={send}>
-          发送 <kbd>Enter</kbd>
-        </button>
+        {step ? (
+          <button className="plain" data-hint="停止这次请求" onClick={() => session.ai.cancel()}>
+            <Square size={11} fill="currentColor" /> 停止
+          </button>
+        ) : (
+          <button className="apply" disabled={obstacle !== null || !text.trim()} onClick={send}>
+            发送 <kbd>Enter</kbd>
+          </button>
+        )}
       </div>
     </div>
   )
@@ -277,12 +341,12 @@ function CodeSetup({ session, needs }: { session: Session; needs: NonNullable<Se
           <a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noreferrer">
             安装
           </a>
-          <button className="plain" onClick={() => void session.ai.setSource('claude-code')}>
+          <button className="plain" onClick={() => void session.ai.choose('claude-code')}>
             重新检查
           </button>
         </>
       )}
-      <button className="plain" data-hint="按用量计费" onClick={() => void session.ai.setSource('key')}>
+      <button className="plain" data-hint="按用量计费" onClick={() => void session.ai.choose('key')}>
         改用 API 密钥
       </button>
     </div>

@@ -2,11 +2,17 @@ import Anthropic from '@anthropic-ai/sdk'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import type { AiReply, Conversation, Needs } from '../shared/ai'
+import type { AiReply, AiRequest, ModelName, Needs, Progress } from '../shared/ai'
 import { CODE, TREATMENT } from './guide'
+import { progressOf } from './progress'
 
 /** The only file that knows which company's model is used. */
-const MODEL = 'claude-opus-5-6'
+const MODEL_IDS: Record<ModelName, string> = {
+  opus: 'claude-opus-5-6',
+  sonnet: 'claude-sonnet-5-6',
+  haiku: 'claude-haiku-5-5',
+  fable: 'claude-fable-5-2',
+}
 
 const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上的每个音频块是一段 Strudel 代码渲染出来的声音。请求里有 <selected_block> 时，你改这一块；有好几个 <selected_block> 时，你一次改这一批；有 <new_clip> 时，你在那条轨道的那几个小节新写一块；有 <whole_song /> 时，用户没有选中任何地方，范围是整首歌。用户要的只是轨道或片段的处理时，不用写块。块的代码写好就用 try_draft 试渲染。用户会放进整首歌里对比试听，再决定要不要。你的草稿在用户接受之前不会写进工程。
 
@@ -125,27 +131,30 @@ export class Ai {
     return Boolean(ANTHROPIC_API_KEY || ANTHROPIC_AUTH_TOKEN || (await readFile(this.keyFile, 'utf8').catch(() => '')))
   }
 
-  async reply(messages: Conversation, signal: AbortSignal): Promise<AiReply> {
+  async reply({ messages, model }: AiRequest, signal: AbortSignal, report: (progress: Progress) => void = () => {}): Promise<AiReply> {
     const apiKey = await readFile(this.keyFile, 'utf8').catch(() => '')
     try {
       // Without a key of our own, the SDK looks for ANTHROPIC_API_KEY or an `ant auth login`.
       const client = new Anthropic(apiKey ? { apiKey } : {})
-      const { content, stop_reason } = await client.beta.messages
-        .stream(
-          {
-            model: MODEL,
-            max_tokens: 32_000,
-            output_config: { effort: 'medium' },
-            cache_control: { type: 'ephemeral' },
-            betas: ['server-side-fallback-2026-07-01'],
-            fallbacks: 'default',
-            system: SYSTEM,
-            tools: TOOLS,
-            messages,
-          },
-          { signal },
-        )
-        .finalMessage()
+      const stream = client.beta.messages.stream(
+        {
+          model: MODEL_IDS[model],
+          max_tokens: 32_000,
+          output_config: { effort: 'medium' },
+          cache_control: { type: 'ephemeral' },
+          // Haiku has none.
+          ...(model !== 'haiku' && { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
+          system: SYSTEM,
+          tools: TOOLS,
+          messages,
+        },
+        { signal },
+      )
+      stream.on('streamEvent', (event) => {
+        const progress = progressOf(event)
+        if (progress) report(progress)
+      })
+      const { content, stop_reason } = await stream.finalMessage()
       return { content, stop_reason }
     } catch (e) {
       throw explain(e)

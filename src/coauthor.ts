@@ -1,6 +1,6 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
 import { OWN_AGENT, type AgentCall } from '../shared/agent'
-import type { Needs } from '../shared/ai'
+import { isModel, type ModelName, type Needs, type Progress } from '../shared/ai'
 import { askAi, askClaudeCode, claudeCodeState, hasAiKey, NotReady, saveAiKey, signInToClaudeCode } from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
@@ -65,9 +65,11 @@ export interface Proposal {
 export interface AiState {
   log: Entry[]
   /** What the AI is doing right now, and to what. */
-  step: { title: string; text: string } | null
+  step: Step | null
   /** Who answers: the user's own Claude Code, or the API with a key. */
   source: Source
+  /** Null for the one that the user has set in Claude Code. */
+  model: ModelName | null
   /** What the user has to do first, or null. */
   needs: { what: Needs; reason: string; isSigningIn?: boolean } | null
   /** Whether a request waits for that. */
@@ -77,24 +79,57 @@ export interface AiState {
   proposal: Proposal | null
 }
 
+export interface Step {
+  title: string
+  /** Right now. */
+  text: string
+  since: number
+  /** What it has read, rendered and changed so far. */
+  did: string[]
+  /** The answer as far as it is there. */
+  answer: string
+  model: string | null
+}
+
+/** A finished request, to look up later. */
+export interface Run {
+  did: string[]
+  seconds: number
+  model: string | null
+}
+
 export type Source = 'claude-code' | 'key'
 const SOURCE_KEY = 'music-ide:agent'
+const MODEL_KEY = 'music-ide:model'
 const NO_KEY = { what: 'key', reason: '未设置 Claude API 密钥' } as const
 const CODE_NEEDS = {
   ready: null,
   'signed-out': { what: 'signed-out', reason: 'Claude Code 未登录' },
   missing: { what: 'missing', reason: '没有找到 Claude Code' },
 } as const
+/** By the names of the tools, while their input is being written. */
+const CALLS: Record<string, string> = {
+  try_draft: '编写代码',
+  draft_block: '编写代码',
+  draft_clip: '编写代码',
+  change_track: '编写效果',
+  change_clip: '编写片段处理',
+  get_song: '读取歌曲',
+  read_block: '读取代码',
+  read_guide: '读取说明',
+}
 /** How long the page waits for somebody to sign in in the browser. */
 const SIGN_IN_LIMIT = 10 * 60_000
 
-export const NO_AI: AiState = { log: [], step: null, source: 'claude-code', needs: null, unsent: false, lines: null, proposal: null }
+export const NO_AI: AiState = { log: [], step: null, source: 'claude-code', model: null, needs: null, unsent: false, lines: null, proposal: null }
 
 export interface Entry {
   from: 'user' | 'ai' | 'error'
   text: string
   /** On a request: what it was about. */
   title?: string
+  /** On the end of a request: how it went. */
+  run?: Run
   /** Set once a draft was accepted, so that it can be taken back. */
   accepted?: { codes: { id: string; before: string | null; after: string }[]; edits: Edit[]; clips: string[] }
 }
@@ -109,7 +144,7 @@ interface Request {
 
 /** Turns requests into drafts, and drafts into decisions. The song only changes in `accept`. */
 export class Coauthor {
-  private assistant = new Assistant(askAi)
+  private assistant = this.newAssistant()
   private readonly renderer = new Renderer()
   private running: AbortController | null = null
   private matched: Record<Proposal['hearing'], StandIn[]> | null = null
@@ -146,15 +181,13 @@ export class Coauthor {
     const running = (this.running = new AbortController())
     running.signal.addEventListener('abort', () => this.renderer.cancel())
     this.say({ from: 'user', text: request.text, title })
-    const step = (text: string) => this.update({ step: { title, text } })
-    step('思考中')
+    this.begin(title)
     this.update({ needs: null, unsent: false, lines: null })
 
     const finished = new Map<Piece, FinishedBlock>()
     const edits = [...(proposal?.edits ?? [])]
     let isTreated = false
     const names = new Map<Piece, string>()
-    let count = 0
     try {
       const reply = await this.assistant.ask(
         brief({
@@ -189,6 +222,7 @@ export class Coauthor {
           readBlock: (other) => {
             const block = this.session.state.blocks[other]
             if (!block) throw new Error(`没有叫 ${other} 的块`)
+            this.did(`读取 ${other}`)
             return block.code
           },
           treat: (code, trackName, startBar) => {
@@ -202,6 +236,7 @@ export class Coauthor {
             if (at >= 0) edits[at] = { ...edits[at]!, after }
             else edits.push({ ...edit, after })
             isTreated = true
+            this.did(`修改 ${edit.title}`)
             return `已加入草稿：${after}`
           },
           tryDraft: async (text, { name: wantedName, block: which, ...where }) => {
@@ -214,39 +249,29 @@ export class Coauthor {
                 piece = this.newPieceFor({ name: wantedName, ...where }, now)
                 names.set(piece, wantedName)
               }
-              step(`渲染 ${wantedName}`)
-              try {
-                const { block, heard } = await this.tryOut(text, piece.bars)
-                finished.set(piece, block)
-                if (!pieces.includes(piece)) pieces.push(piece)
-                return heard
-              } finally {
-                step('思考中')
-              }
+              const { block, heard } = await this.shown(wantedName, this.tryOut(text, piece.bars))
+              finished.set(piece, block)
+              if (!pieces.includes(piece)) pieces.push(piece)
+              return heard
             }
             const target = given.length === 1 && !isSong ? given[0]! : given.find(({ id }) => id === which)
             if (!target) throw new Error(`用 block 说明这是哪一块的新代码：${given.map(({ id }) => id).join('、')}${isSong ? '。新片段要写 name、track、startBar 和 bars' : ''}`)
             const { piece } = target
-            step(given.length === 1 ? `渲染草稿 ${++count}` : `渲染 ${target.id}（${finished.size}/${given.length}）`)
-            try {
-              const { block, heard } = await this.tryOut(text, piece.bars)
-              finished.set(piece, block)
-              if (wantedName) names.set(piece, wantedName)
-              return heard
-            } finally {
-              step('思考中')
-            }
+            const { block, heard } = await this.shown(target.id ?? wantedName ?? '新片段', this.tryOut(text, piece.bars))
+            finished.set(piece, block)
+            if (wantedName) names.set(piece, wantedName)
+            return heard
           },
         },
         running.signal,
         pieces.length + (isSong ? 4 : 0),
       )
       this.lastOutcome = null
-      if (reply) this.say({ from: 'ai', text: reply })
+      if (reply) this.say({ from: 'ai', text: reply, run: this.run })
       if (finished.size > 0 || isTreated) this.propose(task, finished, edits.filter(({ before, after }) => before !== after), names)
     } catch (e) {
       if (e instanceof NotReady && e.needs !== 'forgotten') this.hold(request, e.message, e.needs, lines)
-      else if (!running.signal.aborted) this.say({ from: 'error', text: (e as Error).message })
+      else if (!running.signal.aborted) this.say({ from: 'error', text: (e as Error).message, run: this.run })
     } finally {
       if (this.running === running) {
         this.running = null
@@ -277,13 +302,14 @@ export class Coauthor {
     running.signal.addEventListener('abort', () => this.renderer.cancel())
     this.own = { request, title, only: request.onlyThis ? task.pieces[0]! : null }
     this.say({ from: 'user', text: request.text, title })
-    this.update({ step: { title, text: '思考中' }, needs: null, unsent: false, lines: null })
+    this.begin(title)
+    this.update({ needs: null, unsent: false, lines: null })
     const send = async () => {
-      const { text, conversation } = await askClaudeCode({ prompt, conversation: this.conversation }, running.signal)
+      const { text, conversation } = await askClaudeCode({ prompt, model: this.state.model, conversation: this.conversation }, running.signal, this.follow)
       if (running.signal.aborted) return
       this.conversation = conversation
       this.outsideOutcome = null
-      if (text) this.say({ from: 'ai', text })
+      if (text) this.say({ from: 'ai', text, run: this.run })
     }
     try {
       await send().catch((e) => {
@@ -294,7 +320,7 @@ export class Coauthor {
     } catch (e) {
       if (running.signal.aborted) return
       if (e instanceof NotReady && e.needs !== 'forgotten') this.hold(request, e.message, e.needs, lines)
-      else this.say({ from: 'error', text: (e as Error).message })
+      else this.say({ from: 'error', text: (e as Error).message, run: this.run })
     } finally {
       if (this.running === running) {
         this.running = null
@@ -302,6 +328,51 @@ export class Coauthor {
         this.update({ step: null })
       }
     }
+  }
+
+  private newAssistant() {
+    return new Assistant((messages, signal) => askAi({ messages, model: this.state.model ?? 'opus' }, signal, this.follow))
+  }
+
+  // What the user sees of a request that is on its way
+
+  private begin(title: string) {
+    this.update({ step: { title, text: '连接中', since: Date.now(), did: [], answer: '', model: null } })
+  }
+
+  private now(change: Partial<Step>) {
+    const { step } = this.state
+    if (step) this.update({ step: { ...step, ...change } })
+  }
+
+  private did(what: string) {
+    this.now({ text: '思考中', did: [...(this.state.step?.did ?? []), what] })
+  }
+
+  private follow = (progress: Progress) => {
+    if (!this.running || this.running.signal.aborted) return
+    if ('model' in progress) return this.now({ model: progress.model })
+    if ('text' in progress) return this.now({ answer: (this.state.step?.answer ?? '') + progress.text })
+    if (progress.now === 'calling') this.now({ text: CALLS[progress.tool] ?? '思考中', answer: '' })
+    else if (progress.now !== null) this.now({ text: { thinking: '思考中', answering: '回复中', retrying: 'Claude 繁忙，重试中' }[progress.now], answer: '' })
+  }
+
+  /** Shows that a draft is being rendered, and whether it worked. */
+  private async shown<T>(name: string, work: Promise<T>): Promise<T> {
+    this.now({ text: `渲染 ${name}` })
+    try {
+      const result = await work
+      this.did(`渲染 ${name}`)
+      return result
+    } catch (e) {
+      this.did(`${name} 报错，重写`)
+      throw e
+    }
+  }
+
+  private get run(): Run | undefined {
+    const { step } = this.state
+    return step ? { did: step.did, model: step.model, seconds: Math.round((Date.now() - step.since) / 1000) } : undefined
   }
 
   /** Renders code and measures it. Throws what is wrong with it. */
@@ -410,15 +481,19 @@ export class Coauthor {
   private async answer(tool: string, input: Record<string, unknown>, client: string): Promise<string> {
     const { song, blocks } = this.session.state
     const { proposal } = this.state
-    if (tool === 'get_song') return this.songForOutside()
+    const own = client === OWN_AGENT ? this.own : null
+    if (client === OWN_AGENT && !own) throw new Error('用户已经停止了这个请求')
+    if (tool === 'get_song') {
+      if (own) this.did('读取歌曲')
+      return this.songForOutside()
+    }
     if (tool === 'read_block') {
       const id = String(input.id)
       const code = proposal?.drafts.find((d) => d.id === id)?.block.recipe.code ?? blocks[id]?.code
       if (code === undefined) throw new Error(`没有叫 ${id} 的块。有 ${Object.keys(song.blocks).join('、')}`)
+      if (own) this.did(`读取 ${id}`)
       return code
     }
-    const own = client === OWN_AGENT ? this.own : null
-    if (client === OWN_AGENT && !own) throw new Error('用户已经停止了这个请求')
     if (own?.request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
     if (!own && (this.running || this.state.step)) throw new Error('软件里的 Agent 正在工作，请稍后再试')
     if (!own && proposal && !proposal.task.isOutside) throw new Error('软件里有一份 Agent 的草稿还没有决定。请用户先接受或拒绝')
@@ -429,6 +504,7 @@ export class Coauthor {
       const after = codeOf(withEdits(song, [edit], this.lengthOf), edit)!
       if (after === edit.before) return `没有变化：${after}`
       this.submit(client, { edit: { ...edit, after } }, own?.title)
+      if (own) this.did(`修改 ${edit.title}`)
       return `已加入草稿：${after}`
     }
     if (tool !== 'draft_block' && tool !== 'draft_clip') throw new Error('没有这个工具')
@@ -436,13 +512,10 @@ export class Coauthor {
     const only = tool === 'draft_block' && own?.only?.origin === input.block ? own!.only : null
     const last = proposal?.drafts.find((d) => (only ? d.piece === only : d.id === (tool === 'draft_block' ? input.block : input.name)))
     const piece = last?.piece ?? only ?? (tool === 'draft_block' ? this.pieceFor(String(input.block)) : this.newPieceFor(input))
-    this.update({ step: { title: own?.title ?? client, text: own ? `渲染 ${last?.id ?? input.block ?? input.name}` : `${client} 正在渲染草稿` } })
-    let made
-    try {
-      made = await this.tryOut(code, piece.bars)
-    } finally {
-      this.update({ step: own && this.own === own ? { title: own.title, text: '思考中' } : null })
-    }
+    if (!own) this.begin(client)
+    const made = await this.shown(String(last?.id ?? input.block ?? input.name), this.tryOut(code, piece.bars)).finally(() => {
+      if (!own) this.update({ step: null })
+    })
     if (own && this.own !== own) throw new Error('用户已经停止了这个请求')
     const id = last?.id ?? (piece.isNew ? this.session.reserveBlock(String(input.name ?? input.block).replace(/-\d+$/, '')) : piece.origin!)
     this.submit(client, { draft: { id, piece, block: { ...made.block, id } } }, own?.title)
@@ -528,13 +601,14 @@ export class Coauthor {
   cancel() {
     if (!this.running) return this.renderer.cancel()
     this.running.abort()
-    this.say({ from: 'ai', text: '已停止' })
+    this.say({ from: 'ai', text: '已停止', run: this.run })
+    this.update({ step: null })
   }
 
   startOver() {
     this.running?.abort()
     this.reject()
-    this.assistant = new Assistant(askAi)
+    this.assistant = this.newAssistant()
     this.lastOutcome = null
     this.conversation = null
     this.update({ log: [], step: null })
@@ -545,14 +619,16 @@ export class Coauthor {
     const [hasKey, code] = await Promise.all([hasAiKey(), claudeCodeState()]).catch(() => [false, 'missing'] as const)
     const chosen = localStorage.getItem(SOURCE_KEY)
     const source: Source = chosen === 'key' || chosen === 'claude-code' ? chosen : code !== 'missing' || !hasKey ? 'claude-code' : 'key'
-    if (!this.running && !this.state.unsent) this.update({ source, needs: source === 'key' ? (hasKey ? null : NO_KEY) : CODE_NEEDS[code] })
+    const model = localStorage.getItem(MODEL_KEY)
+    if (!this.running && !this.state.unsent) this.update({ source, model: isModel(model) ? model : null, needs: source === 'key' ? (hasKey ? null : NO_KEY) : CODE_NEEDS[code] })
   }
 
-  /** What was waiting goes to the other one. */
-  async setSource(source: Source) {
+  /** From the next request on. What was waiting goes to the new one. */
+  async choose(source: Source, model = this.state.model) {
     if (this.running) return
     localStorage.setItem(SOURCE_KEY, source)
-    this.update({ source, needs: null })
+    localStorage.setItem(MODEL_KEY, model ?? '')
+    this.update({ source, model, needs: null })
     const needs = source === 'key' ? ((await hasAiKey()) ? null : NO_KEY) : CODE_NEEDS[await claudeCodeState()]
     if (this.state.source !== source) return
     if (needs) this.update({ needs })

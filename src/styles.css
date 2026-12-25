@@ -398,7 +398,17 @@ button { border: 0; background: none; cursor: pointer; }
 .ai-log p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-log .plain { margin-top: 6px; }
 .ai-log .target { display: inline-block; margin-bottom: 3px; color: var(--quiet); }
-.ai-step { display: grid; justify-items: start; }
+.ai-step, .ai-run { display: grid; gap: 4px; font-size: 12px; }
+.ai-step div, .ai-run div { display: flex; align-items: center; gap: 6px; }
+.ai-step svg, .ai-run svg { flex: none; }
+.ai-step time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ai-step .ai-answer { margin: 4px 0; color: var(--text); font-size: 13px; }
+.ai-run { color: var(--quiet); }
+.ai-run summary { cursor: pointer; }
+.ai-run div { margin-top: 4px; }
+.turning { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .turning { animation: none; } }
 .ai-hint, .ai-step, .ai small { color: var(--quiet); }
 .ai small { font-size: 12px; }
 .ai-user { padding-left: 9px; border-left: 2px solid var(--quiet); }

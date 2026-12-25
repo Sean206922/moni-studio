@@ -1,7 +1,7 @@
 import type { AgentAnswer, AgentCall } from '../shared/agent'
 import type { SongEntry } from '../server/library'
 import type { ProjectSnapshot } from '../server/project'
-import type { AiReply, CodeReply, CodeRequest, CodeState, Conversation, Needs } from '../shared/ai'
+import type { AiReply, AiRequest, CodeReply, CodeRequest, CodeState, Needs, Progress } from '../shared/ai'
 import type { Song } from '../shared/song'
 import { fromFile, toFile } from './treatment'
 
@@ -55,14 +55,30 @@ export const copySong = (name: string) => call('POST', 'copy-song', name)
 export const openSong = (id: string) => call('POST', 'open-song', id)
 export const hasAiKey = async (): Promise<boolean> => (await (await call('GET', 'ai-key')).json()).ready
 export const saveAiKey = (key: string) => call('PUT', 'ai-key', key)
-export const askAi = async (messages: Conversation, signal: AbortSignal): Promise<AiReply> =>
-  (await call('POST', 'ai', JSON.stringify(messages), signal)).json()
 export const claudeCodeState = async (): Promise<CodeState> => (await (await call('GET', 'claude-code')).json()).state
 export const signInToClaudeCode = () => call('POST', 'claude-code-sign-in')
-export async function askClaudeCode(request: CodeRequest, signal: AbortSignal): Promise<CodeReply> {
-  const { error, needs, ...reply } = await (await call('POST', 'claude-code', JSON.stringify(request), signal)).json()
-  if (error) throw needs ? new NotReady(error, needs) : new Error(error)
-  return reply
+export const askAi = (request: AiRequest, signal: AbortSignal, onProgress: (progress: Progress) => void) => ask<AiReply>('ai', request, signal, onProgress)
+export const askClaudeCode = (request: CodeRequest, signal: AbortSignal, onProgress: (progress: Progress) => void) => ask<CodeReply>('claude-code', request, signal, onProgress)
+
+/** The answer is the last line. The lines before it say how it comes along. */
+async function ask<T>(route: string, request: object, signal: AbortSignal, onProgress: (progress: Progress) => void): Promise<T> {
+  const res = await call('POST', route, JSON.stringify(request), signal)
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read().catch((e) => {
+      signal.throwIfAborted()
+      throw new Error('本机服务已断开，请求没有完成', { cause: e })
+    })
+    if (done) break
+    const lines = (rest + value).split('\n')
+    rest = lines.pop()!
+    for (const line of lines) onProgress(JSON.parse(line))
+  }
+  if (!rest) throw new Error('本机服务已断开，请求没有完成')
+  const { done, error, needs } = JSON.parse(rest)
+  if (done) return done
+  throw needs ? new NotReady(error, needs) : new Error(error)
 }
 export const agentCommand = async (): Promise<string> => (await (await call('GET', 'agent-command')).json()).command
 /** Waits a while for something to do. */

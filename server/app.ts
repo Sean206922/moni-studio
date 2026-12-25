@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
 import { isBlockId, parseSong } from '../shared/song'
+import { isModel, type Progress } from '../shared/ai'
 import { AiError, type Ai } from './ai'
 import { Bridge } from './bridge'
 import type { ClaudeCode } from './claudeCode'
@@ -110,29 +111,20 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     }
     if (req.method === 'POST' && route === 'claude-code') {
       const request = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
-      const cancelled = new AbortController()
-      res.on('close', () => cancelled.abort())
-      // This can take minutes. Spaces in front of the answer keep the connection alive.
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      res.flushHeaders()
-      const alive = setInterval(() => res.write(' '), 15_000)
       const address = { port: (server.address() as { port: number }).port, token: bridge.token }
-      const answer = await claudeCode.reply(request, mcpFile, address, cancelled.signal).catch((e: Error) => {
-        if (!(e instanceof AiError) && !cancelled.signal.aborted) console.error(e)
-        return { error: e.message, needs: e instanceof AiError ? e.needs : undefined }
-      })
-      clearInterval(alive)
-      return void res.end(JSON.stringify(answer))
+      return live(res, (signal, report) => claudeCode.reply(request, mcpFile, address, signal, report))
     }
     if (req.method === 'PUT' && route === 'ai-key') {
       await ai.setKey((await body(req)).toString('utf8'))
       return json({})
     }
     if (req.method === 'POST' && route === 'ai') {
-      const messages = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
-      const cancelled = new AbortController()
-      res.on('close', () => cancelled.abort())
-      return json(await ai.reply(messages, cancelled.signal))
+      const request = badRequest(await body(req), (b) => {
+        const { messages, model } = JSON.parse(b.toString('utf8'))
+        if (!isModel(model)) throw new Error('unknown model')
+        return { messages, model }
+      })
+      return live(res, (signal, report) => ai.reply(request, signal, report))
     }
     if (req.method === 'GET' && route === 'agent-command') return json({ command: `claude mcp add --scope user music-ide -- node "${mcpFile}"` })
     if (req.method === 'GET' && route === 'agent-call') {
@@ -225,4 +217,37 @@ function badRequest<T>(data: Buffer, parse: (data: Buffer) => T): T {
   } catch (e) {
     throw new HttpError(400, (e as Error).message)
   }
+}
+
+/** Tells the page line by line how the answer comes along. The last line is the answer, or what went wrong. */
+async function live(res: ServerResponse, work: (signal: AbortSignal, report: (progress: Progress) => void) => Promise<object>) {
+  const cancelled = new AbortController()
+  res.on('close', () => cancelled.abort())
+  res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+  res.flushHeaders()
+  const send = (line: object) => res.write(`${JSON.stringify(line)}\n`)
+  // Words come in many small pieces. A few times a second is enough for the eye.
+  let words = ''
+  const flush = () => {
+    if (words) send({ text: words })
+    words = ''
+  }
+  const often = setInterval(flush, 100)
+  // Connections that say nothing for minutes get closed.
+  const alive = setInterval(() => send({ now: null }), 15_000)
+  const last = await work(cancelled.signal, (progress) => {
+    if ('text' in progress) return void (words += progress.text)
+    flush()
+    send(progress)
+  }).then(
+    (done) => ({ done }),
+    (e: Error) => {
+      if (!(e instanceof AiError) && !cancelled.signal.aborted) console.error(e)
+      return { error: e.message, needs: e instanceof AiError ? e.needs : undefined }
+    },
+  )
+  clearInterval(often)
+  clearInterval(alive)
+  flush()
+  res.end(JSON.stringify(last))
 }

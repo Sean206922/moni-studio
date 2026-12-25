@@ -2,9 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { createInterface } from 'node:readline'
 import { AiError } from './ai'
 import { GUIDE } from './guide'
-import type { CodeReply, CodeRequest, CodeState } from '../shared/ai'
+import { progressOf } from './progress'
+import { isModel, type CodeReply, type CodeRequest, type CodeState, type Progress } from '../shared/ai'
 
 const SYSTEM = `你是 music-ide 里的 Agent。用户在软件右边的面板里对你说话，你的回答显示在那里。
 
@@ -16,6 +18,9 @@ ${GUIDE}
 - 每一块最多试 4 次。还是不行就告诉用户卡在哪里。
 - 最后用一句话说改了什么，用用户的语言，写法像版本说明，例如“低通降到 600 Hz，去掉了反拍的镲”。不寒暄，不解释过程，不贴代码，不用 Markdown，不用提醒试听。
 - 用户只是提问时，直接回答，不用写草稿。`
+
+/** Without the settings of the user, which can hold another address and token. Everything has to look the same way, or a sign-in seems to be there that requests cannot use. */
+const OWN_SETTINGS = ['--setting-sources', '']
 
 /** What the page finds when the person has to do something first. */
 const NOT_THERE = '没有找到 Claude Code'
@@ -34,25 +39,39 @@ export class ClaudeCode {
   ) {}
 
   /** `address` says how the tools reach this very app, even if another one was started later. */
-  async reply({ prompt, conversation }: CodeRequest, mcpFile: string, address: { port: number; token: string }, signal: AbortSignal): Promise<CodeReply> {
+  async reply(
+    { prompt, conversation, model }: CodeRequest,
+    mcpFile: string,
+    address: { port: number; token: string },
+    signal: AbortSignal,
+    report: (progress: Progress) => void = () => {},
+  ): Promise<CodeReply> {
     await mkdir(this.dir, { recursive: true, mode: 0o700 })
     const tools = path.join(this.dir, `mcp-${address.port}.json`)
     // A file, because everybody on the computer can read the arguments of a program.
     await writeFile(tools, JSON.stringify({ mcpServers: { 'music-ide': { command: process.execPath, args: [mcpFile], env: { MUSIC_IDE_APP: JSON.stringify(address) } } } }), { mode: 0o600 })
     const args = [
       '-p',
-      ...['--output-format', 'json'],
+      ...['--output-format', 'stream-json', '--verbose', '--include-partial-messages'],
+      ...(isModel(model) ? ['--model', model] : []),
       ...['--system-prompt', SYSTEM],
       // Songs only: no files, no commands, and nothing of what the user has set up for programming.
       ...['--tools', ''],
       ...['--mcp-config', tools, '--strict-mcp-config'],
       ...['--allowedTools', 'mcp__music-ide'],
-      ...['--setting-sources', ''],
+      ...OWN_SETTINGS,
       '--disable-slash-commands',
       ...(conversation ? ['--resume', conversation] : []),
     ]
-    const { out, err } = await this.run(args, prompt, signal)
-    const result = resultIn(out)
+    let result: Result | undefined
+    const { out, err } = await this.run(args, prompt, signal, (line) => {
+      const message = parse(line)
+      if (message?.type === 'result') result = message
+      if (message?.type === 'system' && message.subtype === 'init') report({ model: message.model })
+      if (message?.type === 'system' && message.subtype === 'api_retry') report({ now: 'retrying' })
+      const progress = message?.type === 'stream_event' && progressOf(message.event)
+      if (progress) report(progress)
+    })
     if (!result) throw explain(err || out)
     if (result.is_error || typeof result.result !== 'string') throw explain([result.result, ...(result.errors ?? [])].filter(Boolean).join('\n') || err)
     return { text: result.result.trim(), conversation: result.session_id }
@@ -61,7 +80,7 @@ export class ClaudeCode {
   /** Whether requests can work, as far as Claude Code knows. */
   async state(): Promise<CodeState> {
     if (!(await this.find())) return 'missing'
-    const { out } = await this.run(['auth', 'status'], '').catch(() => ({ out: '' }))
+    const { out } = await this.run([...OWN_SETTINGS, 'auth', 'status'], '').catch(() => ({ out: '' }))
     return /"loggedIn":\s*true/.test(out) ? 'ready' : 'signed-out'
   }
 
@@ -70,19 +89,21 @@ export class ClaudeCode {
     const program = await this.find()
     if (!program) throw new AiError(NOT_THERE, 'missing')
     this.signIn?.kill()
-    const child = (this.signIn = spawn(program.file, [...program.args, 'auth', 'login', '--claudeai'], { env: this.cleanEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }))
+    const child = (this.signIn = spawn(program.file, [...program.args, ...OWN_SETTINGS, 'auth', 'login', '--claudeai'], { env: this.cleanEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }))
     child.on('error', () => {})
     child.on('exit', () => this.signIn === child && (this.signIn = null))
   }
 
-  private async run(args: string[], input: string, signal?: AbortSignal) {
+  private async run(args: string[], input: string, signal?: AbortSignal, onLine?: (line: string) => void) {
     const program = await this.find()
     if (!program) throw new AiError(NOT_THERE, 'missing')
     await mkdir(this.dir, { recursive: true, mode: 0o700 })
     return new Promise<{ out: string; err: string }>((resolve, reject) => {
       const child = spawn(program.file, [...program.args, ...args], { cwd: this.dir, env: this.cleanEnv(), signal, windowsHide: true })
       let [out, err] = ['', '']
-      child.stdout.setEncoding('utf8').on('data', (text) => (out += text))
+      // Without a reader for the lines, all of it is the answer.
+      if (onLine) createInterface(child.stdout).on('line', (line) => (onLine(line), (out = line)))
+      else child.stdout.setEncoding('utf8').on('data', (text) => (out += text))
       child.stderr.setEncoding('utf8').on('data', (text) => (err += text))
       child.on('error', reject)
       child.on('close', () => resolve({ out, err }))
@@ -130,10 +151,12 @@ interface Result {
   session_id: string
 }
 
-function resultIn(out: string): Result | null {
+/** The messages that matter here. There are more. */
+type Message = Result | { type: 'system'; subtype: 'init'; model: string } | { type: 'system'; subtype: 'api_retry' } | { type: 'stream_event'; event: Parameters<typeof progressOf>[0] }
+
+function parse(line: string): Message | null {
   try {
-    const all = [JSON.parse(out)].flat()
-    return all.findLast((message) => message?.type === 'result') ?? null
+    return JSON.parse(line)
   } catch {
     return null
   }
