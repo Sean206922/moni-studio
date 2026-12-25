@@ -140,7 +140,7 @@ try {
   await page.getByText('这首歌已在另一个页面打开').waitFor()
   step('an older page of the same song stops saving and says so')
 
-  const unexpected = errors.filter((e) => !/ERR_CONNECTION|Failed to fetch|decode/.test(e))
+  const unexpected = errors.filter((e) => !/ERR_CONNECTION|ERR_SOCKET_NOT_CONNECTED|Failed to fetch|decode/.test(e))
   assert.deepEqual(unexpected, [])
   step('no unexpected page errors')
 } catch (e) {

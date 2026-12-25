@@ -1,3 +1,4 @@
+import { version } from '../package.json'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { readFile } from 'node:fs/promises'
@@ -67,7 +68,7 @@ const TOOLS = {
 
 serveStdio(() => {
   const server = new McpServer(
-    { name: 'music-ide', version: '1.4.1' },
+    { name: 'music-ide', version },
     { instructions: 'music-ide 是用户正在用的音乐制作软件。改歌、写新片段、调混音和自动化时用这里的工具。第一次使用时先调用 read_guide，里面有代码写法和合作方式。' },
   )
   server.registerTool('read_guide', { description: '代码写法、能用的音色和效果，以及怎么和用户合作。每次对话开始时读一遍。', inputSchema: z.object({}), annotations: { readOnlyHint: true } }, () => ({

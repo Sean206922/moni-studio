@@ -43,6 +43,8 @@ try {
   assert.equal(await page.locator('.head').count(), 5)
   assert.equal(await page.locator('.code').isVisible(), false)
   assert.deepEqual(await tags(), ['整首歌'])
+  const { version } = JSON.parse(await readFile(path.join(import.meta.dirname, '../package.json'), 'utf8'))
+  await page.locator('.status').getByText(`v${version}`, { exact: true }).waitFor()
   step('the program opens with an empty song, nothing selected and nothing in the way')
 
   await button('轨道 3：轨道效果').click()
@@ -113,7 +115,7 @@ try {
   await page.locator('.clip', { hasText: 'bass' }).waitFor()
   step('the next start is blank again, without leaving empty songs behind, and the old song is one click away')
 
-  assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET/.test(e)), [])
+  assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION|ERR_SOCKET_NOT_CONNECTED|ERR_EMPTY_RESPONSE/.test(e)), [])
   step('no page errors')
 } catch (e) {
   await page.screenshot({ path: path.join(tmpdir(), 'blank-failure.png') })

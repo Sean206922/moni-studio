@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { version } from '../package.json'
 import { MOD } from './keys'
 import type { Session, SessionState } from './session'
 
@@ -27,6 +28,7 @@ export function StatusBar({ session, state }: { session: Session; state: Session
       <span className="hint">{hint ?? hintFor(session)}</span>
       <span role="status">{busy > 0 && `渲染中 ${busy}`}</span>
       <Save state={state.save} />
+      <span data-hint="版本">v{version}</span>
     </footer>
   )
 }
