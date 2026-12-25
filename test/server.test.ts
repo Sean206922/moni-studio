@@ -6,14 +6,20 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { Ai } from '../server/ai'
 import { createApp } from '../server/app'
+import { Library } from '../server/library'
 import { Project } from '../server/project'
 import { encodeBlockWav, readRecipe } from '../shared/blockWav'
 
 let dir: string
-let app: ReturnType<typeof createApp>
+let base: string
+let library: Library
+let app: ReturnType<typeof createApp> & { token: string }
+
+const openLibrary = (folder?: string) =>
+  Library.open({ folder, fallback: dir, songsDir: path.join(base, 'songs'), settingsDir: path.join(base, 'settings') })
 
 beforeEach(async () => {
-  const base = await mkdtemp(path.join(tmpdir(), 'music-ide-test-'))
+  base = await mkdtemp(path.join(tmpdir(), 'music-ide-test-'))
   dir = path.join(base, 'song')
   const web = path.join(base, 'web')
   await mkdir(dir)
@@ -22,7 +28,8 @@ beforeEach(async () => {
   await writeFile(path.join(web, 'index.html'), '<meta content="__SESSION_TOKEN__">')
   await writeFile(path.join(web, 'room.html'), 'room')
   await writeFile(path.join(web, 'app.js'), 'app')
-  app = createApp(await Project.open(dir), web, new Ai(path.join(base, 'key')))
+  library = await openLibrary(dir)
+  app = { ...createApp(library, web, new Ai(path.join(base, 'key'))), token: library.tokenOf(library.current) }
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
 })
 afterEach(() => void app.server.close())
@@ -43,13 +50,19 @@ function call(method: string, url: string, { body, headers }: { body?: string | 
   })
 }
 
-it('turns an empty folder into a playable song', async () => {
+const withBeat = async () => {
+  await call('PUT', '/api/code/beat', { body: 's("sbd*4")' })
+  await call('PUT', '/api/song', { body: JSON.stringify({ version: 1, bpm: 120, blocks: { beat: { bars: 1 } }, tracks: [] }) })
+}
+
+it('turns an empty folder into a song with one empty track', async () => {
   const project = JSON.parse((await call('GET', '/api/project')).body.toString())
   expect(project.name).toBe('song')
-  expect(project.blocks.beat.recipe).toBeNull()
+  expect(project.song.tracks).toMatchObject([{ name: '轨道 1', clips: [] }])
 })
 
 it('reads files that git on Windows gave other line endings', async () => {
+  await withBeat()
   await writeFile(path.join(dir, 'blocks/beat.js'), 's("sbd*4")\r\n  .gain(.7)\r\n')
   const project = JSON.parse((await call('GET', '/api/project')).body.toString())
   expect(project.blocks.beat.code).toBe('s("sbd*4")\n  .gain(.7)\n')
@@ -80,7 +93,7 @@ it('stores outside audio once and never replaces it', async () => {
   expect((await call('PUT', url, { body: wav.slice(0, 60) })).status).toBe(409)
   expect((await call('GET', url)).body.equals(wav)).toBe(true)
   const { names } = JSON.parse((await call('GET', '/api/project')).body.toString())
-  expect(names).toEqual({ blocks: ['beat'], audio: ['人声'] })
+  expect(names).toEqual({ blocks: [], audio: ['人声'] })
 })
 
 it('rejects a broken song and keeps the old file', async () => {
@@ -118,4 +131,21 @@ it('stays inside its folders', async () => {
     expect(res.status, url).toBe(404)
   }
   expect(await readFile(path.join(dir, '../secret.js'), 'utf8')).toBe('secret')
+})
+
+it('makes and opens songs, and remembers the last one', async () => {
+  const songs = async () => JSON.parse((await call('GET', '/api/songs')).body.toString()) as { id: string; name: string; open: boolean }[]
+  expect(await songs()).toMatchObject([{ name: 'song', open: true }])
+  expect((await call('POST', '/api/new-song', { body: ' 夜 车 ' })).status).toBe(200)
+  expect(await songs()).toMatchObject([{ name: 'song', open: false }, { name: '夜 车', open: true }])
+  for (const name of ['夜 车', '../x', 'a/b', ' ']) expect((await call('POST', '/api/new-song', { body: name })).status, name).toBe(400)
+  // The page of the first song still saves into the first song.
+  expect(JSON.parse((await call('GET', '/api/project')).body.toString()).name).toBe('song')
+
+  const again = await openLibrary()
+  expect(again.current.dir).toBe(path.join(base, 'songs', '夜 车'))
+  await again.select((await again.list()).find((s) => s.name === 'song')!.id)
+  // The same after a restart, so an open page can go on.
+  expect(again.tokenOf(again.current)).toBe(app.token)
+  await expect(again.select('nothing')).rejects.toThrow('找不到这首歌')
 })

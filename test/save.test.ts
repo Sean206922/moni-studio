@@ -21,6 +21,7 @@ beforeEach(async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'music-ide-save-'))
   blocks = path.join(dir, 'blocks')
   project = await Project.open(dir)
+  await project.writeCode('beat', 'first')
 })
 
 it('waits for a file that another program is reading, and keeps the order of the writes', async () => {

@@ -10,7 +10,8 @@ import {
   type PointerEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { blockIdOf, secondsPerBar, songBars, type Song } from '../shared/song'
+import { blockIdOf, blockSrc, secondsPerBar, songBars, type Song } from '../shared/song'
+import { AddHere, waysToAdd } from './AddHere'
 import { clipAt, FREE, moveClip, replaceClip, snap, trimEnd, trimStart, type ClipRef } from './arrange'
 import { ClipView } from './ClipView'
 import { isTyping, MOD, nameOf, wantsCopy, wantsFree } from './keys'
@@ -49,8 +50,13 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const closeMenu = useCallback(() => setMenu(null), [])
 
   const { zoom } = state
-  const song = preview?.song ?? state.song
+  const real = preview?.song ?? state.song
+  const { proposal } = state.ai
+  const song = proposal ? session.ai.withDraft(real) : real
+  /** A clip that is only there while its draft is being tried. */
+  const isDraft = (src: string) => proposal !== null && src === blockSrc(proposal.id) && !(proposal.id in state.song.blocks)
   const selected = preview?.ref ?? state.selected
+  const { target } = session
   const bars = Math.max(32, Math.ceil(songBars(song)) + 8, Math.ceil(innerWidth / zoom))
   const width = bars * zoom
 
@@ -74,6 +80,14 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     })
     return () => cancelAnimationFrame(frame)
   }, [session])
+
+  // A new track can be below the visible ones.
+  const count = state.song.tracks.length
+  const counted = useRef(count)
+  useEffect(() => {
+    if (count > counted.current) grid.current!.querySelector('.track.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    counted.current = count
+  }, [count])
 
   /** Keeps the bar at `x` where it is on the screen. */
   const zoomTo = useCallback(
@@ -183,8 +197,9 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
 
   /** Like a click in the empty part of a track: the next thing lands here. */
   const goTo = (e: MouseEvent, track: number) => {
-    session.select(null, track)
-    if (!session.player.playing) session.seekBar(placeOf(e).startBar)
+    const { startBar } = placeOf(e)
+    session.setSpot(track, startBar)
+    if (!session.player.playing) session.seekBar(startBar)
   }
 
   const openClipMenu = (e: MouseEvent, ref: ClipRef) => {
@@ -226,7 +241,9 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       y: e.clientY,
       groups: [
         [
-          { label: '新建片段', keys: '双击', run: () => session.newBlockAt(track, startBar) },
+          ...waysToAdd(session).map(({ label, run }) => ({ label, run, ...(label === '写代码' && { keys: '双击' }) })),
+        ],
+        [
           { label: '粘贴', keys: `${MOD} V`, disabled: !session.canPaste, run: () => session.paste(startBar) },
         ],
       ],
@@ -267,21 +284,31 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
         </div>
         <Ruler session={session} state={state} bars={bars} />
         {song.tracks.map((track, i) => (
-          <div key={i} className={`track hue-${i % 6}${i === state.track ? ' current' : ''}`}>
+          <div key={track.id} className={`track hue-${i % 6}${i === state.track ? ' current' : ''}`}>
             <TrackHead session={session} song={song} index={i} onMenu={setMenu} />
             <div
               className="lane"
               style={{ width }}
-              data-hint="双击新建代码片段，拖入 WAV 导入音频，右键粘贴"
+              data-hint="点击选新片段的位置，双击写代码，拖入音频文件，右键更多"
               onPointerDown={(e) => e.button === 0 && e.target === e.currentTarget && goTo(e, i)}
               onDoubleClick={(e) => {
-                if (e.target === e.currentTarget) session.newBlockAt(i, 1 + Math.floor(pointAt(e).x / zoom))
+                if (e.target === e.currentTarget) {
+                  session.setSpot(i, 1 + pointAt(e).x / zoom)
+                  session.newBlock()
+                }
               }}
               onContextMenu={(e) => e.target === e.currentTarget && openLaneMenu(e, i)}
             >
+              {i === state.track && !state.selected && !proposal && target.kind === 'place' && (
+                <div className="spot" style={{ left: (target.startBar - 1) * zoom, width: target.bars * zoom - 1 }} />
+              )}
+              {track.clips.length === 0 && (
+                <AddHere session={session} before={() => state.track !== i && session.setSpot(i, session.playhead)} />
+              )}
               {track.clips.map((clip, j) => (
                 <ClipView
-                  key={j}
+                  key={clip.id}
+                  draft={isDraft(clip.src)}
                   clip={clip}
                   song={song}
                   session={session}
@@ -290,7 +317,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
                   related={selected !== null && clipAt(song, selected)?.src === clip.src}
                   onGrab={(e) => beginDrag(e, { track: i, clip: j })}
                   onSelect={() => session.select({ track: i, clip: j })}
-                  onOpen={() => session.showPanel('code', true)}
+                  onOpen={() => session.showPanel('editor', true)}
                   onMenu={(e) => openClipMenu(e, { track: i, clip: j })}
                 />
               ))}
@@ -301,9 +328,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
           <button className="plain" onClick={() => session.addTrack()}>
             添加轨道
           </button>
-          {song.tracks.every((track) => track.clips.length === 0) && (
-            <span>{song.tracks.length > 0 && '双击轨道空白处新建片段，'}把 WAV 拖进来导入音频</span>
-          )}
+          {song.tracks.length === 0 && <AddHere session={session} />}
         </div>
         <div className="playhead-area">
           <div ref={playhead} className="playhead">

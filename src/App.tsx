@@ -1,11 +1,11 @@
-import { Pause, Play, Repeat, SkipBack, X } from 'lucide-react'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { flushSync } from 'react-dom'
+import { PanelBottom, PanelRight, Pause, Play, Repeat, SkipBack, X } from 'lucide-react'
+import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react'
 import { secondsPerBar } from '../shared/song'
-import { AiPanel } from './AiPanel'
-import { CodePanel } from './CodePanel'
+import { AgentPanel } from './AgentPanel'
+import { EditorPanel } from './EditorPanel'
 import { isTyping, MOD, nameOf } from './keys'
 import type { Session, SessionState } from './session'
+import { SongMenu } from './SongMenu'
 import { StatusBar } from './StatusBar'
 import { Timeline } from './Timeline'
 
@@ -18,7 +18,7 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = nameOf(e)
-      const action = key === 'mod i' ? () => toAi(session) : !isTyping(e) && actionOf(session, key, e)
+      const action = anywhere(session, key) ?? (!isTyping(e) && actionOf(session, key, e))
       if (!action) return
       e.preventDefault()
       e.stopPropagation()
@@ -31,7 +31,10 @@ export function App({ session }: { session: Session }) {
 
   const { panels, message } = state
   return (
-    <div className={`app${panels.code ? '' : ' no-code'}${panels.ai ? '' : ' no-ai'}`}>
+    <div
+      className={`app${panels.editor ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}`}
+      style={{ '--editor': `${panels.height}px` } as CSSProperties}
+    >
       <TopBar session={session} state={state} />
       {message && (
         <div className={message.bad ? 'message bad' : 'message'} role="alert">
@@ -42,8 +45,8 @@ export function App({ session }: { session: Session }) {
         </div>
       )}
       <Timeline session={session} state={state} />
-      <CodePanel session={session} state={state} />
-      <AiPanel session={session} state={state} />
+      <EditorPanel session={session} state={state} />
+      <AgentPanel session={session} state={state} />
       <StatusBar session={session} state={state} />
     </div>
   )
@@ -60,7 +63,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
     c: () => session.setLoop({ on: !loop.on }),
     m: () => current && session.changeTrack(track, { mute: !current.mute }),
     s: () => current && session.changeTrack(track, { solo: !current.solo }),
-    e: () => session.showPanel('code', !panels.code),
+    e: () => session.showPanel('editor', !panels.editor),
     Delete: () => session.removeSelected(),
     Backspace: () => session.removeSelected(),
     ArrowLeft: () => session.nudgeSelected(-1, 0),
@@ -78,19 +81,22 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
   }[key]
 }
 
-/** Goes to the AI field from anywhere, and closes the panel if that is where we are. */
-function toAi(session: Session) {
-  const field = document.querySelector<HTMLElement>('.ai textarea')!
-  if (session.state.panels.ai && document.activeElement === field) return session.showPanel('ai', false)
-  flushSync(() => session.showPanel('ai', true))
-  field.focus()
+/** Keys that also work while typing. They are the ones Cursor has. */
+function anywhere(session: Session, key: string): (() => void) | undefined {
+  const { ai, panels } = session.state
+  const isThere = panels.agent && document.activeElement === document.querySelector('.ai textarea')
+  if (key === 'mod i') return () => (isThere ? session.showPanel('agent', false) : session.goToAgent())
+  if (key === 'mod l' || key === 'mod k') return () => session.goToAgent()
+  if (!ai.proposal) return
+  if (key === 'mod Enter') return () => session.ai.accept()
+  if (key === 'mod shift Backspace') return () => session.ai.reject()
 }
 
 function TopBar({ session, state }: { session: Session; state: SessionState }) {
   const { song, loop, panels, playing } = state
   return (
     <header className="top">
-      <h1 data-hint="工程文件夹的名字">{state.name}</h1>
+      <SongMenu session={session} state={state} />
       <div className="transport" role="group" aria-label="走带">
         <button className="icon" aria-label="回到开头" data-hint="回到开头　Home" onClick={() => session.seekBar(1)}>
           <SkipBack size={16} fill="currentColor" />
@@ -120,20 +126,22 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
       </div>
       <div className="views">
         <button
-          className="plain"
-          aria-pressed={panels.code}
-          data-hint="显示或收起代码　E"
-          onClick={() => session.showPanel('code', !panels.code)}
+          className="icon"
+          aria-label="编辑器"
+          aria-pressed={panels.editor}
+          data-hint="显示或收起编辑器　E"
+          onClick={() => session.showPanel('editor', !panels.editor)}
         >
-          代码
+          <PanelBottom size={16} />
         </button>
         <button
-          className="plain"
-          aria-pressed={panels.ai}
-          data-hint={`显示或收起 AI　${MOD} I`}
-          onClick={() => session.showPanel('ai', !panels.ai)}
+          className="icon"
+          aria-label="Agent"
+          aria-pressed={panels.agent}
+          data-hint={`显示或收起 Agent　${MOD} I`}
+          onClick={() => session.showPanel('agent', !panels.agent)}
         >
-          {state.ai.proposal && !panels.ai ? 'AI（有草稿）' : 'AI'}
+          <PanelRight size={16} />
         </button>
         <button className="plain" data-hint="把整首歌导出成 24 位立体声 WAV，和播放时听到的一样" onClick={() => session.exportSong()}>
           导出 WAV

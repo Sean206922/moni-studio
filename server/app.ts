@@ -1,10 +1,11 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
 import { isBlockId, parseSong } from '../shared/song'
 import { AiError, type Ai } from './ai'
+import type { Library } from './library'
 import type { Project } from './project'
 
 const MAX_BODY = 200 * 1024 * 1024
@@ -34,12 +35,10 @@ class HttpError extends Error {
 }
 
 /**
- * The local service. Only the app page may use /api: it carries a token that
- * is new on every start and that no other page, the render room included, can read.
+ * The local service. Only the app page may use /api: it carries a token for its
+ * song that no other page, the render room included, can read.
  */
-export function createApp(project: Project, webDir: string, ai: Ai) {
-  const token = randomBytes(24).toString('base64url')
-
+export function createApp(library: Library, webDir: string, ai: Ai) {
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : e instanceof AiError ? 502 : 500
@@ -58,19 +57,22 @@ export function createApp(project: Project, webDir: string, ai: Ai) {
     if (isRoom ? !/^\/(room\.html|assets\/.+)$/.test(pathname) : host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
       throw new HttpError(403, 'forbidden')
     if (pathname.startsWith('/api/')) {
-      if (!hasToken(req)) throw new HttpError(403, 'forbidden')
-      return api(req, res, decodeURIComponent(pathname.slice(5)))
+      const project = projectOf(req)
+      if (!project) throw new HttpError(403, 'forbidden')
+      return api(project, req, res, decodeURIComponent(pathname.slice(5)))
     }
     return page(req, res, pathname, port)
   }
 
-  function hasToken(req: IncomingMessage) {
+  function projectOf(req: IncomingMessage) {
     const given = Buffer.from(String(req.headers['x-session-token'] ?? ''))
-    const wanted = Buffer.from(token)
-    return given.length === wanted.length && timingSafeEqual(given, wanted)
+    return library.byToken((token) => {
+      const wanted = Buffer.from(token)
+      return given.length === wanted.length && timingSafeEqual(given, wanted)
+    })
   }
 
-  async function api(req: IncomingMessage, res: ServerResponse, route: string) {
+  async function api(project: Project, req: IncomingMessage, res: ServerResponse, route: string) {
     const [kind, id] = route.split('/')
     const json = (value: unknown) => send(res, 200, 'application/json', JSON.stringify(value))
 
@@ -80,6 +82,15 @@ export function createApp(project: Project, webDir: string, ai: Ai) {
       await project.writeSong(song)
       return json({})
     }
+    if (req.method === 'GET' && route === 'songs') return json(await library.list())
+    if (req.method === 'POST' && (route === 'new-song' || route === 'open-song')) {
+      const wanted = (await body(req)).toString('utf8')
+      await (route === 'new-song' ? library.create(wanted) : library.select(wanted)).catch((e: Error) => {
+        throw new HttpError(400, e.message)
+      })
+      return json({})
+    }
+    if (req.method === 'GET' && route === 'ai-key') return json({ ready: await ai.hasKey() })
     if (req.method === 'PUT' && route === 'ai-key') {
       await ai.setKey((await body(req)).toString('utf8'))
       return json({})
@@ -127,7 +138,7 @@ export function createApp(project: Project, webDir: string, ai: Ai) {
     })
     if (name === 'index.html') {
       res.setHeader('content-security-policy', appPolicy(port))
-      return send(res, 200, type, content.toString('utf8').replace('__SESSION_TOKEN__', token))
+      return send(res, 200, type, content.toString('utf8').replace('__SESSION_TOKEN__', library.tokenOf(library.current)))
     }
     if (name === 'room.html') res.setHeader('content-security-policy', roomPolicy(port))
     // The sandboxed room has no origin of its own, so its scripts need this. index.html must never have it.
@@ -135,7 +146,7 @@ export function createApp(project: Project, webDir: string, ai: Ai) {
     return send(res, 200, type, content)
   }
 
-  return { server, token }
+  return { server }
 }
 
 function send(res: ServerResponse, status: number, type: string, content: string | Uint8Array) {

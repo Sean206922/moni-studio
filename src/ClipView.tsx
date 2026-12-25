@@ -12,24 +12,28 @@ interface Props {
   state: SessionState
   selected: boolean
   related: boolean
+  /** Not in the project yet, so there is nothing to do with it. */
+  draft: boolean
   onGrab: (e: PointerEvent<HTMLElement>) => void
   onSelect: () => void
   onOpen: () => void
   onMenu: (e: MouseEvent) => void
 }
 
-export function ClipView({ clip, song, session, state, selected, related, onGrab, onSelect, onOpen, onMenu }: Props) {
+export function ClipView({ clip, song, session, state, selected, related, draft, onGrab, onSelect, onOpen, onMenu }: Props) {
   const { zoom } = state
   const id = blockIdOf(clip.src)
-  const block = id ? state.blocks[id]! : null
+  const block = (id && state.blocks[id]) || null
   const sound = session.player.heard(clip.src)
   const status = block ? block.status : state.missing[clip.src] ? 'failed' : sound ? 'ready' : 'waiting'
   const unsaved = block && block.draft !== block.code
   const label = { waiting: id ? '等待渲染' : '载入中', rendering: '渲染中', failed: '出错', ready: '' }[status]
+  const isTried = state.ai.proposal !== null && id === state.ai.proposal.id
   const width = Math.max(2, clip.bars * zoom - 1)
   return (
     <button
-      className={`clip ${status}${id ? '' : ' outside'}${related ? ' related' : ''}`}
+      disabled={draft}
+      className={`clip ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}`}
       aria-pressed={selected}
       data-hint={`拖动移动，按住 ${COPY_KEY} 复制，按住 ${FREE_KEY} 不吸附网格。拖左右边缘${id ? '裁剪或循环' : '裁剪'}。双击${id ? '编辑代码' : '看文件信息'}`}
       style={{ left: (clip.startBar - 1) * zoom, width }}
@@ -41,7 +45,7 @@ export function ClipView({ clip, song, session, state, selected, related, onGrab
       <span className="clip-title">
         <span>
           {id ?? audioNameOf(clip.src)}
-          {(label || unsaved) && <em>{unsaved ? '未应用' : label}</em>}
+          {(label || unsaved || isTried) && <em>{isTried ? '草稿' : unsaved ? '未应用' : label}</em>}
         </span>
       </span>
       <Waveform

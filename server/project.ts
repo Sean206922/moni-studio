@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { readRecipe, type Recipe } from '../shared/blockWav'
-import { isBlockId, parseSong, type Song } from '../shared/song'
+import { isBlockId, newId, parseSong, type Song } from '../shared/song'
 
 export interface ProjectSnapshot {
   name: string
@@ -115,15 +115,8 @@ export class Project {
   }
 
   private async createStarter() {
-    await this.writeCode('beat', 's("sbd*4").gain(.7)\n')
-    await this.writeSong({
-      version: 1,
-      bpm: 120,
-      blocks: { beat: { bars: 1 } },
-      tracks: [
-        { name: '鼓', volume: 1, pan: 0, mute: false, solo: false, clips: [{ src: 'blocks/beat.js', startBar: 1, bars: 4 }] },
-      ],
-    })
+    const track = { id: newId(), name: '轨道 1', volume: 1, pan: 0, mute: false, solo: false, clips: [] }
+    await this.writeSong({ version: 1, bpm: 120, blocks: {}, tracks: [track] })
   }
 }
 

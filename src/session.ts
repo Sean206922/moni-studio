@@ -14,18 +14,21 @@ import {
   type Song,
   type Track,
 } from '../shared/song'
+import { flushSync } from 'react-dom'
 import * as api from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
-import { Coauthor, type AiState } from './coauthor'
-import { mixdown } from './mixdown'
+import { Coauthor, NO_AI, type AiState } from './coauthor'
+import { encode24, mixdown } from './mixdown'
 import { Player, type Range } from './player'
 import { Renderer } from './renderer'
+import { Saver, type SaveState } from './saver'
 
 const ENGINE = `superdough@${superdoughPackage.version}`
-const NEW_BLOCK = { code: 'note("c3 e3 g3 b3").s("triangle").decay(.3).sustain(0)\n', bars: 4 }
+const NEW_BLOCK = 'note("c3 e3 g3 b3").s("triangle").decay(.3).sustain(0)\n'
 const UNDO_STEPS = 200
 const ZOOM = { min: 4, max: 384, start: 56 }
+const NEW_CLIP_BARS = 4
 const PANELS_KEY = 'panels'
 
 export interface BlockState {
@@ -45,6 +48,8 @@ export interface SessionState {
   selected: ClipRef | null
   /** The track that keys and pasted clips go to. */
   track: number
+  /** Where on that track the next new clip goes. */
+  spot: Range
   /** Pixels per bar. The grid follows from it. */
   zoom: number
   loop: Range & { on: boolean }
@@ -52,11 +57,19 @@ export interface SessionState {
   panels: Panels
   message: { text: string; bad: boolean } | null
   ai: AiState
+  save: SaveState
 }
 
+/** What the editor and the agent work on: code that exists, or a place for new code. */
+export type Target =
+  | { kind: 'block'; id: string; clip: Clip; title: string }
+  | { kind: 'place'; track: Track | null; startBar: number; bars: number; title: string }
+
 export interface Panels {
-  code: boolean
-  ai: boolean
+  editor: boolean
+  agent: boolean
+  /** Height of both, in pixels. */
+  height: number
 }
 
 /** A block with its sound, whether it is part of the project or not. */
@@ -76,6 +89,7 @@ export class Session {
   readonly sounds = new Map<string, AudioBuffer>()
   readonly player: Player
   readonly ai = new Coauthor(this, (change) => this.update({ ai: { ...this.state.ai, ...change } }))
+  private readonly saver = new Saver((save) => this.update({ save }))
   private readonly renderer = new Renderer()
   private readonly listeners = new Set<() => void>()
 
@@ -87,7 +101,6 @@ export class Session {
   private past: Song[] = []
   private future: Song[] = []
   private lastMerge?: { key: string; time: number }
-  private songTimer?: ReturnType<typeof setTimeout>
   private messageTimer?: ReturnType<typeof setTimeout>
   private copied: { clip: Clip; blockBars?: number } | null = null
 
@@ -100,7 +113,7 @@ export class Session {
   }
 
   static async open(): Promise<Session> {
-    const { name, song, blocks, names } = await api.loadProject()
+    const [{ name, song, blocks, names }, hasKey] = await Promise.all([api.loadProject(), api.hasAiKey()])
     const firstTrack = song.tracks.findIndex((t) => t.clips.length > 0)
     const session = new Session(
       {
@@ -110,12 +123,14 @@ export class Session {
         missing: {},
         selected: firstTrack < 0 ? null : { track: firstTrack, clip: 0 },
         track: Math.max(0, firstTrack),
+        spot: { startBar: 1, bars: NEW_CLIP_BARS },
         zoom: ZOOM.start,
         loop: { startBar: 1, bars: 4, on: false },
         playing: false,
-        panels: { code: true, ai: true, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') },
+        panels: { editor: true, agent: true, height: 300, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') },
         message: null,
-        ai: { log: [], step: null, needsKey: null, proposal: null },
+        ai: NO_AI,
+        save: 'saved',
       },
       names,
     )
@@ -123,6 +138,7 @@ export class Session {
       if (recipe && isFresh(recipe, code, song.bpm, song.blocks[id]!.bars)) void session.useStoredSound(id, recipe)
       else session.queue(id)
     }
+    if (!hasKey) session.ai.askForKey()
     const sources = new Set(song.tracks.flatMap((t) => t.clips.map((c) => c.src)))
     for (const src of sources) if (audioNameOf(src)) void session.loadOutsideAudio(src)
     return session
@@ -143,39 +159,69 @@ export class Session {
     if (!merged) this.past = [...this.past, this.state.song].slice(-UNDO_STEPS)
     this.future = []
     this.lastMerge = merge === undefined ? undefined : { key: merge, time: now }
-    this.adopt(song, selected === undefined ? this.state.selected : selected, selected?.track)
+    this.adopt(song, selected, selected?.track)
   }
 
   undo() {
     const song = this.past.pop()
     if (!song) return
     this.future.push(this.state.song)
-    this.adopt(song, this.state.selected)
+    this.adopt(song)
   }
 
   redo() {
     const song = this.future.pop()
     if (!song) return
     this.past.push(this.state.song)
-    this.adopt(song, this.state.selected)
+    this.adopt(song)
   }
 
-  private adopt(song: Song, selected: ClipRef | null, track = this.state.track) {
+  /** Without a new selection, the old one stays on its clip and its track, wherever they are now. */
+  private adopt(song: Song, selected?: ClipRef | null, track?: number) {
+    const old = this.state
+    const same = song.tracks.findIndex((t) => t.id === old.song.tracks[old.track]?.id)
     this.update({
       song,
-      selected: selected && arrange.clipAt(song, selected) ? selected : null,
-      track: Math.max(0, Math.min(track, song.tracks.length - 1)),
+      selected: selected === undefined ? arrange.findClip(song, this.selectedClip?.clip.id) : selected,
+      track: track ?? (same >= 0 ? same : Math.max(0, Math.min(old.track, song.tracks.length - 1))),
     })
-    this.player.setSong(song)
+    this.followSong()
     this.update({ playing: this.player.playing })
     this.ai.songChanged()
     for (const id of Object.keys(song.blocks)) this.refresh(id)
-    clearTimeout(this.songTimer)
-    this.songTimer = setTimeout(() => this.attempt(api.saveSong(this.state.song)), 200)
+    this.saver.put('song.json', () => api.saveSong(this.state.song))
+  }
+
+  /** The player gets the song, together with the draft that is being tried. */
+  followSong() {
+    const { song, ai } = this.state
+    this.player.setSong(ai.proposal?.hearing === 'after' ? this.ai.withDraft(song) : song)
   }
 
   select(selected: ClipRef | null, track = selected?.track ?? this.state.track) {
     this.update({ selected, track })
+  }
+
+  /** Always something to go on with, so that neither the editor nor the agent is ever a dead end. */
+  get target(): Target {
+    const { song, spot, track: index } = this.state
+    const { clip } = this.selectedClip ?? {}
+    const id = clip && blockIdOf(clip.src)
+    if (id) return { kind: 'block', id, clip, title: id }
+    if (clip) {
+      const startBar = Math.floor(clip.startBar + 1e-9)
+      const bars = Math.min(MAX_BLOCK_BARS, Math.max(1, Math.ceil(clip.bars - 1e-9)))
+      return { kind: 'place', track: null, startBar, bars, title: `新轨道，第 ${startBar} 小节起，配 ${audioNameOf(clip.src)}` }
+    }
+    const track = song.tracks[index] ?? null
+    return { kind: 'place', track, ...spot, title: `${track?.name ?? '新轨道'}，第 ${spot.startBar} 小节起` }
+  }
+
+  /** Marks the place for the next clip. New clips begin on a bar and stop before the next clip. */
+  setSpot(track: number, bar: number, bars = NEW_CLIP_BARS) {
+    const startBar = Math.max(1, Math.floor(bar + 1e-9))
+    const room = this.state.song.tracks[track] ? arrange.roomAt(this.state.song, track, startBar, bars) : bars
+    this.update({ selected: null, track, spot: { startBar, bars: room } })
   }
 
   private get selectedClip() {
@@ -189,7 +235,16 @@ export class Session {
   }
 
   removeSelected() {
-    if (this.selectedClip) this.commit(arrange.removeClip(this.state.song, this.selectedClip.ref), { selected: null })
+    if (this.selectedClip) this.removeClip(this.selectedClip.clip.id)
+  }
+
+  /** What replaces it would most likely go to the same place. */
+  removeClip(id: string) {
+    const ref = arrange.findClip(this.state.song, id)
+    if (!ref) return
+    const { startBar } = arrange.clipAt(this.state.song, ref)!
+    this.commit(arrange.removeClip(this.state.song, ref), { selected: null })
+    this.setSpot(ref.track, startBar)
   }
 
   repeatSelected() {
@@ -252,11 +307,13 @@ export class Session {
   addTrack() {
     const { song, track } = arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
     this.commit(song)
-    this.select(null, track)
+    this.setSpot(track, this.playhead)
   }
 
   removeTrack(index: number) {
-    this.commit(arrange.removeTrack(this.state.song, index), { selected: null })
+    const { name, clips } = this.state.song.tracks[index]!
+    this.commit(arrange.removeTrack(this.state.song, index))
+    if (clips.length > 0) this.tell(`已删除轨道“${name}”和上面的 ${clips.length} 个片段。撤销可以恢复`)
   }
 
   setTempo(bpm: number) {
@@ -275,18 +332,34 @@ export class Session {
     if (block.draft === block.code && block.status !== 'failed') return
     const code = block.draft
     this.updateBlock(id, { code })
-    void this.attempt(api.saveCode(id, code))
+    this.saveCode(id, code)
     this.queue(id)
   }
 
-  /** Takes over code and sound that were made outside the project, such as an accepted draft. */
-  adoptBlock(block: FinishedBlock) {
+  /** Takes over an accepted draft: its code, its sound and its place. */
+  take(block: FinishedBlock, { song, ref }: { song: Song; ref: ClipRef }) {
     const { id, recipe } = block
-    this.updateBlock(id, { code: recipe.code, draft: recipe.code })
-    void this.attempt(api.saveCode(id, recipe.code))
+    this.update({ blocks: { ...this.state.blocks, [id]: { ...newBlock(recipe.code), status: 'ready' } } })
+    this.saveCode(id, recipe.code)
     this.waiting.delete(id)
     if (this.job?.id === id) this.abandonJob()
-    void this.attempt(this.keep(block))
+    this.keep(block)
+    if (song !== this.state.song) this.commit(song, { selected: ref })
+  }
+
+  private saveCode(id: string, code: string) {
+    this.saver.put(`${id}.js`, () => api.saveCode(id, code))
+  }
+
+  private saveRender(id: string, wav: Uint8Array<ArrayBuffer>) {
+    this.saver.put(`${id}.wav`, () => api.saveRender(id, wav))
+  }
+
+  /** A name that nothing else gets from now on. */
+  reserveBlock(wantedName: string) {
+    const id = freeId(wantedName, (name) => this.names.blocks.has(folded(name)))
+    this.names.blocks.add(folded(id))
+    return id
   }
 
   setBlockBars(id: string, bars: number) {
@@ -294,10 +367,21 @@ export class Session {
     this.commit(arrange.withBlock(this.state.song, id, bars))
   }
 
-  newBlockAt(track: number, startBar: number) {
-    const { bars, code } = NEW_BLOCK
-    const id = this.createBlock('block', code)
-    this.place(arrange.addClip(arrange.withBlock(this.state.song, id, bars), track, { src: blockSrc(id), startBar, bars }))
+  /** Puts a new code clip where the target is. */
+  newBlock() {
+    const { target } = this
+    if (target.kind !== 'place') return
+    const { startBar, bars } = target
+    const id = this.createBlock('block', NEW_BLOCK)
+    const { song, track } = target.track
+      ? { song: this.state.song, track: this.state.track }
+      : arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
+    this.place(arrange.addClip(arrange.withBlock(song, id, bars), track, { src: blockSrc(id), startBar, bars }))
+    this.showPanel('editor', true)
+  }
+
+  setTargetBars(bars: number) {
+    this.update({ spot: { ...this.state.spot, bars } })
   }
 
   /** Gives the selected clip its own copy of the code, so editing it leaves the other clips alone. */
@@ -331,18 +415,26 @@ export class Session {
     this.recipes.set(to, recipe)
     this.sounds.set(blockSrc(to), sound)
     const wav = encodeBlockWav(sound.getChannelData(0), sound.getChannelData(1), sound.sampleRate, recipe)
-    void this.attempt(api.saveRender(to, wav))
+    this.saveRender(to, wav)
   }
 
   private createBlock(wantedName: string, code: string): string {
-    const id = freeId(wantedName, (name) => this.names.blocks.has(folded(name)))
-    this.names.blocks.add(folded(id))
+    const id = this.reserveBlock(wantedName)
     this.update({ blocks: { ...this.state.blocks, [id]: newBlock(code) } })
-    void this.attempt(api.saveCode(id, code))
+    this.saveCode(id, code)
     return id
   }
 
   // Files in and out
+
+  /** Opens the file dialog. What it brings goes to the target. */
+  async importHere() {
+    const { target } = this
+    const files = await pickFiles()
+    if (target.kind !== 'place') return
+    const track = this.state.song.tracks.findIndex((t) => t.id === target.track?.id)
+    await this.importFiles(files, track < 0 ? null : track, target.startBar)
+  }
 
   /** Files land at the same bar: the first on `track`, the others on new tracks below. */
   async importFiles(files: File[], track: number | null, startBar: number) {
@@ -353,12 +445,14 @@ export class Session {
   }
 
   private async importFile(file: File, track: number | null, startBar: number) {
-    if (!/\.wav$/i.test(file.name)) throw new Error(`没有导入 ${file.name}：目前只支持 WAV`)
-    const title = file.name.replace(/\.wav$/i, '')
-    const wav = new Uint8Array(await file.arrayBuffer())
-    const sound = await this.decode(wav).catch(() => {
-      throw new Error(`没有导入 ${file.name}：文件里读不出声音，可能已损坏`)
+    const title = file.name.replace(/\.\w+$/, '')
+    const original = new Uint8Array(await file.arrayBuffer())
+    const sound = await this.decode(original).catch(() => {
+      throw new Error(`没有导入 ${file.name}：读不出声音。能用的有 WAV、MP3、M4A、FLAC 和 OGG`)
     })
+    // A WAV is stored untouched. Everything else becomes one, so that any music program can open the folder.
+    const isWav = /^RIFF....WAVE/s.test(String.fromCharCode(...original.subarray(0, 12)))
+    const wav = isWav ? original : encode24(sound.getChannelData(0), sound.getChannelData(sound.numberOfChannels - 1), 1)
     const recipe = readRecipe(wav)
     const isBlock = recipe !== null && Number.isInteger(recipe.bars) && recipe.bars >= 1 && recipe.bars <= MAX_BLOCK_BARS
     const { src, bars } = isBlock
@@ -384,7 +478,7 @@ export class Session {
     this.sounds.set(blockSrc(id), sound)
     if (recipe.bpm === this.state.song.bpm) {
       this.updateBlock(id, { status: 'ready' })
-      void this.attempt(api.saveRender(id, wav))
+      this.saveRender(id, wav)
     }
     return { src: blockSrc(id), bars }
   }
@@ -421,8 +515,10 @@ export class Session {
     return draft === code && status === 'ready'
   }
 
-  async exportBlock(id: string) {
-    await this.attempt(api.loadRender(id).then((wav) => download(`${id}.wav`, wav)))
+  exportBlock(id: string) {
+    const recipe = this.recipes.get(id)!
+    const sound = this.sounds.get(blockSrc(id))!
+    download(`${id}.wav`, encodeBlockWav(sound.getChannelData(0), sound.getChannelData(1), sound.sampleRate, recipe))
   }
 
   // Transport
@@ -475,6 +571,22 @@ export class Session {
     this.update({ playing: false })
   }
 
+  // Leaving
+
+  /** What would be lost if the page closed now. */
+  get isUnsaved() {
+    const { save, blocks, song, ai } = this.state
+    return save !== 'saved' || ai.proposal !== null || Object.keys(song.blocks).some((id) => blocks[id]!.draft !== blocks[id]!.code)
+  }
+
+  /** The song was opened in a newer page. Two pages would overwrite each other's changes. */
+  retire() {
+    this.saver.stop()
+    this.player.pause()
+    this.update({ playing: false })
+    this.tell('这首歌已经在另一个页面打开，这一页不再保存。请关掉这一页', true)
+  }
+
   // View
 
   get grid() {
@@ -485,10 +597,20 @@ export class Session {
     this.update({ zoom: Math.round(Math.min(ZOOM.max, Math.max(ZOOM.min, pixelsPerBar))) })
   }
 
-  showPanel(panel: keyof Panels, shown: boolean) {
-    const panels = { ...this.state.panels, [panel]: shown }
+  showPanel(panel: 'editor' | 'agent', shown: boolean) {
+    this.setPanels({ [panel]: shown })
+  }
+
+  setPanels(change: Partial<Panels>) {
+    const panels = { ...this.state.panels, ...change }
     localStorage.setItem(PANELS_KEY, JSON.stringify(panels))
     this.update({ panels })
+  }
+
+  /** Goes to the field of the agent from anywhere. */
+  goToAgent() {
+    flushSync(() => this.showPanel('agent', true))
+    document.querySelector<HTMLElement>('.ai textarea')!.focus()
   }
 
   dismissMessage() {
@@ -574,7 +696,7 @@ export class Session {
     try {
       const block = await this.render(this.renderer, job)
       if (job.stale) return
-      await this.attempt(this.keep(block))
+      this.keep(block)
     } catch (e) {
       if (!job.stale) this.updateBlock(id, { status: 'failed', error: (e as Error).message })
     }
@@ -593,13 +715,13 @@ export class Session {
     this.recipes.set(id, recipe)
     this.setSound(blockSrc(id), sound)
     this.updateBlock(id, { status: 'ready', error: undefined })
-    return api.saveRender(id, wav)
+    this.saveRender(id, wav)
   }
 
   // Plumbing
 
   /** Bad news stays until it is closed. */
-  private tell(text: string, bad = false) {
+  tell(text: string, bad = false) {
     clearTimeout(this.messageTimer)
     this.update({ message: { text, bad } })
     if (!bad) this.messageTimer = setTimeout(() => this.dismissMessage(), 6000)
@@ -627,6 +749,16 @@ const newBlock = (code: string): BlockState => ({ code, draft: code, status: 'wa
 
 /** Windows and macOS treat Bass.wav and bass.wav as one file. */
 const folded = (name: string) => name.normalize('NFC').toLowerCase()
+
+function pickFiles(): Promise<File[]> {
+  const input = document.createElement('input')
+  Object.assign(input, { type: 'file', multiple: true, accept: '.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus' })
+  return new Promise((done) => {
+    input.onchange = () => done([...input.files!])
+    input.oncancel = () => done([])
+    input.click()
+  })
+}
 
 function download(name: string, wav: Uint8Array<ArrayBuffer>) {
   const link = document.createElement('a')

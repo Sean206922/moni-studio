@@ -1,18 +1,23 @@
 import { spawn } from 'node:child_process'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Ai } from './ai'
 import { createApp } from './app'
-import { Project } from './project'
+import { Library } from './library'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const args = process.argv.slice(2)
-const folder = args.find((a) => !a.startsWith('--')) ?? path.join(root, 'demo-song')
 const firstPort = Number(process.env.PORT ?? 4600)
 
 try {
-  const project = await Project.open(folder)
-  const { server } = createApp(project, path.join(root, 'dist', 'web'), new Ai())
+  const library = await Library.open({
+    folder: args.find((a) => !a.startsWith('--')),
+    fallback: path.join(root, 'demo-song'),
+    songsDir: process.env.MUSIC_IDE_SONGS ?? path.join(homedir(), 'Music', 'music-ide'),
+    settingsDir: path.join(homedir(), '.music-ide'),
+  })
+  const { server } = createApp(library, path.join(root, 'dist', 'web'), new Ai())
   let port = firstPort
   server.on('error', (e: NodeJS.ErrnoException) => {
     if (e.code !== 'EADDRINUSE' || port >= firstPort + 20) throw e
@@ -20,7 +25,7 @@ try {
   })
   server.on('listening', () => {
     const url = `http://localhost:${port}/`
-    console.log(`工程：${project.dir}\n打开：${url}\n关掉这个窗口就会停止。`)
+    console.log(`工程：${library.current.dir}\n打开：${url}\n关掉这个窗口就会停止。`)
     if (!args.includes('--no-open')) openBrowser(url)
   })
   server.listen(port, '127.0.0.1')

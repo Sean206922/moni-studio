@@ -13,22 +13,29 @@ const root = path.resolve(import.meta.dirname, '..')
 export async function openDemo({ env = process.env, record = false } = {}) {
   const song = path.join(await mkdtemp(path.join(tmpdir(), 'music-ide-')), 'demo-song')
   await cp(path.join(root, 'demo-song'), song, { recursive: true, filter: (f) => !f.endsWith('.wav') })
-  const service = spawn('node', [path.join(root, 'dist/server/main.js'), song, '--no-open'], {
-    env: { ...env, PORT: String(5000 + Math.floor(Math.random() * 1000)) },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  })
-  const url = await new Promise((resolve, reject) => {
-    service.stdout.on('data', (d) => {
-      const found = /http:\S+/.exec(String(d))
-      if (found) resolve(found[0])
+  const port = String(5000 + Math.floor(Math.random() * 1000))
+  let service
+  const start = () => {
+    service = spawn('node', [path.join(root, 'dist/server/main.js'), song, '--no-open'], {
+      env: { ...env, PORT: port },
+      stdio: ['ignore', 'pipe', 'inherit'],
     })
-    service.on('exit', (code) => reject(new Error(`service stopped: ${code}`)))
-  })
+    return new Promise((resolve, reject) => {
+      service.stdout.on('data', (d) => {
+        const found = /http:\S+/.exec(String(d))
+        if (found) resolve(found[0])
+      })
+      service.on('exit', (code) => reject(new Error(`service stopped: ${code}`)))
+    })
+  }
+  const stop = () => new Promise((done) => service.once('exit', done) && service.kill())
+  const url = await start()
   const browser = await chromium.launch({
     executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   })
-  const page = await browser.newPage({ viewport: { width: 1660, height: 820 }, bypassCSP: record })
+  const context = await browser.newContext({ viewport: { width: 1660, height: 820 }, bypassCSP: record })
+  const page = await context.newPage()
   if (record) await page.addInitScript(recordPlayback)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -37,7 +44,7 @@ export async function openDemo({ env = process.env, record = false } = {}) {
     await browser.close()
     service.kill()
   }
-  return { page, url, song, errors, close }
+  return { page, url, song, errors, close, stop, restart: start }
 }
 
 

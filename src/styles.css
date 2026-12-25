@@ -22,21 +22,29 @@ button, input, textarea { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--head); outline-offset: 1px; }
 
-.app { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(180px, 34vh) auto; grid-template-columns: minmax(0, 1fr) 300px; }
+.app { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) min(var(--editor), 60vh) auto; grid-template-columns: minmax(0, 1fr) 320px; }
 .app.no-code { grid-template-rows: auto minmax(0, 1fr) 0 auto; }
 .app.no-ai { grid-template-columns: minmax(0, 1fr) 0; }
 .app > .top { grid-row: 1; grid-column: 1 / -1; }
 .app > .message { grid-row: 2; grid-column: 1; align-self: end; justify-self: center; }
 .app > .timeline { grid-row: 2; grid-column: 1; }
-.app > .code { grid-row: 3; }
+.app > .code { grid-row: 3; position: relative; }
 .app > .ai { grid-row: 2 / 4; grid-column: 2; }
 .app > .status { grid-row: 4; grid-column: 1 / -1; }
 .fatal { padding: 48px; font-size: 15px; }
 
 .top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .top h1 { margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top h1 { min-width: 0; }
+.song-name { display: flex; align-items: center; gap: 4px; max-width: 100%; height: 28px; margin-left: -6px; padding: 0 6px; border-radius: 4px; font-weight: 600; }
+.song-name:hover { background: var(--raised); }
+.song-name span { overflow: hidden; text-overflow: ellipsis; }
+.new-song { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.new-song .name { width: 160px; margin: 0; background: var(--line); }
+.new-song small { color: var(--bad); }
 .transport, .views { display: flex; align-items: center; gap: 4px; }
 .views { justify-content: flex-end; }
+.views .icon[aria-pressed='false'] { color: #77787b; }
 .views .plain:last-child { margin-left: 8px; }
 .icon { min-width: 28px; height: 28px; padding: 0; border-radius: 4px; display: grid; place-items: center; }
 .icon:hover { background: var(--raised); }
@@ -52,6 +60,7 @@ button { border: 0; background: none; cursor: pointer; }
 .tempo input::-webkit-inner-spin-button { display: none; }
 .tempo small { margin-left: 3px; color: var(--quiet); font-size: 12px; }
 .status { display: flex; align-items: center; gap: 24px; height: 26px; padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); color: var(--quiet); font-size: 12px; white-space: nowrap; }
+.unsaved { color: var(--bad); max-width: 60ch; overflow: hidden; text-overflow: ellipsis; }
 .status .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 /* Lies over the timeline, so that nothing moves under the mouse. */
 .message { z-index: 6; display: flex; align-items: center; gap: 12px; margin: 12px; padding: 6px 8px 6px 14px; border-radius: 6px; background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 6px 20px #0008; }
@@ -113,6 +122,13 @@ button { border: 0; background: none; cursor: pointer; }
 .clip.related { background: color-mix(in srgb, var(--hue) 54%, var(--page)); }
 .clip:hover { background: color-mix(in srgb, var(--hue) 50%, var(--page)); }
 .clip[aria-pressed='true'] { background: color-mix(in srgb, var(--hue) 62%, var(--page)); outline: 2px solid var(--head); outline-offset: -2px; }
+/* Dashed: a place, or something that is not in the project yet. */
+.clip.draft { cursor: default; outline: 2px dashed var(--head); outline-offset: -2px; }
+.spot { position: absolute; top: 3px; bottom: 3px; border: 1px dashed #8d8e91; border-radius: 4px; background: #ffffff0a; pointer-events: none; }
+.add-here { display: flex; gap: 6px; width: max-content; }
+.add-here .plain, .add-here .plain svg { display: inline-flex; align-items: center; gap: 6px; }
+.lane .add-here { position: sticky; left: calc(var(--heads) + 12px); z-index: 1; margin: 24px 0 0 12px; pointer-events: none; }
+.lane .add-here button { pointer-events: auto; }
 .clip-title { display: block; padding: 1px 7px; font-size: 11px; line-height: 16px; background: var(--hue); color: #fff; white-space: nowrap; }
 /* The name of a long clip stays in sight while its start is scrolled away. */
 .clip-title span { position: sticky; left: calc(var(--heads) + 7px); }
@@ -137,8 +153,15 @@ button { border: 0; background: none; cursor: pointer; }
 .menu button:disabled { color: #7b7c7f; cursor: default; }
 
 .code { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-top: 1px solid var(--line); }
-.nothing { margin: auto; max-width: 60ch; color: var(--quiet); text-align: center; line-height: 1.7; }
+.nothing { margin: auto; max-width: 60ch; display: grid; gap: 12px; justify-items: center; color: var(--quiet); text-align: center; line-height: 1.7; }
+.nothing p { margin: 0; }
+.nothing .plain { color: var(--text); }
 .nothing strong { color: var(--text); }
+.divider { position: absolute; z-index: 5; top: -4px; left: 0; right: 0; height: 8px; cursor: ns-resize; touch-action: none; }
+.divider:hover, .divider:focus-visible { background: #ffffff26; outline: none; }
+.draft-bar { background: #2d3a43; }
+.draft-bar .ab { width: 150px; }
+.push { margin-left: auto; }
 .code-bar { display: flex; align-items: center; gap: 14px; padding: 6px 12px; }
 .code-bar select { padding: 2px 4px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; }
 .code-bar label { color: var(--quiet); font-size: 12px; }
@@ -154,18 +177,21 @@ button { border: 0; background: none; cursor: pointer; }
 .editor .cm-gutters { background: var(--page); }
 .editor .cm-scroller { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; }
 .code-error { margin: 0; padding: 7px 12px; background: #4a2b26; }
+.code-error .plain { margin-left: 12px; background: #0004; }
 .code-error small { margin-left: 12px; font-size: 12px; opacity: 0.75; }
 
 .ai { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 .ai-bar { display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); }
 .ai-log { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 .ai-log p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ai-log p .plain { display: block; margin-top: 6px; }
+.ai-log .plain { margin-top: 6px; }
+.ai-log .target { display: inline-block; margin-bottom: 3px; color: var(--quiet); }
+.ai-step { display: grid; justify-items: start; }
 .ai-hint, .ai-step, .ai small { color: var(--quiet); }
 .ai small { font-size: 12px; }
 .ai-user { padding-left: 9px; border-left: 2px solid var(--quiet); }
 .ai-error { color: var(--bad); }
-.ai-decision, .ai-key { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 6px; background: var(--page); }
+.ai-key { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 6px; background: var(--page); }
 .ai-key input { width: 100%; margin-top: 4px; padding: 6px 8px; border: 0; border-radius: 4px; background: var(--line); }
 .ab { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-radius: 4px; overflow: hidden; }
 .ab button { padding: 6px; background: var(--raised); color: var(--quiet); }
@@ -174,6 +200,9 @@ button { border: 0; background: none; cursor: pointer; }
 .ai-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .ai-buttons small { margin-right: auto; }
 .ai-ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+.ai-about { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ai-about .target button { padding: 0 0 0 4px; vertical-align: -2px; }
+.ai select { padding: 2px 4px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; font-size: 12px; }
 .target { align-self: flex-start; max-width: 100%; padding: 1px 7px; border-radius: 3px; background: var(--raised); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .ai-ask textarea { width: 100%; resize: none; padding: 8px; border: 0; border-radius: 4px; background: var(--page); }
 .ai-ask textarea::placeholder { color: var(--quiet); }

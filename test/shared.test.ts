@@ -10,7 +10,7 @@ const song = () => ({
   version: 1,
   bpm: 120,
   blocks: { bass: { bars: 4 } },
-  tracks: [{ name: '贝斯', volume: 1, pan: 0, mute: false, solo: false, clips: [{ src: 'blocks/bass.js', startBar: 3, bars: 6 }] }],
+  tracks: [{ id: 't', name: '贝斯', volume: 1, pan: 0, mute: false, solo: false, clips: [{ id: 'c', src: 'blocks/bass.js', startBar: 3, bars: 6 }] }],
 })
 
 describe('block WAV', () => {
@@ -47,9 +47,19 @@ describe('song.json', () => {
   it('accepts a valid song and fills in track defaults', () => {
     const data = song()
     expect(parseSong(data)).toEqual(data)
-    const bare = { ...data, tracks: [{ name: 'x', clips: [] }] }
-    expect(parseSong(bare).tracks[0]).toEqual({ name: 'x', volume: 1, pan: 0, mute: false, solo: false, clips: [] })
+    const bare = { ...data, tracks: [{ id: 'x', name: 'x', clips: [] }] }
+    expect(parseSong(bare).tracks[0]).toEqual({ id: 'x', name: 'x', volume: 1, pan: 0, mute: false, solo: false, clips: [] })
     expect(songBars(parseSong(data))).toBe(8)
+  })
+
+  it('gives an id to whatever has none, or has one that is taken', () => {
+    const [clip] = song().tracks[0]!.clips
+    const { id: _, ...old } = clip!
+    const data = { ...song(), tracks: [{ name: 'x', clips: [clip, clip, old] }] }
+    const [track] = parseSong(data).tracks
+    const ids = [track!.id, ...track!.clips.map((c) => c.id)]
+    expect(ids[1]).toBe('c')
+    expect(new Set(ids.filter(Boolean)).size).toBe(4)
   })
 
   it('keeps outside audio and front cuts', () => {

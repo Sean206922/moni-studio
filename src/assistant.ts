@@ -6,8 +6,8 @@ const MAX_TURNS = 10
 /** What the AI can do. It has no way to write to the song. */
 export interface Abilities {
   readBlock(id: string): string
-  /** Renders a draft and describes the result. Throws the message the AI needs to fix its code. */
-  tryDraft(code: string): Promise<string>
+  /** Renders a draft and describes the result. Throws the message the AI needs to fix its code. A new clip also gets a name. */
+  tryDraft(code: string, name?: string): Promise<string>
 }
 
 /** The conversation with the AI. Messages are only ever added at the end, because its thinking is tied to them. */
@@ -21,11 +21,11 @@ export class Assistant {
     const before = this.messages.length
     let drafts = 0
     const run = async (name: string, input: unknown) => {
-      const { id, code } = input as { id?: unknown; code?: unknown }
+      const { id, code, name: wanted } = input as { id?: unknown; code?: unknown; name?: unknown }
       if (name === 'read_block' && typeof id === 'string') return abilities.readBlock(id)
       if (name !== 'try_draft' || typeof code !== 'string') throw new Error('没有这个工具，或者参数不对')
       if (++drafts > MAX_DRAFTS) throw new Error('这个请求的 4 次试渲染已经用完。不要再试了，告诉用户卡在哪里。')
-      return abilities.tryDraft(code)
+      return abilities.tryDraft(code, typeof wanted === 'string' ? wanted : undefined)
     }
 
     try {

@@ -3,13 +3,13 @@ import { audibleEnd, duckCurve, ringTime, tailLength } from '../room/envelope'
 import type { Clip, Song } from '../shared/song'
 import { planCues, trackGains } from '../src/plan'
 
-const track = { name: 't', volume: 0.5, pan: 0, mute: false, solo: false }
+const track = { id: 't', name: 't', volume: 0.5, pan: 0, mute: false, solo: false }
 /** 120 bpm: one bar is 2 seconds. Block "a" is 4 bars, 8 seconds. */
 const song = (clips: Partial<Clip>[]): Song => ({
   version: 1,
   bpm: 120,
   blocks: { a: { bars: 4 } },
-  tracks: [{ ...track, clips: clips.map((c) => ({ src: 'blocks/a.js', startBar: 1, bars: 4, ...c })) }],
+  tracks: [{ ...track, clips: clips.map((c) => ({ id: 'c', src: 'blocks/a.js', startBar: 1, bars: 4, ...c })) }],
 })
 const nineSeconds = () => 9
 

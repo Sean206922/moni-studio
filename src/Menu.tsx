@@ -62,7 +62,7 @@ export function Menu({ x, y, groups, onClose }: MenuState & { onClose: () => voi
         <div key={i} role="group">
           {items.map(({ label, keys, disabled, run }) => (
             <button
-              key={label}
+              key={`${label} ${keys}`}
               role="menuitem"
               disabled={disabled}
               onClick={() => {

@@ -36,7 +36,7 @@ const code = () => readFile(path.join(song, 'blocks/pluck.js'), 'utf8')
 const settled = () =>
   page.waitForFunction(() => document.querySelector('.clip') && !document.querySelector('.clip.waiting, .clip.rendering'), null, { timeout: 60_000 })
 const ask = async (text) => {
-  await page.getByLabel('对 AI 说').fill(text)
+  await page.getByLabel('对 Agent 说').fill(text)
   await page.keyboard.press('Enter')
 }
 const button = (name) => page.getByRole('button', { name, exact: true })
@@ -56,8 +56,10 @@ try {
   const untouched = await fingerprint()
 
   script = [() => draft(BROKEN), () => draft(LOUD), () => [{ type: 'text', text: '改成了方波。' }]]
-  await ask('更有冲劲')
   await page.getByText('还没有填 Claude 的密钥').waitFor()
+  await button('保存').waitFor()
+  await ask('更有冲劲')
+  await button('保存并发送').waitFor()
   await page.getByLabel('Claude API 密钥').fill('sk-ant-wrong')
   await button('保存并发送').click()
   await page.getByText('Claude 不认这个密钥').waitFor()
@@ -66,7 +68,7 @@ try {
   await button('接受').waitFor()
   assert.equal(await page.locator('.ai-user').count(), 1)
   assert.equal(await readFile(path.join(home, '.music-ide/claude-key'), 'utf8'), KEY)
-  step('asks for a key, notices a wrong one, then sends the waiting request')
+  step('asks for a key in advance, notices a wrong one, then sends the waiting request')
 
   assert.equal(claude.requests.length, 3)
   const [first, second, third] = claude.requests.map((r) => r.body)
@@ -113,7 +115,7 @@ try {
   for (let i = 0; i < 40 && !(await readFile(path.join(song, 'renders/pluck.wav'))).includes(JSON.stringify(LOUD)); i++) await page.waitForTimeout(50)
   assert.ok((await readFile(path.join(song, 'renders/pluck.wav'))).includes(JSON.stringify(LOUD)))
   assert.match(await page.locator('.cm-content').innerText(), /square/)
-  await button('还原').click()
+  await page.locator('.ai').getByRole('button', { name: '还原' }).click()
   await settled()
   await page.waitForTimeout(300)
   assert.equal(await code(), original)
@@ -132,9 +134,102 @@ try {
   assert.equal(JSON.stringify(claude.requests.at(-1).body.messages).includes('慢慢想'), false)
   await page.getByRole('spinbutton').fill('100')
   await page.keyboard.press('Enter')
-  await page.getByText('速度或长度变了').waitFor()
+  await page.getByText('草稿作废').waitFor()
   assert.equal(await button('接受').count(), 0)
   step('a request can be stopped, and a draft that no longer fits is dropped')
+
+  await page.keyboard.press('ControlOrMeta+z')
+  await settled()
+  const readSong = async () => JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8'))
+  const saved = () => page.locator('.status').getByText('已保存').waitFor()
+  const last = () => claude.requests.at(-1).body.messages.at(-1).content
+  const said = (body) => JSON.stringify(body)
+  const PAD = 'note("[d3,a3]").s("triangle").attack(.3).gain(.4)'
+  const newClip = (code, name) => {
+    const [thinking, call] = draft(code)
+    return [thinking, { ...call, input: { code, name } }]
+  }
+
+  await button('新对话').click()
+  await button('添加轨道').click()
+  await page.locator('.lane').nth(3).click({ position: { x: 56 * 4 + 5, y: 5 } })
+  await page.locator('.lane').nth(3).getByRole('button', { name: '让 Agent 写' }).click()
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '对 Agent 说')
+  await saved()
+  const beforeDraft = await fingerprint()
+  script = [() => newClip(PAD, 'pad'), () => [{ type: 'text', text: '写了一层铺底。' }]]
+  await ask('来点铺底')
+  await button('接受').waitFor()
+  assert.match(said(claude.requests.at(-2).body.messages), /<new_clip track=.{1,3}轨道 4.{1,3} startBar=.{1,2}5.{1,2} bars=.{1,2}4/)
+  assert.equal(await page.locator('.clip.draft', { hasText: 'pad' }).count(), 1)
+  assert.equal(await fingerprint(), beforeDraft)
+  await button('原版').click()
+  await button('草稿').click()
+  script = [() => newClip(PAD.replace('.4', '.3')), () => [{ type: 'text', text: '轻了一点。' }]]
+  await ask('再轻一点')
+  await page.getByText('轻了一点。').waitFor()
+  assert.match(said(claude.requests.at(-2).body.messages.at(-1)), /要求接着这份草稿改.*gain\(\.4\)/)
+  assert.equal(await fingerprint(), beforeDraft)
+  await page.locator('.cm-content').first().waitFor()
+  await page.screenshot({ path: path.join(tmpdir(), 'new-clip.png') })
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await page.getByText('已写入 pad').waitFor()
+  await saved()
+  assert.deepEqual((await readSong()).tracks[3].clips.map(({ src, startBar, bars }) => [src, startBar, bars]), [['blocks/pad.js', 5, 4]])
+  assert.equal(await readFile(path.join(song, 'blocks/pad.js'), 'utf8'), PAD.replace('.4', '.3'))
+  assert.equal(await page.locator('.clip.waiting, .clip.rendering').count(), 0)
+  await page.locator('.ai').getByRole('button', { name: '还原' }).click()
+  await saved()
+  assert.equal((await readSong()).tracks[3].clips.length, 0)
+  step('a new clip is written into an empty track, refined as a draft, accepted and taken back')
+
+  await page.locator('.clip', { hasText: 'pluck' }).first().click()
+  await page.getByLabel('改哪几处').selectOption('one')
+  script = [() => draft(LOUD), () => [{ type: 'text', text: '只改了这里。' }]]
+  await ask('这里不一样')
+  await button('接受').click()
+  await saved()
+  assert.deepEqual((await readSong()).tracks[2].clips.map((c) => c.src), ['blocks/pluck-2.js', 'blocks/pluck.js'])
+  assert.equal(await code(), original)
+  assert.equal(await readFile(path.join(song, 'blocks/pluck-2.js'), 'utf8'), LOUD)
+  step('one of two clips that share code can be changed alone')
+
+  await page.locator('.cm-line').first().click({ clickCount: 3 })
+  await page.keyboard.press('ControlOrMeta+l')
+  await page.getByText(/^第 1 到 [12] 行/).waitFor()
+  await page.getByLabel('模式').selectOption('ask')
+  script = [() => draft(LOUD), () => [{ type: 'text', text: '因为很密。' }]]
+  await ask('为什么挤')
+  await page.getByText('因为很密。').waitFor()
+  assert.match(said(last()), /用户选了 Ask/)
+  assert.match(said(claude.requests.at(-2).body.messages.at(-1)), /用户指着第 1 到/)
+  assert.equal(await button('接受').count(), 0)
+  await page.getByLabel('模式').selectOption('agent')
+  step('selected lines go along with a request, and Ask never makes a draft')
+
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('note("a4").nope()')
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await page.locator('.code-error').waitFor()
+  script = [() => draft(LOUD), () => [{ type: 'text', text: '修好了。' }]]
+  await button('让 Agent 修').click()
+  await button('接受').click()
+  assert.match(said(claude.requests.at(-2).body.messages.at(-1)), /现在渲染报错：没有 \.nope\(\) 这个方法/)
+  assert.equal(await page.locator('.clip.failed').count(), 0)
+  step('broken code can be handed to the agent')
+
+  let go
+  script = [() => new Promise((done) => (go = () => done(draft(LOUD)))), () => [{ type: 'text', text: '好了。' }]]
+  await ask('再来')
+  await page.locator('.ai-step').waitFor()
+  while (!go) await page.waitForTimeout(20)
+  await page.locator('.clip', { hasText: 'pluck-2' }).click()
+  await page.keyboard.press('Delete')
+  go()
+  await page.getByText(/草稿作废：pluck-2/).waitFor()
+  assert.equal(await button('接受').count(), 0)
+  step('a draft for a clip that was deleted meanwhile is dropped, with a reason')
 
   const wrongKey = errors.filter((e) => !e.includes('502'))
   assert.deepEqual(wrongKey, [])

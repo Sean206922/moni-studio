@@ -1,4 +1,4 @@
-import { blockIdOf, blockSrc, type Clip, type Song, type Track } from '../shared/song'
+import { blockIdOf, blockSrc, newId, type Clip, type Song, type Track } from '../shared/song'
 
 /** Pure edits of the arrangement. Each returns a new song and leaves the old one alone, which makes undo free. */
 
@@ -19,6 +19,21 @@ export const gridAt = (pixelsPerBar: number) => [1 / 16, 1 / 8, 1 / 4, 1].find((
 
 export const clipAt = (song: Song, ref: ClipRef): Clip | undefined => song.tracks[ref.track]?.clips[ref.clip]
 
+/** Where a clip is now. Undo, imports and drags all move clips to other places in the list. */
+export function findClip(song: Song, id: string | undefined): ClipRef | null {
+  for (const [track, { clips }] of song.tracks.entries()) {
+    const clip = clips.findIndex((c) => c.id === id)
+    if (clip >= 0) return { track, clip }
+  }
+  return null
+}
+
+/** Whole bars that a new clip can take before it runs into the next one, up to `wanted`. */
+export function roomAt(song: Song, track: number, startBar: number, wanted: number): number {
+  const next = Math.min(...song.tracks[track]!.clips.map((c) => c.startBar).filter((bar) => bar > startBar + 1e-9))
+  return Math.max(1, Math.min(wanted, Math.floor(next - startBar + 1e-9)))
+}
+
 export function withTrack(song: Song, index: number, change: (track: Track) => Track): Song {
   return { ...song, tracks: song.tracks.map((t, i) => (i === index ? change(t) : t)) }
 }
@@ -27,9 +42,10 @@ function withClips(song: Song, track: number, change: (clips: Clip[]) => Clip[])
   return withTrack(song, track, (t) => ({ ...t, clips: change(t.clips) }))
 }
 
-export function addClip(song: Song, track: number, clip: Clip): { song: Song; ref: ClipRef } {
+/** A clip without an id is a new one. */
+export function addClip(song: Song, track: number, { id = newId(), ...clip }: Omit<Clip, 'id'> & { id?: string }): { song: Song; ref: ClipRef } {
   const ref = { track, clip: song.tracks[track]!.clips.length }
-  return { song: withClips(song, track, (clips) => [...clips, clip]), ref }
+  return { song: withClips(song, track, (clips) => [...clips, { id, ...clip }]), ref }
 }
 
 export const removeClip = (song: Song, ref: ClipRef) =>
@@ -41,14 +57,14 @@ export const replaceClip = (song: Song, ref: ClipRef, clip: Clip) =>
 export function moveClip(song: Song, ref: ClipRef, to: { track: number; startBar: number }, copy = false) {
   const track = Math.min(song.tracks.length - 1, Math.max(0, to.track))
   const clip = { ...clipAt(song, ref)!, startBar: Math.max(1, to.startBar) }
-  if (copy) return addClip(song, track, clip)
+  if (copy) return addClip(song, track, { ...clip, id: undefined })
   if (track === ref.track) return { song: replaceClip(song, ref, clip), ref }
   return addClip(removeClip(song, ref), track, clip)
 }
 
 export function repeatClip(song: Song, ref: ClipRef) {
   const clip = clipAt(song, ref)!
-  return addClip(song, ref.track, { ...clip, startBar: clip.startBar + clip.bars })
+  return addClip(song, ref.track, { ...clip, id: undefined, startBar: clip.startBar + clip.bars })
 }
 
 /**
@@ -73,7 +89,7 @@ export function trimEnd(clip: Clip, endBar: number, length = Infinity): Clip {
 }
 
 export function addTrack(song: Song, name: string): { song: Song; track: number } {
-  const track: Track = { name, volume: 1, pan: 0, mute: false, solo: false, clips: [] }
+  const track: Track = { id: newId(), name, volume: 1, pan: 0, mute: false, solo: false, clips: [] }
   return { song: { ...song, tracks: [...song.tracks, track] }, track: song.tracks.length }
 }
 
@@ -93,7 +109,7 @@ export function splitClip(song: Song, ref: ClipRef, bar: number) {
   if (bar < clip.startBar + SHORTEST || bar > clip.startBar + clip.bars - SHORTEST) return null
   const id = blockIdOf(clip.src)
   const front = replaceClip(song, ref, trimEnd(clip, bar))
-  return addClip(front, ref.track, trimStart(clip, bar, id ? song.blocks[id]!.bars : undefined))
+  return addClip(front, ref.track, { ...trimStart(clip, bar, id ? song.blocks[id]!.bars : undefined), id: undefined })
 }
 
 export function renameBlock(song: Song, from: string, to: string): Song {

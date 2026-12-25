@@ -8,6 +8,8 @@ export interface Song {
 }
 
 export interface Track {
+  /** Stays the same for the life of the track, wherever it moves. */
+  id: string
   name: string
   volume: number
   pan: number
@@ -17,6 +19,7 @@ export interface Track {
 }
 
 export interface Clip {
+  id: string
   /** `blocks/<id>.js` for code, `audio/<name>.wav` for a sound from outside. */
   src: string
   startBar: number
@@ -25,6 +28,8 @@ export interface Clip {
   /** Bars cut off at the front. */
   offset?: number
 }
+
+export const newId = () => crypto.randomUUID().slice(0, 8)
 
 export const MAX_BLOCK_BARS = 8
 
@@ -73,10 +78,18 @@ export function parseSong(data: unknown): Song {
     blocks[id] = { bars }
   }
 
+  // Songs from before 0.5 have no ids, and a copy made by hand has the same one twice.
+  const used = new Set<string>()
+  const idOf = (value: unknown) => {
+    const id = typeof value === 'string' && value && !used.has(value) ? value : newId()
+    used.add(id)
+    return id
+  }
   const tracks = array(root.tracks, 'tracks').map((value, i): Track => {
     const at = `tracks[${i}]`
     const t = object(value, at)
     return {
+      id: idOf(t.id),
       name: string(t.name, `${at}.name`),
       volume: number(t.volume ?? 1, `${at}.volume`, 0, 2),
       pan: number(t.pan ?? 0, `${at}.pan`, -1, 1),
@@ -89,6 +102,7 @@ export function parseSong(data: unknown): Song {
         const id = blockIdOf(src)
         if (id ? !Object.hasOwn(blocks, id) : !audioNameOf(src)) throw new Error(`${where}.src：找不到 "${src}"`)
         const clip: Clip = {
+          id: idOf(c.id),
           src,
           startBar: number(c.startBar, `${where}.startBar`, 1, 10_000),
           bars: number(c.bars, `${where}.bars`, 1 / 64, 10_000),

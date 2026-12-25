@@ -163,7 +163,7 @@ try {
 
   await page.getByRole('button', { name: '添加轨道' }).click()
   const lane = await page.locator('.lane').nth(3).boundingBox()
-  await page.mouse.dblclick(lane.x + 56 * 2 + 20, lane.y + 30)
+  await page.mouse.dblclick(lane.x + 56 * 2 + 20, lane.y + 10)
   await becomes(clips(3), [['block', 3, 4, 0]])
   await page.getByLabel('长度').selectOption('2')
   await becomes(async () => (await readSong()).blocks.block, { bars: 2 })
@@ -174,7 +174,7 @@ try {
   const tone = Array.from({ length: 3 * 44100 }, (_, i) => 0.5 * Math.cos(i / 20))
   await dropFiles([asFile('My Vocal.wav', pcm16(tone)), asFile('notes.txt', [1])], 1, 21)
   await becomes(clips(1), [['chords', 1, 16, 0], ['My-Vocal', 21, 1.5, 0]])
-  await page.getByText('没有导入 notes.txt：目前只支持 WAV').waitFor()
+  await page.getByText('没有导入 notes.txt：读不出声音').waitFor()
   assert.deepEqual(await readFile(path.join(song, 'audio/My-Vocal.wav')), pcm16(tone))
   await drag(clip(1, 1), { edge: 'end', bars: 3 })
   await drag(clip(1, 1), { edge: 'start', bars: 0.5 })
