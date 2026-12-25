@@ -23,6 +23,8 @@ interface Situation {
   blocks: { id: string; bars: number; code: string; error?: string; like?: Measurement; lines?: Lines }[]
   /** Set for a new clip: the name of its track, or null for a new track. */
   track?: string | null
+  /** The user selected the track, not a place on it. */
+  isTrack?: boolean
   codeOf: (id: string) => string
   loudnessOf: (id: string) => number | undefined
   lastOutcome: Outcome | null
@@ -37,7 +39,7 @@ export interface Lines {
 }
 
 /** Everything the AI gets to see with a request. */
-export function brief({ song, audio, isSong, startBar, bars, blocks, track, codeOf, loudnessOf, lastOutcome, request }: Situation): string {
+export function brief({ song, audio, isSong, startBar, bars, blocks, track, isTrack, codeOf, loudnessOf, lastOutcome, request }: Situation): string {
   const end = startBar + bars
   const sameTime = song.tracks
     .flatMap((t) => t.clips)
@@ -56,6 +58,7 @@ export function brief({ song, audio, isSong, startBar, bars, blocks, track, code
     audio.length > 0 && `<audio>${audio.join('、')}</audio>`,
     isSong && '<whole_song />',
     ...others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`),
+    blocks.length === 0 && isTrack && `<selected_track name="${track}" />\n用户选中的是整条轨道。改它的效果用 change_track，需要新片段时才用 try_draft，放在下面这个位置。`,
     blocks.length === 0 && track !== undefined && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
     ...blocks.flatMap(({ id, bars, code, lines, like, error }) => [
       `<selected_block id="${id}" bars="${bars}">\n${code}\n</selected_block>`,

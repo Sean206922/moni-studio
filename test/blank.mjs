@@ -45,6 +45,26 @@ try {
   assert.deepEqual(await tags(), ['整首歌'])
   step('the program opens with an empty song, nothing selected and nothing in the way')
 
+  await button('轨道 3：轨道效果').click()
+  await page.getByText('track.hpf(200).room(0.3)').waitFor()
+  await page.locator('.cm-content').click()
+  await page.keyboard.insertText('track.hpf(200)')
+  assert.equal((await read('未命名')).tracks[2].fx, 'track.hpf(200)')
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Delete')
+  await page.getByText('track.hpf(200).room(0.3)').waitFor()
+  script = [
+    () => [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'tool_use', id: 'toolu_fx', name: 'change_track', input: { track: '轨道 3', code: 'track.room(0.4)' } }],
+    () => said('加了混响。'),
+  ]
+  assert.equal(await page.getByLabel('对 Agent 说').getAttribute('placeholder'), '编写或修改 轨道 3')
+  await ask('加点混响')
+  await button('接受').click()
+  assert.match(JSON.stringify(claude.requests[0].body.messages), /selected_track name=\\\"轨道 3/)
+  assert.equal((await read('未命名')).tracks[2].fx, 'track.room(0.4)')
+  await page.keyboard.press('Escape')
+  step('the effects of an empty track say how they are written, and the agent can change them')
+
   script = [() => use({ name: 'beat', track: '轨道 1', startBar: 1, bars: 2, code: 's("bd*4")' }), () => said('写了鼓。')]
   await ask('写一段鼓')
   await button('接受').click()

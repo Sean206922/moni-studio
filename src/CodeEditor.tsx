@@ -2,13 +2,15 @@ import { javascript } from '@codemirror/lang-javascript'
 import { undoDepth } from '@codemirror/commands'
 import { Prec, Transaction } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { EditorView, keymap } from '@codemirror/view'
+import { EditorView, keymap, placeholder } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { useEffect, useRef } from 'react'
 import type { Span } from './knobs'
 
 interface Props {
   text: string
+  /** Shown while there is no text. */
+  example?: string
   onEdit: (draft: string) => void
   onApply: () => void
   /** Ctrl+Z when nothing typed is left to undo. */
@@ -49,6 +51,7 @@ export function CodeEditor(props: Props) {
           ]),
         ),
         basicSetup,
+        placeholder(latest.current.example ?? ''),
         javascript(),
         oneDark,
         EditorView.lineWrapping,

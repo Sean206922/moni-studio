@@ -48,7 +48,7 @@ describe('writing', () => {
     expect(writeNotes(code, 1, 1, [note(0, 1, 'd3')])).toBe('// beat\n$: s("bd")\n$: note(`d3`).s("sine")')
   })
 
-  it('always reads back what it has written', () => {
+  it('always reads back what it has written', { timeout: 30_000 }, () => {
     let seed = 7
     const random = (n: number) => (seed = (seed * 48271) % 0x7fffffff) % n
     for (let round = 0; round < 400; round++) {

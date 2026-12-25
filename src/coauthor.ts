@@ -40,6 +40,8 @@ interface Task {
   startBar: number
   bars: number
   track?: string | null
+  /** The track itself is selected: it may be its effects that should change. */
+  isTrack?: boolean
 }
 
 export interface Draft {
@@ -116,7 +118,7 @@ export class Coauthor {
     const { song, blocks } = this.session.state
     const { proposal, lines } = this.state
     const task = proposal?.task ?? this.taskFor(request.onlyThis ?? false)
-    const { pieces, bars, startBar, track, title, isSong = false } = task
+    const { pieces, bars, startBar, track, isTrack, title, isSong = false } = task
     const { bpm } = song
     const given = pieces.map((piece) => {
       const draft = proposal?.drafts.find((d) => d.piece === piece)
@@ -144,6 +146,7 @@ export class Coauthor {
           startBar,
           bars,
           track,
+          isTrack,
           blocks: given.flatMap(({ id, code, sound, piece }) =>
             id === null || code === null
               ? []
@@ -266,7 +269,7 @@ export class Coauthor {
       return { title: target.title, isSong: true, pieces: used.map((id) => this.pieceOf(id)), startBar: 1, bars: Infinity }
     }
     if (target.kind === 'place') {
-      const { track, startBar, bars: clipBars, title } = target
+      const { track, startBar, bars: clipBars, title, isTrack } = target
       const bars = blockBarsFor(clipBars)
       return {
         title,
@@ -274,6 +277,7 @@ export class Coauthor {
         startBar,
         bars,
         track: track?.name ?? null,
+        isTrack,
       }
     }
     const { song, blocks } = this.session.state
@@ -427,6 +431,7 @@ export class Coauthor {
         startBar: task.startBar,
         bars: task.bars,
         track: task.track,
+        isTrack: task.isTrack,
         blocks: task.pieces.flatMap(({ origin, bars }) => {
           if (origin === null) return []
           const draft = proposal?.drafts.find((d) => d.id === origin)

@@ -86,7 +86,7 @@ try {
   await page.locator('[data-note^="c3 0 "]').click()
   await page.keyboard.press('Control+a')
   await page.keyboard.press('Delete')
-  assert.equal(await code('block'), 'note("~").s("triangle").decay(.3).sustain(0)')
+  assert.equal(await code('轨道4'), 'note("~").s("triangle").decay(.3).sustain(0)')
   const at = await spot(0.03, 'c3', 4)
   await page.mouse.click(at.x, at.y)
   assert.deepEqual(await notes(), ['c3 0 0.25'])
@@ -95,7 +95,7 @@ try {
   const edge = await spot(1.25, 'e3', 4)
   await drag({ x: edge.x - 3, y: edge.y }, { x: (await spot(1.5, 'e3', 4)).x - 3, y: edge.y })
   assert.deepEqual(await notes(), ['e3 1 0.5'])
-  assert.equal(await code('block'), 'note("<~ [e3 ~] ~ ~>").s("triangle").decay(.3).sustain(0)')
+  assert.equal(await code('轨道4'), 'note("<~ [e3 ~] ~ ~>").s("triangle").decay(.3).sustain(0)')
   step('notes are added, moved and made longer with the mouse')
 
   await page.keyboard.press('ArrowUp')
@@ -120,7 +120,7 @@ try {
   const c3 = await spot(0.03, 'c3', 4)
   await page.mouse.click(c3.x, c3.y)
   await page.mouse.click(area.x + 60, area.y + area.height / 2)
-  assert.match(await code('block'), /\.velocity\("\.\d+"\)$/)
+  assert.match(await code('轨道4'), /\.velocity\("\.\d+"\)$/)
   step('velocity is written into the code')
 
   await page.keyboard.press('n')
@@ -137,7 +137,7 @@ try {
   await button('添加声音').click()
   await page.getByRole('menuitem', { name: '贝斯' }).click()
   await page.getByRole('application', { name: '钢琴卷帘' }).waitFor()
-  assert.match(await code('block'), /^\$: note\("c3 e3"\)\.fast\(2\)\n\$: s\("bd\*2"\)\.gain\(\.5\)\n\n\$: note\("~"\)\.s\("sawtooth"\)/)
+  assert.match(await code('轨道4'), /^\$: note\("c3 e3"\)\.fast\(2\)\n\$: s\("bd\*2"\)\.gain\(\.5\)\n\n\$: note\("~"\)\.s\("sawtooth"\)/)
   step('what the code calculates stays with the code, and every sound opens on its own')
 
   // A click of 10 ms, half a second in: easy to find again.

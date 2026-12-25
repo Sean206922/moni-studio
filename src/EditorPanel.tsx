@@ -269,10 +269,12 @@ function EffectsEditor({ track, session, state }: { track: Track | null; session
     // The names of other tracks only matter together with the code.
   }, [code, root])
   const edit = (text: string) => {
+    // Without effects there is nothing to write down.
+    const wanted = text.trim() ? text : root
     try {
-      const next = withTrackCode(track ?? master, text, tracks)
+      const next = withTrackCode(track ?? master, wanted, tracks)
       setTyped({ text, error: null, code: trackCode(next, tracks) })
-      session.treatTrack(track ? state.track : null, text)
+      session.treatTrack(track ? state.track : null, wanted)
     } catch (e) {
       setTyped({ text, error: (e as Error).message, code })
     }
@@ -285,7 +287,7 @@ function EffectsEditor({ track, session, state }: { track: Track | null; session
         <strong>{track ? `${track.name} · 轨道效果` : '主输出 · 效果'}</strong>
       </div>
       <div className="work effects">
-        <CodeEditor text={typed?.text ?? code} onEdit={edit} onApply={() => {}} onUndo={() => session.undo()} />
+        <CodeEditor text={typed?.text ?? (code === root ? '' : code)} example={`${root}.${track ? 'hpf(200).room(0.3)' : 'low(1.5).limit(-1)'}`} onEdit={edit} onApply={() => {}} onUndo={() => session.undo()} />
         <KnobPanel
           session={session}
           ids={[track ? effectsOf(track) : MASTER_EFFECTS]}

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, createHmac } from 'node:crypto'
-import { cp, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { isBlockId } from '../shared/song'
@@ -90,6 +90,9 @@ export class Library {
     const dir = await this.freeDir(wanted)
     await project.settled()
     await cp(project.dir, dir, { recursive: true, errorOnExist: true, force: false, filter: (file) => !file.endsWith('.tmp') })
+    // On Windows a copy keeps the time of the original, but the list goes by the latest change.
+    const now = new Date()
+    await utimes(path.join(dir, 'song.json'), now, now)
     this.use(await Project.open(dir))
   }
 

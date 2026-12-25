@@ -111,7 +111,8 @@ export interface SessionState {
 export type Target =
   | { kind: 'block'; id: string; clip: Clip; title: string }
   | { kind: 'blocks'; ids: string[]; startBar: number; bars: number; title: string }
-  | { kind: 'place'; track: Track | null; startBar: number; bars: number; title: string }
+  /** With `isTrack`, the track is selected, not a stretch of it: this is only where a new clip would go. */
+  | { kind: 'place'; track: Track | null; startBar: number; bars: number; title: string; isTrack?: boolean }
   /** Nothing is selected. */
   | { kind: 'song'; title: string }
 
@@ -472,7 +473,7 @@ export class Session {
     const track = song.tracks[index] ?? null
     const place = isTrack && track ? { startBar: this.freeBar(index, 1), bars: NEW_CLIP_BARS } : spot
     if (!place || !track) return { kind: 'song', title: '整首歌' }
-    return { kind: 'place', track, ...place, title: `${track.name} · ${barsLabel(place.startBar, place.bars)}` }
+    return { kind: 'place', track, ...place, isTrack, title: isTrack ? track.name : `${track.name} · ${barsLabel(place.startBar, place.bars)}` }
   }
 
   /** The first whole bar from `bar` on that no clip of the track covers. */
@@ -901,7 +902,7 @@ export class Session {
   newBlock(kind: 'notes' | 'drums' = 'notes') {
     const { startBar, bars, track: on } = this.somewhere()
     const length = blockBarsFor(bars)
-    const id = kind === 'drums' ? this.createBlock('drums', NEW_DRUMS) : this.createBlock('block', NEW_BLOCK)
+    const id = kind === 'drums' ? this.createBlock('drums', NEW_DRUMS) : this.createBlock(on?.name.replace(/\s+/g, '') || 'block', NEW_BLOCK)
     const { song, track } = on
       ? { song: this.state.song, track: this.state.track }
       : arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
@@ -1625,8 +1626,10 @@ export class Session {
   }
 
   private update(change: Partial<SessionState>) {
+    const hadSelection = this.hasSelection
     this.state = { ...this.state, ...change }
     if (this.state.picked.length > 0 || this.state.effects) this.state.editing = true
+    else if (hadSelection && !this.hasSelection) this.state.editing = false
     for (const listener of this.listeners) listener()
   }
 }

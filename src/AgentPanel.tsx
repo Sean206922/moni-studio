@@ -137,6 +137,8 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
         ? `修改 ${tags.length === 1 ? tags[0]!.label : `${ids.length} 个代码块`}`
         : target.kind === 'song'
         ? '编写或修改　@ 引用轨道和代码块'
+        : target.kind === 'place' && target.isTrack
+        ? `编写或修改 ${target.title}`
         : '描述新片段'
   return (
     <div className="ai-ask">
