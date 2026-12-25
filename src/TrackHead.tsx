@@ -4,6 +4,7 @@ import { faderOf, gainAt, inDb, inSides } from './level'
 import type { MenuState } from './Menu'
 import { NameField } from './NameField'
 import type { Session } from './session'
+import { NO_EFFECTS } from './trackEffects'
 
 interface Props {
   session: Session
@@ -14,6 +15,7 @@ interface Props {
 
 export function TrackHead({ session, song, index, onMenu }: Props) {
   const track = song.tracks[index]!
+  const isOpen = session.state.effects && session.state.track === index
   const openMenu = (e: MouseEvent<HTMLElement>) => {
     e.preventDefault()
     const name = e.currentTarget.querySelector('input')!
@@ -22,6 +24,8 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
       y: e.clientY,
       groups: [
         [
+          { label: '选中全部片段', disabled: track.clips.length === 0, run: () => session.pickAll({ track: index }) },
+          { label: '轨道效果', run: () => session.showEffects(index) },
           { label: '重命名', run: () => name.select() },
           { label: '删除轨道', run: () => session.removeTrack(index) },
         ],
@@ -29,12 +33,12 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
     })
   }
   return (
-    <div className="head" onPointerDown={() => session.select(session.state.selected, index)} onContextMenu={openMenu}>
+    <div className="head" onPointerDown={() => session.goToTrack(index)} onContextMenu={openMenu}>
       <div className="head-top">
         <NameField
           name={track.name}
           label="轨道名称"
-          hint="点击改名。右键删除轨道"
+          hint="点击改名。右键选中全部片段或删除轨道"
           onRename={(name) => session.changeTrack(index, { name })}
         />
         <button
@@ -54,6 +58,15 @@ export function TrackHead({ session, song, index, onMenu }: Props) {
           onClick={() => session.changeTrack(index, { solo: !track.solo })}
         >
           S
+        </button>
+        <button
+          className={track.fx && track.fx !== NO_EFFECTS ? 'toggle fx used' : 'toggle fx'}
+          aria-pressed={isOpen}
+          aria-label={`${track.name}：轨道效果`}
+          data-hint="整条轨道的滤波、失真、混响和延迟。边听边调，导入的音频也算"
+          onClick={() => session.showEffects(index, !isOpen)}
+        >
+          FX
         </button>
       </div>
       <Slider

@@ -1,5 +1,6 @@
 import type { Song } from '../shared/song'
 import { planCues, trackGains } from './plan'
+import { effectsIn, ringOut } from './trackEffects'
 import { createStrip, startVoice } from './voices'
 
 const SAMPLE_RATE = 44100
@@ -14,7 +15,8 @@ export interface Mixdown {
 /** Renders the whole song faster than real time, from the same WAVs the player uses. */
 export async function mixdown(song: Song, sounds: ReadonlyMap<string, AudioBuffer>): Promise<Mixdown> {
   const cues = planCues(song, (src) => sounds.get(src)?.duration, 0)
-  const seconds = Math.max(0, ...cues.map((c) => c.at + (c.length ?? sounds.get(c.src)!.duration - c.offset)))
+  const effects = song.tracks.map((track) => effectsIn(track.fx))
+  const seconds = Math.max(0, ...cues.map((c) => c.at + (c.length ?? sounds.get(c.src)!.duration - c.offset) + ringOut(effects[c.track]!, song.bpm)))
   if (seconds === 0) throw new Error('没有可导出的声音。先在时间线上放一个片段')
   const context = new OfflineAudioContext(2, Math.ceil(seconds * SAMPLE_RATE), SAMPLE_RATE)
   const gains = trackGains(song)
@@ -22,6 +24,7 @@ export async function mixdown(song: Song, sounds: ReadonlyMap<string, AudioBuffe
     const strip = createStrip(context)
     strip.gain.gain.value = gains[i]!
     strip.pan.pan.value = track.pan
+    strip.effects.set(effects[i]!, song.bpm)
     return strip
   })
   for (const cue of cues) startVoice(context, cue, sounds.get(cue.src)!, strips[cue.track]!, 0)

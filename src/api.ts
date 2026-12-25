@@ -18,6 +18,8 @@ async function call(method: 'GET' | 'PUT' | 'POST', route: string, body?: BodyIn
   }
   if (res.ok) return res
   if (res.status === 403) throw new Error('本机服务现在开着另一首歌，这一页的改动没有保存。刷新页面继续')
+  // Files can be missing, but not whole functions: then the page is newer than the service that is still running.
+  if (res.status === 404 && !route.includes('/')) throw new Error('软件更新过，要重新启动：关掉 start.bat 的黑色窗口，再双击 start.bat')
   const { error, needsKey } = await res.json().catch(() => ({ error: `本机服务出错（${res.status}），这一步没有保存` }))
   throw needsKey ? new NeedsKey(error) : new Error(error)
 }

@@ -15,6 +15,8 @@ export interface Track {
   pan: number
   mute: boolean
   solo: boolean
+  /** Effects on everything the track plays, as code: `track.hpf(200).room(.3)`. */
+  fx?: string
   clips: Clip[]
 }
 
@@ -95,6 +97,7 @@ export function parseSong(data: unknown): Song {
       pan: number(t.pan ?? 0, `${at}.pan`, -1, 1),
       mute: boolean(t.mute ?? false, `${at}.mute`),
       solo: boolean(t.solo ?? false, `${at}.solo`),
+      ...(t.fx !== undefined && { fx: string(t.fx, `${at}.fx`) }),
       clips: array(t.clips, `${at}.clips`).map((clipValue, j): Clip => {
         const where = `${at}.clips[${j}]`
         const c = object(clipValue, where)

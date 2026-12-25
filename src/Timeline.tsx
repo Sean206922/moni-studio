@@ -10,9 +10,9 @@ import {
   type PointerEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { blockIdOf, blockSrc, secondsPerBar, songBars, type Song } from '../shared/song'
+import { blockIdOf, blockSrc, secondsPerBar, songBars, type Clip, type Song } from '../shared/song'
 import { AddHere, waysToAdd } from './AddHere'
-import { clipAt, FREE, moveClip, replaceClip, snap, trimEnd, trimStart, type ClipRef } from './arrange'
+import { clipAt, findClip, FREE, moveClips, replaceClip, snap, trimEnd, trimStart } from './arrange'
 import { ClipView } from './ClipView'
 import { isTyping, MOD, nameOf, wantsCopy, wantsFree } from './keys'
 import { Menu, type MenuState } from './Menu'
@@ -27,7 +27,8 @@ const EDGE = 7
 const ZOOM_STEP = 1.4
 
 interface Drag {
-  ref: ClipRef
+  /** The clip under the mouse. Moving takes the other selected ones along. */
+  id: string
   mode: 'move' | 'start' | 'end'
   x: number
   y: number
@@ -36,7 +37,7 @@ interface Drag {
 }
 interface Preview {
   song: Song
-  ref: ClipRef
+  picked: string[]
 }
 
 export function Timeline({ session, state }: { session: Session; state: SessionState }) {
@@ -54,8 +55,9 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const { proposal } = state.ai
   const song = proposal ? session.ai.withDraft(real) : real
   /** A clip that is only there while its draft is being tried. */
-  const isDraft = (src: string) => proposal !== null && src === blockSrc(proposal.id) && !(proposal.id in state.song.blocks)
-  const selected = preview?.ref ?? state.selected
+  const isDraft = (src: string) => proposal?.drafts.some(({ id }) => src === blockSrc(id) && !(id in state.song.blocks)) ?? false
+  const picked = preview?.picked ?? state.picked
+  const pickedSrcs = new Set(song.tracks.flatMap((t) => t.clips.filter((c) => picked.includes(c.id)).map((c) => c.src)))
   const { target } = session
   const bars = Math.max(32, Math.ceil(songBars(song)) + 8, Math.ceil(innerWidth / zoom))
   const width = bars * zoom
@@ -134,8 +136,9 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = nameOf(e)
-      if (key === 'Escape') return cancelDrag()
+      if (key === 'Escape' && drag.current) return cancelDrag()
       if (isTyping(e)) return
+      if (key === 'Escape' && session.state.picked.length > 1) session.pick(session.state.picked.slice(0, 1))
       if (key === '+' || key === '=') zoomTo(session.state.zoom * ZOOM_STEP)
       if (key === '-') zoomTo(session.state.zoom / ZOOM_STEP)
       if (key === 'z') zoomToSong()
@@ -150,16 +153,19 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     return { x: e.clientX - box.left - HEADS, y: e.clientY - box.top - AXIS }
   }
 
-  const beginDrag = (e: PointerEvent<HTMLElement>, ref: ClipRef) => {
+  const beginDrag = (e: PointerEvent<HTMLElement>, { id }: Clip) => {
     if (e.button !== 0) return
+    if (e.shiftKey) return session.togglePick(id)
     const box = e.currentTarget.getBoundingClientRect()
     // A narrow clip still has a middle to grab.
     const edge = Math.min(EDGE, box.width / 4)
     const mode = e.clientX - box.left < edge ? 'start' : box.right - e.clientX < edge ? 'end' : 'move'
-    drag.current = { ref, mode, ...pointAt(e) }
+    drag.current = { id, mode, ...pointAt(e) }
     // The timeline holds the pointer, because the clip itself can jump to another track.
     grid.current!.setPointerCapture(e.pointerId)
-    session.select(ref)
+    // The one that is grabbed leads. The others stay selected, in case this becomes a drag.
+    const { picked } = session.state
+    session.pick(picked.includes(id) ? [id, ...picked.filter((other) => other !== id)] : [id])
   }
 
   const continueDrag = (e: PointerEvent) => {
@@ -175,7 +181,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
 
   const endDrag = () => {
     const result = drag.current?.result?.()
-    if (result) session.commit(result.song, { selected: result.ref })
+    if (result) session.commit(result.song, { picked: result.picked })
+    else if (drag.current && !drag.current.result) session.pick([drag.current.id])
     cancelDrag()
   }
 
@@ -202,12 +209,13 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     if (!session.player.playing) session.seekBar(startBar)
   }
 
-  const openClipMenu = (e: MouseEvent, ref: ClipRef) => {
+  const openClipMenu = (e: MouseEvent, clip: Clip, track: number) => {
     e.preventDefault()
-    session.select(ref)
-    const { src, startBar, bars: length } = clipAt(state.song, ref)!
+    if (!session.state.picked.includes(clip.id)) session.pick([clip.id])
+    const { src } = clip
     const id = blockIdOf(src)
-    const inside = session.playhead > startBar && session.playhead < startBar + length
+    const inside = session.pickedClips.some((c) => session.playhead > c.startBar && session.playhead < c.startBar + c.bars)
+    const many = session.pickedClips.length > 1
     setMenu({
       x: e.clientX,
       y: e.clientY,
@@ -220,9 +228,13 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
         ],
         [
           { label: '在播放头处分割', keys: `${MOD} E`, disabled: !inside, run: () => session.splitSelected() },
-          { label: '循环这个片段', run: () => session.loopSelected() },
+          { label: many ? '循环这一段' : '循环这个片段', run: () => session.loopSelected() },
         ],
-        id
+        [
+          { label: '选中同样的片段', disabled: session.usesOf(src) < 2, run: () => session.pickAll({ src }) },
+          { label: '选中这条轨道的全部片段', run: () => session.pickAll({ track }) },
+        ],
+        id && !many
           ? [
               { label: '设为独立', disabled: session.usesOf(src) < 2, run: () => session.separateSelected() },
               { label: '导出代码块', disabled: !session.canExport(id), run: () => session.exportBlock(id) },
@@ -299,13 +311,13 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
               }}
               onContextMenu={(e) => e.target === e.currentTarget && openLaneMenu(e, i)}
             >
-              {i === state.track && !state.selected && !proposal && target.kind === 'place' && (
+              {i === state.track && picked.length === 0 && !state.effects && !proposal && target.kind === 'place' && (
                 <div className="spot" style={{ left: (target.startBar - 1) * zoom, width: target.bars * zoom - 1 }} />
               )}
               {track.clips.length === 0 && (
                 <AddHere session={session} before={() => state.track !== i && session.setSpot(i, session.playhead)} />
               )}
-              {track.clips.map((clip, j) => (
+              {track.clips.map((clip) => (
                 <ClipView
                   key={clip.id}
                   draft={isDraft(clip.src)}
@@ -313,12 +325,12 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
                   song={song}
                   session={session}
                   state={state}
-                  selected={selected?.track === i && selected.clip === j}
-                  related={selected !== null && clipAt(song, selected)?.src === clip.src}
-                  onGrab={(e) => beginDrag(e, { track: i, clip: j })}
-                  onSelect={() => session.select({ track: i, clip: j })}
+                  selected={picked.includes(clip.id)}
+                  related={pickedSrcs.has(clip.src)}
+                  onGrab={(e) => beginDrag(e, clip)}
+                  onSelect={() => session.pick([clip.id])}
                   onOpen={() => session.showPanel('editor', true)}
-                  onMenu={(e) => openClipMenu(e, { track: i, clip: j })}
+                  onMenu={(e) => openClipMenu(e, clip, i)}
                 />
               ))}
             </div>
@@ -342,15 +354,19 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
 }
 
 function dragged(session: Session, drag: Drag, dBars: number, dTracks: number, { step, copy }: { step: number; copy: boolean }): Preview | null {
-  const { song } = session.state
-  const { ref, mode } = drag
-  const clip = clipAt(song, ref)
-  if (!clip) return null
+  const { song, picked } = session.state
+  const { mode } = drag
+  const ref = findClip(song, drag.id)
+  if (!ref) return null
+  const clip = clipAt(song, ref)!
   const id = blockIdOf(clip.src)
   const at = (bar: number) => 1 + snap(bar - 1 + dBars, step)
-  if (mode === 'move') return moveClip(song, ref, { track: ref.track + dTracks, startBar: at(clip.startBar) }, copy)
-  if (mode === 'start') return { song: replaceClip(song, ref, trimStart(clip, at(clip.startBar), id ? song.blocks[id]!.bars : undefined)), ref }
+  if (mode === 'move') {
+    const next = moveClips(song, picked, { bars: at(clip.startBar) - clip.startBar, tracks: dTracks }, copy)
+    return { song: next.song, picked: next.ids }
+  }
+  if (mode === 'start') return { song: replaceClip(song, ref, trimStart(clip, at(clip.startBar), id ? song.blocks[id]!.bars : undefined)), picked }
   const sound = session.sounds.get(clip.src)
   const length = id || !sound ? undefined : sound.duration / secondsPerBar(song.bpm)
-  return { song: replaceClip(song, ref, trimEnd(clip, at(clip.startBar + clip.bars), length)), ref }
+  return { song: replaceClip(song, ref, trimEnd(clip, at(clip.startBar + clip.bars), length)), picked }
 }

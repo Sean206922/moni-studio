@@ -7,7 +7,7 @@ import type { AiReply, Conversation } from '../shared/ai'
 /** The only file that knows which company's model is used. */
 const MODEL = 'claude-opus-5-6'
 
-const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上的每个音频块是一段 Strudel 代码渲染出来的声音。请求里有 <selected_block> 时，你改这一块；有 <new_clip> 时，你在那条轨道的那几个小节新写一块。写好就用 try_draft 试渲染。用户会放进整首歌里对比试听，再决定要不要。你的草稿在用户接受之前不会写进工程。
+const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上的每个音频块是一段 Strudel 代码渲染出来的声音。请求里有 <selected_block> 时，你改这一块；有好几个 <selected_block> 时，你一次改这一批；有 <new_clip> 时，你在那条轨道的那几个小节新写一块。写好就用 try_draft 试渲染。用户会放进整首歌里对比试听，再决定要不要。你的草稿在用户接受之前不会写进工程。
 
 这个软件和 Strudel 网页版不同的地方：
 - 1 个 cycle 就是 1 小节，4/4 拍。速度由工程决定，代码里没有 setcps、setcpm、samples、slider，也不能联网。
@@ -17,7 +17,7 @@ const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上�
 - 只有合成音色：sine、triangle、square、sawtooth、supersaw、pulse、sbd（合成底鼓）、bytebeat、white、pink、brown、crackle，以及 z_sine、z_triangle、z_square、z_sawtooth、z_tan、z_noise。没有 bd、sd、hh 这类采样；军鼓和镲用噪声加短 decay 做。
 
 怎么改：
-- 只改 <selected_block> 这一块，留住用户没提到的部分，包括注释和写法。
+- 只改 <selected_block>，留住用户没提到的部分，包括注释和写法。
 - 用户指着几行代码时，改动集中在那几行。
 - 用户说接着上一份草稿改时，<selected_block> 里就是那份草稿。
 - 用户的话有几种理解时，选最可能的一种直接做，并在回复里说你是怎么理解的。
@@ -26,6 +26,14 @@ const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上�
 - try_draft 报错就改好再试。测量结果只能发现没声音、太响这类错误。你听不到声音，所以不要说它好听，也不要描述你听到了什么。
 - 最后用一两句话告诉用户你改了什么，用用户的语言。不要贴代码，用户会看到代码差异。
 - 用户只是提问时，直接回答，不用写草稿。
+
+- 用户会用旋钮接着调。能写成一个数字的参数就写成一个数字，例如 .lpf(800)，不要写成算式。
+- 轨道的 fx 是加在整条轨道上的效果，例如 track.hpf(200).room(0.3)，你改不了它，但是要把它算进去。
+
+一次改好几块时：
+- 每个要改的块各用一次 try_draft，用 block 说明是哪一块。不需要改的块不要动，也不要交草稿。
+- 用户要的是同一个改动贯穿整条轨道，所以手法要一致，同时留住各块之间原有的差别，例如主歌轻、副歌重。
+- 最后说清楚改了哪几块，哪几块没有动、为什么。
 
 新写一块时：
 - 先看同一时段其他块的和弦、节奏和音区，写出它们缺的那一部分，不要重复它们。
@@ -36,11 +44,12 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'try_draft',
     description:
-      '把这一块的新代码试渲染一遍，返回响度、峰值和没有声音的小节，或者报错。code 是这一块的完整代码，不是片段。最后一次成功的草稿会交给用户试听。每个请求最多试 4 次。',
+      '把这一块的新代码试渲染一遍，返回响度、峰值和没有声音的小节，或者报错。code 是这一块的完整代码，不是片段。最后一次成功的草稿会交给用户试听。平均每一块最多试 4 次。',
     input_schema: {
       type: 'object',
       properties: {
         code: { type: 'string', description: '这一块的完整 Strudel 代码' },
+        block: { type: 'string', description: '有好几个 <selected_block> 时，这是哪一块的代码。写它的 id' },
         name: { type: 'string', description: '新写一块时给它的短名字，用字母、数字和 -。改已有的块时不用填' },
       },
       required: ['code'],

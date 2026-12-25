@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Clip, Song } from '../shared/song'
-import { addClip, findClip, gridAt, moveClip, removeClip, renameBlock, repeatClip, roomAt, snap, splitClip, trimEnd, trimStart, withTempo } from '../src/arrange'
+import { addClip, findClip, gridAt, moveClip, moveClips, removeClips, renameBlock, repeatClips, roomAt, snap, splitClip, trimEnd, trimStart, withTempo } from '../src/arrange'
 import { faderOf, gainAt, inDb, inSides } from '../src/level'
 import { encode24 } from '../src/mixdown'
 
@@ -30,14 +30,14 @@ it('moves, copies, repeats and removes without touching the old song', () => {
   expect(starts(outside.song)).toEqual([[9], [1]])
   const copied = moveClip(song, { track: 0, clip: 0 }, { track: 0, startBar: 1 }, true)
   expect([starts(copied.song), copied.ref]).toEqual([[[5, 9, 1], []], { track: 0, clip: 2 }])
-  expect(starts(repeatClip(song, { track: 0, clip: 1 }).song)).toEqual([[5, 9, 13], []])
-  expect(starts(removeClip(song, { track: 0, clip: 0 }))).toEqual([[9], []])
+  expect(starts(repeatClips(song, ['c2']).song)).toEqual([[5, 9, 13], []])
+  expect(starts(removeClips(song, ['c1']))).toEqual([[9], []])
   expect(starts(addClip(song, 1, clip).song)).toEqual([[5, 9], [5]])
   expect(song).toEqual(before)
   // A clip that moves stays the same clip. A copy is a new one.
   expect(findClip(moved.song, 'c1')).toEqual(moved.ref)
   expect(findClip(copied.song, 'c1')).toEqual({ track: 0, clip: 0 })
-  const ids = repeatClip(song, { track: 0, clip: 1 }).song.tracks[0]!.clips.map((c) => c.id)
+  const ids = repeatClips(song, ['c2']).song.tracks[0]!.clips.map((c) => c.id)
   expect(new Set(ids).size).toBe(3)
 })
 
@@ -98,4 +98,16 @@ it('writes 24-bit samples', () => {
 
 it('finds room for a new clip up to the next one', () => {
   expect([roomAt(song, 0, 1, 8), roomAt(song, 0, 4, 4), roomAt(song, 0, 9, 4), roomAt(song, 1, 3, 4)]).toEqual([4, 1, 4, 4])
+})
+
+it('moves, copies and repeats several clips as one', () => {
+  const ids = ['c2', 'c1']
+  expect(starts(moveClips(song, ids, { bars: -10, tracks: 5 }).song)).toEqual([[], [5, 1]])
+  expect(starts(moveClips(song, ids, { bars: 1, tracks: -1 }).song)).toEqual([[6, 10], []])
+  const copied = moveClips(song, ids, { bars: 20, tracks: 1 }, true)
+  expect(starts(copied.song)).toEqual([[5, 9], [29, 25]])
+  expect(copied.ids.map((id) => findClip(copied.song, id))).toEqual([{ track: 1, clip: 0 }, { track: 1, clip: 1 }])
+  expect(starts(repeatClips(song, ids).song)).toEqual([[5, 9, 17, 13], []])
+  expect(moveClips(song, ['gone'], { bars: 1, tracks: 0 })).toEqual({ song, ids: [] })
+  expect(removeClips(song, ids).tracks[1]).toBe(song.tracks[1])
 })

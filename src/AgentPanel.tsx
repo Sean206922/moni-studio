@@ -46,9 +46,8 @@ function LogEntry({ entry, session, state }: { entry: Entry; session: Session; s
   const canTakeBack =
     accepted &&
     !state.ai.proposal &&
-    accepted.id in state.song.blocks &&
-    state.blocks[accepted.id]!.draft === accepted.after &&
-    (accepted.before !== null || state.song.tracks.some((t) => t.clips.some((c) => c.id === accepted.clip)))
+    accepted.codes.every(({ id, after }) => id in state.song.blocks && state.blocks[id]!.code === after && state.blocks[id]!.draft === after) &&
+    (accepted.codes.some(({ before }) => before !== null) || state.song.tracks.some((t) => t.clips.some((c) => c.id === accepted.clip)))
   return (
     <div className={`ai-${entry.from}`} role={entry.from === 'error' ? 'alert' : undefined}>
       {title && <span className="target">{title}</span>}
@@ -68,17 +67,18 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
   const [mode, setMode] = useState<'agent' | 'ask'>('agent')
   const { step, proposal, lines } = state.ai
   const { target } = session
-  const block = target.kind === 'block' ? state.blocks[target.id]! : null
+  const ids = target.kind === 'block' ? [target.id] : target.kind === 'blocks' ? target.ids : []
   const uses = target.kind === 'block' ? session.usesOf(target.clip.src) : 0
   const pointed = lines && target.kind === 'block' && lines.id === target.id ? lines : null
   const obstacle =
-    proposal || !block || target.kind !== 'block'
-      ? null
-      : block.draft !== block.code
-        ? `${target.id} 有未应用的改动，先应用或还原`
-        : /waiting|rendering/.test(block.status)
-          ? `${target.id} 渲染完就能发送`
-          : null
+    ids
+      .map((id) => {
+        const { draft, code, status } = state.blocks[id]!
+        if (proposal) return null
+        if (draft !== code) return `${id} 有未应用的改动，先应用或还原`
+        return /waiting|rendering/.test(status) ? `${id} 渲染完就能发送` : null
+      })
+      .find((reason) => reason !== null) ?? null
   const send = () => {
     if (step || obstacle || !text.trim()) return
     void session.ai.ask({ text: text.trim(), onlyThis: onlyThis && uses > 1, onlyAnswer: mode === 'ask' })
@@ -88,13 +88,15 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
     ? '接着改这份草稿，例如：再暗一点'
     : mode === 'ask'
       ? '只回答，不改歌，例如：这里为什么显得挤？'
-      : block
+      : ids.length > 1
+        ? '一句话改这几个代码块，例如：都收短一点，副歌那块留着不动'
+        : ids.length > 0
         ? '描述要改什么，例如：更亮一点，节奏留空一些'
         : '描述想要什么，例如：一层很轻的铺底'
   return (
     <div className="ai-ask">
       <div className="ai-about">
-        <span className="target">{proposal ? `${proposal.id} 的草稿` : target.kind === 'block' ? `${target.id}.js` : target.title}</span>
+        <span className="target">{proposal ? `${proposal.drafts.length === 1 ? proposal.drafts[0]!.id : `${proposal.drafts.length} 个代码块`} 的草稿` : target.kind === 'block' ? `${target.id}.js` : target.title}</span>
         {!proposal && pointed && (
           <span className="target">
             第 {pointed.from} 到 {pointed.to} 行

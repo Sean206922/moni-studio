@@ -28,17 +28,18 @@ export function ClipView({ clip, song, session, state, selected, related, draft,
   const status = block ? block.status : state.missing[clip.src] ? 'failed' : sound ? 'ready' : 'waiting'
   const unsaved = block && block.draft !== block.code
   const label = { waiting: id ? '等待渲染' : '载入中', rendering: '渲染中', failed: '出错', ready: '' }[status]
-  const isTried = state.ai.proposal !== null && id === state.ai.proposal.id
+  const isTried = state.ai.proposal?.drafts.some((d) => d.id === id) ?? false
   const width = Math.max(2, clip.bars * zoom - 1)
   return (
     <button
       disabled={draft}
       className={`clip ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}`}
       aria-pressed={selected}
-      data-hint={`拖动移动，按住 ${COPY_KEY} 复制，按住 ${FREE_KEY} 不吸附网格。拖左右边缘${id ? '裁剪或循环' : '裁剪'}。双击${id ? '编辑代码' : '看文件信息'}`}
+      data-hint={`拖动移动，按住 ${COPY_KEY} 复制，按住 ${FREE_KEY} 不吸附网格。Shift 点击多选。拖左右边缘${id ? '裁剪或循环' : '裁剪'}。双击${id ? '编辑代码' : '看文件信息'}`}
       style={{ left: (clip.startBar - 1) * zoom, width }}
       onPointerDown={onGrab}
-      onClick={onSelect}
+      // The mouse selects on the way down. This is for the keyboard.
+      onClick={(e) => e.detail === 0 && onSelect()}
       onDoubleClick={onOpen}
       onContextMenu={onMenu}
     >

@@ -1,4 +1,5 @@
 import type { Cue } from './plan'
+import { EffectChain } from './trackEffects'
 
 /** Playback and export both build their sound here, so an exported song is what was heard. */
 
@@ -13,15 +14,17 @@ export interface Voice {
 }
 
 export interface Strip {
+  effects: EffectChain
   gain: GainNode
   pan: StereoPannerNode
 }
 
 export function createStrip(context: BaseAudioContext): Strip {
+  const effects = new EffectChain(context)
   const gain = context.createGain()
   const pan = context.createStereoPanner()
-  gain.connect(pan).connect(context.destination)
-  return { gain, pan }
+  effects.output.connect(gain).connect(pan).connect(context.destination)
+  return { effects, gain, pan }
 }
 
 export function startVoice(context: BaseAudioContext, cue: Cue, buffer: AudioBuffer, strip: Strip, base: number): Voice {
@@ -42,7 +45,7 @@ export function startVoice(context: BaseAudioContext, cue: Cue, buffer: AudioBuf
     gain.gain.setValueAtTime(1, endsAt - fade)
     gain.gain.linearRampToValueAtTime(0, endsAt)
   }
-  source.connect(gain).connect(strip.gain)
+  source.connect(gain).connect(strip.effects.input)
   source.start(start, offset)
   source.stop(endsAt)
   return { track: cue.track, src: cue.src, source, gain, endsAt }

@@ -13,7 +13,7 @@ const root = path.resolve(import.meta.dirname, '..')
 export async function openDemo({ env = process.env, record = false } = {}) {
   const song = path.join(await mkdtemp(path.join(tmpdir(), 'music-ide-')), 'demo-song')
   await cp(path.join(root, 'demo-song'), song, { recursive: true, filter: (f) => !f.endsWith('.wav') })
-  const port = String(5000 + Math.floor(Math.random() * 1000))
+  const port = String(5100 + Math.floor(Math.random() * 900))
   let service
   const start = () => {
     service = spawn('node', [path.join(root, 'dist/server/main.js'), song, '--no-open'], {

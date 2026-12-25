@@ -42,14 +42,14 @@ const step = (name) => console.log(`ok  ${name}`)
 try {
   await page.goto(url)
   await settled()
-  await page.waitForTimeout(200)
+  await page.locator('.status').getByText('已保存').waitFor()
   const first = await wavTimes()
   assert.equal(await page.locator('.clip.failed').count(), 0)
   step('a new song renders every block')
 
   await page.reload()
   await settled()
-  await page.waitForTimeout(200)
+  await page.locator('.status').getByText('已保存').waitFor()
   assert.deepEqual(await wavTimes(), first)
   step('opening it again renders nothing')
 

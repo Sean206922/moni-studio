@@ -14,8 +14,8 @@ interface Situation {
   /** The bars that the request is about. */
   startBar: number
   bars: number
-  /** The code to change. Without it, a new clip is wanted. */
-  block?: { id: string; bars: number; code: string; error?: string; like?: Measurement; lines?: Lines }
+  /** The code to change. Without any, a new clip is wanted. */
+  blocks: { id: string; bars: number; code: string; error?: string; like?: Measurement; lines?: Lines }[]
   /** Set for a new clip: the name of its track, or null for a new track. */
   track?: string | null
   codeOf: (id: string) => string
@@ -31,29 +31,29 @@ export interface Lines {
 }
 
 /** Everything the AI gets to see with a request. */
-export function brief({ song, startBar, bars, block, track, codeOf, loudnessOf, lastOutcome, request }: Situation): string {
+export function brief({ song, startBar, bars, blocks, track, codeOf, loudnessOf, lastOutcome, request }: Situation): string {
   const end = startBar + bars
   const sameTime = song.tracks
     .flatMap((t) => t.clips)
     .filter((clip) => clip.startBar < end && startBar < clip.startBar + clip.bars)
     .map((clip) => blockIdOf(clip.src))
-  const others = [...new Set(sameTime)].filter((id) => id !== null && id !== block?.id) as string[]
+  const others = [...new Set(sameTime)].filter((id) => id !== null && !blocks.some((block) => block.id === id)) as string[]
   const loud = (id: string) => {
     const lufs = loudnessOf(id)
     return lufs === undefined || lufs === -Infinity ? '' : ` loudness="${lufs.toFixed(1)} LUFS"`
   }
-  const lines = block?.lines
   return [
     lastOutcome && `上一份草稿，用户${lastOutcome}。`,
     // The ids only matter to the program.
     `<song.json>\n${JSON.stringify(song, (key, value) => (key === 'id' ? undefined : value))}\n</song.json>`,
     ...others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`),
-    block
-      ? `<selected_block id="${block.id}" bars="${block.bars}">\n${block.code}\n</selected_block>`
-      : `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
-    lines && `用户指着第 ${lines.from} 到 ${lines.to} 行：\n${block.code.split('\n').slice(lines.from - 1, lines.to).join('\n')}`,
-    block?.like && `这一块现在的声音：${report(block.like)}`,
-    block?.error && `这一块现在渲染报错：${block.error}`,
+    blocks.length === 0 && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
+    ...blocks.flatMap(({ id, bars, code, lines, like, error }) => [
+      `<selected_block id="${id}" bars="${bars}">\n${code}\n</selected_block>`,
+      lines && `用户指着第 ${lines.from} 到 ${lines.to} 行：\n${code.split('\n').slice(lines.from - 1, lines.to).join('\n')}`,
+      like && `这一块现在的声音：${report(like)}`,
+      error && `这一块现在渲染报错：${error}`,
+    ]),
     `<request>\n${request}\n</request>`,
   ]
     .filter(Boolean)

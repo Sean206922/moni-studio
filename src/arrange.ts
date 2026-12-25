@@ -48,9 +48,6 @@ export function addClip(song: Song, track: number, { id = newId(), ...clip }: Om
   return { song: withClips(song, track, (clips) => [...clips, { id, ...clip }]), ref }
 }
 
-export const removeClip = (song: Song, ref: ClipRef) =>
-  withClips(song, ref.track, (clips) => clips.filter((_, i) => i !== ref.clip))
-
 export const replaceClip = (song: Song, ref: ClipRef, clip: Clip) =>
   withClips(song, ref.track, (clips) => clips.map((c, i) => (i === ref.clip ? clip : c)))
 
@@ -59,13 +56,37 @@ export function moveClip(song: Song, ref: ClipRef, to: { track: number; startBar
   const clip = { ...clipAt(song, ref)!, startBar: Math.max(1, to.startBar) }
   if (copy) return addClip(song, track, { ...clip, id: undefined })
   if (track === ref.track) return { song: replaceClip(song, ref, clip), ref }
-  return addClip(removeClip(song, ref), track, clip)
+  return addClip(removeClips(song, [clip.id]), track, clip)
 }
 
-export function repeatClip(song: Song, ref: ClipRef) {
-  const clip = clipAt(song, ref)!
-  return addClip(song, ref.track, { ...clip, id: undefined, startBar: clip.startBar + clip.bars })
+/** Moves or copies clips together. They stop as one at the start of the song and at the first and last track. */
+export function moveClips(song: Song, ids: string[], by: { bars: number; tracks: number }, copy = false): { song: Song; ids: string[] } {
+  const found = ids.flatMap((id) => findClip(song, id) ?? [])
+  if (found.length === 0) return { song, ids: [] }
+  const clips = found.map((ref) => ({ ...clipAt(song, ref)!, track: ref.track }))
+  const rows = clips.map((c) => c.track)
+  const bars = Math.max(by.bars, 1 - Math.min(...clips.map((c) => c.startBar)))
+  const tracks = Math.min(Math.max(by.tracks, -Math.min(...rows)), song.tracks.length - 1 - Math.max(...rows))
+  const moved = clips.map(({ id, track, startBar }) => {
+    const next = moveClip(song, findClip(song, id)!, { track: track + tracks, startBar: startBar + bars }, copy)
+    song = next.song
+    return clipAt(song, next.ref)!.id
+  })
+  return { song, ids: moved }
 }
+
+/** Puts copies right behind the originals, as one group. */
+export function repeatClips(song: Song, ids: string[]) {
+  const clips = ids.flatMap((id) => clipAt(song, findClip(song, id) ?? { track: -1, clip: -1 }) ?? [])
+  const span = Math.max(...clips.map((c) => c.startBar + c.bars)) - Math.min(...clips.map((c) => c.startBar))
+  return moveClips(song, ids, { bars: span, tracks: 0 }, true)
+}
+
+export const removeClips = (song: Song, ids: string[]): Song => ({
+  ...song,
+  // Tracks that lose nothing stay the same objects, so that they play on undisturbed.
+  tracks: song.tracks.map((t) => (t.clips.some((c) => ids.includes(c.id)) ? { ...t, clips: t.clips.filter((c) => !ids.includes(c.id)) } : t)),
+})
 
 /**
  * Drags the front edge to `startBar`; what is left stays where it was in time.

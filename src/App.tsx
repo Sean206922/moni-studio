@@ -70,6 +70,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
     ArrowRight: () => session.nudgeSelected(1, 0),
     ArrowUp: () => session.nudgeSelected(0, -1),
     ArrowDown: () => session.nudgeSelected(0, 1),
+    'mod a': () => session.pickAll(),
     'mod x': () => session.cutSelected(),
     'mod c': () => session.copySelected(),
     'mod v': () => session.paste(),

@@ -100,6 +100,9 @@ button { border: 0; background: none; cursor: pointer; }
 .code-bar .name { width: 150px; }
 .toggle { width: 24px; height: 24px; border-radius: 3px; background: #44454b; color: var(--text); font-size: 11px; font-weight: 700; padding: 0; }
 .toggle.mute[aria-pressed='true'] { background: var(--warn); color: #1d1e20; }
+.toggle.fx { width: 26px; }
+.toggle.fx.used { color: var(--loop); }
+.toggle.fx[aria-pressed='true'] { background: var(--head); color: #1d1e20; }
 .toggle.solo[aria-pressed='true'] { background: #7fb8d6; color: #1d1e20; }
 .slider { display: grid; grid-template-columns: 28px minmax(0, 1fr) 50px; align-items: center; gap: 4px; height: 20px; color: var(--quiet); font-size: 11px; }
 .slider output { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
@@ -161,6 +164,8 @@ button { border: 0; background: none; cursor: pointer; }
 .divider:hover, .divider:focus-visible { background: #ffffff26; outline: none; }
 .draft-bar { background: #2d3a43; }
 .draft-bar .ab { width: 150px; }
+.draft-files { display: flex; justify-content: space-between; gap: 12px; padding: 4px 12px 6px; }
+.draft-files .chips { margin: 0; }
 .push { margin-left: auto; }
 .code-bar { display: flex; align-items: center; gap: 14px; padding: 6px 12px; }
 .code-bar select { padding: 2px 4px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; }
@@ -176,6 +181,35 @@ button { border: 0; background: none; cursor: pointer; }
 .editor .cm-editor { height: 100%; background: var(--page); font-size: 14px; }
 .editor .cm-gutters { background: var(--page); }
 .editor .cm-scroller { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; }
+.work { flex: 1; min-height: 0; display: flex; }
+.work > .editor, .many { flex: 1; min-width: 0; }
+.many { overflow: auto; padding: 4px 12px; background: var(--page); user-select: text; }
+.many section { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.many pre { margin: 6px 0 0; font: 13px/1.5 ui-monospace, 'Cascadia Code', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.knobs { flex: none; width: 410px; min-height: 0; overflow: auto; padding: 8px 12px; border-left: 1px solid var(--line); }
+.knobs.empty { display: grid; place-items: center; color: var(--quiet); }
+.knobs small { color: var(--quiet); font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.chips button { padding: 2px 9px; border-radius: 4px; background: var(--raised); color: var(--quiet); font-size: 12px; }
+.chips button[aria-pressed='true'] { background: var(--head); color: #1d1e20; }
+.knob-groups { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.knobs fieldset { display: flex; min-width: 0; margin: 0; padding: 0; border: 0; }
+.knobs legend { padding: 0 0 2px 4px; color: var(--quiet); font-size: 11px; }
+.knob { width: 52px; display: grid; justify-items: center; font-size: 11px; line-height: 15px; }
+.knob output { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -0.02em; }
+.knob.unwritten output, .knob span { color: var(--quiet); }
+.dial { width: 40px; height: 36px; border-radius: 6px; cursor: ns-resize; touch-action: none; }
+.dial svg { display: block; width: 40px; height: 40px; fill: none; stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+.dial .way { stroke: #4b4c53; }
+.dial .amount, .dial line { stroke: var(--head); }
+.unwritten .amount { stroke: transparent; }
+.unwritten line { stroke: #8b8c90; }
+.dial:hover .way { stroke: #62636b; }
+.knob.off button { width: 40px; height: 36px; padding: 0; color: var(--quiet); }
+.knob.off button:enabled { text-decoration: underline; text-underline-offset: 3px; }
+.knob.off button:disabled { cursor: default; opacity: 0.6; }
+.code { container-type: inline-size; }
+@container (max-width: 760px) { .knobs { width: 234px; } }
 .code-error { margin: 0; padding: 7px 12px; background: #4a2b26; }
 .code-error .plain { margin-left: 12px; background: #0004; }
 .code-error small { margin-left: 12px; font-size: 12px; opacity: 0.75; }

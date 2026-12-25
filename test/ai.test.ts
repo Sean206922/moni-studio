@@ -36,7 +36,7 @@ describe('conversation', () => {
     const { assistant, sent } = script(call('try_draft', { code: 'bad' }), call('try_draft', { code: 'good', name: 'pad' }), text('改好了'), text('不客气'))
     const can = abilities()
     expect(await assistant.ask('亮一点', can, never)).toBe('改好了')
-    expect(can.tryDraft.mock.calls).toEqual([['bad', undefined], ['good', 'pad']])
+    expect(can.tryDraft.mock.calls).toEqual([['bad', {}], ['good', { name: 'pad' }]])
     expect(sent[1]!.at(-1)).toEqual({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: '语法有误', is_error: true }] })
     await assistant.ask('谢谢', can, never)
     for (const [i, messages] of sent.slice(1).entries()) expect(messages.slice(0, sent[i]!.length)).toEqual(sent[i])
@@ -83,7 +83,7 @@ it('tells the AI about the selected block and what plays at the same time', () =
   }
   const situation = { song, startBar: 5, bars: 4, codeOf: (id: string) => `code of ${id}`, loudnessOf: () => -20 }
   const block = { id: 'lead', bars: 4, code: 'LEAD', like: { lufs: -18.04, peakDb: -3, silentBars: [2] } }
-  const said = brief({ ...situation, block, lastOutcome: '拒绝了', request: '亮一点' })
+  const said = brief({ ...situation, blocks: [block], lastOutcome: '拒绝了', request: '亮一点' })
   expect(said).toContain('<selected_block id="lead" bars="4">\nLEAD\n</selected_block>')
   expect(said).toContain('code of bass')
   expect(said).not.toContain('code of outro')
@@ -92,9 +92,9 @@ it('tells the AI about the selected block and what plays at the same time', () =
   expect(said).toContain('loudness="-20.0 LUFS"')
   expect(said).not.toContain('clip-lead')
 
-  const lines = brief({ ...situation, block: { ...block, code: 'a\nb\nc', lines: { from: 2, to: 3 } }, lastOutcome: null, request: 'x' })
+  const lines = brief({ ...situation, blocks: [{ ...block, code: 'a\nb\nc', lines: { from: 2, to: 3 } }], lastOutcome: null, request: 'x' })
   expect(lines).toContain('第 2 到 3 行：\nb\nc')
-  const fresh = brief({ ...situation, track: '铺底', lastOutcome: null, request: '来点铺底' })
+  const fresh = brief({ ...situation, blocks: [], track: '铺底', lastOutcome: null, request: '来点铺底' })
   expect(fresh).toContain('<new_clip track="铺底" startBar="5" bars="4" />')
   expect(fresh).toContain('code of lead')
   expect(fresh).not.toContain('selected_block')

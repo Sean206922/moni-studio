@@ -7,6 +7,7 @@ import {
   blockIdOf,
   blockSrc,
   freeId,
+  newId,
   MAX_BLOCK_BARS,
   secondsPerBar,
   songBars,
@@ -17,12 +18,13 @@ import {
 import { flushSync } from 'react-dom'
 import * as api from './api'
 import * as arrange from './arrange'
-import type { ClipRef } from './arrange'
 import { Coauthor, NO_AI, type AiState } from './coauthor'
+import { clearAll, turnAll, type KnobName, type Part } from './knobs'
 import { encode24, mixdown } from './mixdown'
 import { Player, type Range } from './player'
 import { Renderer } from './renderer'
 import { Saver, type SaveState } from './saver'
+import { NO_EFFECTS } from './trackEffects'
 
 const ENGINE = `superdough@${superdoughPackage.version}`
 const NEW_BLOCK = 'note("c3 e3 g3 b3").s("triangle").decay(.3).sustain(0)\n'
@@ -45,7 +47,10 @@ export interface SessionState {
   blocks: Record<string, BlockState>
   /** Outside sounds that could not be loaded, by src. */
   missing: Record<string, string>
-  selected: ClipRef | null
+  /** Ids of the selected clips. The editor and the agent work on the first one. */
+  picked: string[]
+  /** Whether the editor shows the effects of the track instead of a clip. */
+  effects: boolean
   /** The track that keys and pasted clips go to. */
   track: number
   /** Where on that track the next new clip goes. */
@@ -63,6 +68,7 @@ export interface SessionState {
 /** What the editor and the agent work on: code that exists, or a place for new code. */
 export type Target =
   | { kind: 'block'; id: string; clip: Clip; title: string }
+  | { kind: 'blocks'; ids: string[]; startBar: number; bars: number; title: string }
   | { kind: 'place'; track: Track | null; startBar: number; bars: number; title: string }
 
 export interface Panels {
@@ -71,6 +77,26 @@ export interface Panels {
   /** Height of both, in pixels. */
   height: number
 }
+
+/** One step of undo: the arrangement and the code in it belong together. */
+interface Moment {
+  song: Song
+  codes: Record<string, string>
+}
+
+interface Change {
+  /** The clips that are selected afterwards. Without it, the selection stays. */
+  picked?: string[]
+  /** Changes with the same name make one step of undo, unless there is a pause between them. */
+  merge?: string
+  pause?: number
+  /** New code of blocks. */
+  codes?: Record<string, string>
+}
+
+/** The effects of a track are code as well. This is their name where blocks have an id. */
+const TRACK = 'track:'
+export const effectsOf = (track: Track) => TRACK + track.id
 
 /** A block with its sound, whether it is part of the project or not. */
 export interface FinishedBlock {
@@ -98,11 +124,13 @@ export class Session {
   private job: { id: string; code: string; bpm: number; bars: number; stale: boolean } | null = null
 
   private readonly names: { blocks: Set<string>; audio: Set<string> }
-  private past: Song[] = []
-  private future: Song[] = []
+  private past: Moment[] = []
+  private future: Moment[] = []
   private lastMerge?: { key: string; time: number }
   private messageTimer?: ReturnType<typeof setTimeout>
-  private copied: { clip: Clip; blockBars?: number } | null = null
+  private copied: { clip: Clip; blockBars?: number; row: number }[] = []
+  /** While a knob is held: the code from before, and whose code was applied then. */
+  private held: { codes: Record<string, string>; clean: string[]; name: string } | null = null
 
   private constructor(
     public state: SessionState,
@@ -121,7 +149,8 @@ export class Session {
         song,
         blocks: Object.fromEntries(Object.entries(blocks).map(([id, { code }]) => [id, newBlock(code)])),
         missing: {},
-        selected: firstTrack < 0 ? null : { track: firstTrack, clip: 0 },
+        picked: firstTrack < 0 ? [] : [song.tracks[firstTrack]!.clips[0]!.id],
+        effects: false,
         track: Math.max(0, firstTrack),
         spot: { startBar: 1, bars: NEW_CLIP_BARS },
         zoom: ZOOM.start,
@@ -153,43 +182,65 @@ export class Session {
   // Arrangement
 
   /** Every change to the song goes through here: undo, saving, playback and rendering follow. */
-  commit(song: Song, { selected, merge }: { selected?: ClipRef | null; merge?: string } = {}) {
+  commit(song: Song, { picked, merge, pause = 1000, codes = {} }: Change = {}) {
     const now = Date.now()
-    const merged = merge !== undefined && this.lastMerge?.key === merge && now - this.lastMerge.time < 1000
-    if (!merged) this.past = [...this.past, this.state.song].slice(-UNDO_STEPS)
+    const merged = merge !== undefined && this.lastMerge?.key === merge && now - this.lastMerge.time < pause
+    if (!merged) this.past = [...this.past, this.moment].slice(-UNDO_STEPS)
     this.future = []
     this.lastMerge = merge === undefined ? undefined : { key: merge, time: now }
-    this.adopt(song, selected, selected?.track)
+    this.adopt({ song, codes }, picked)
   }
 
   undo() {
-    const song = this.past.pop()
-    if (!song) return
-    this.future.push(this.state.song)
-    this.adopt(song)
+    const moment = this.past.pop()
+    if (!moment) return
+    this.future.push(this.moment)
+    this.lastMerge = undefined
+    this.adopt(moment)
   }
 
   redo() {
-    const song = this.future.pop()
-    if (!song) return
-    this.past.push(this.state.song)
-    this.adopt(song)
+    const moment = this.future.pop()
+    if (!moment) return
+    this.past.push(this.moment)
+    this.adopt(moment)
   }
 
-  /** Without a new selection, the old one stays on its clip and its track, wherever they are now. */
-  private adopt(song: Song, selected?: ClipRef | null, track?: number) {
+  private get moment(): Moment {
+    const { song, blocks } = this.state
+    return { song, codes: Object.fromEntries(Object.entries(blocks).map(([id, { code }]) => [id, code])) }
+  }
+
+  /** Without a new selection, the old one stays on its clips and its track, wherever they are now. */
+  private adopt({ song, codes }: Moment, picked?: string[]) {
     const old = this.state
     const same = song.tracks.findIndex((t) => t.id === old.song.tracks[old.track]?.id)
+    const still = (picked ?? old.picked).filter((id) => arrange.findClip(song, id))
+    const to = picked && arrange.findClip(song, still[0])?.track
     this.update({
       song,
-      selected: selected === undefined ? arrange.findClip(song, this.selectedClip?.clip.id) : selected,
-      track: track ?? (same >= 0 ? same : Math.max(0, Math.min(old.track, song.tracks.length - 1))),
+      blocks: this.withCodes(codes),
+      picked: still,
+      effects: old.effects && picked === undefined && same >= 0,
+      track: to ?? (same >= 0 ? same : Math.max(0, Math.min(old.track, song.tracks.length - 1))),
     })
     this.followSong()
     this.update({ playing: this.player.playing })
     this.ai.songChanged()
     for (const id of Object.keys(song.blocks)) this.refresh(id)
-    this.saver.put('song.json', () => api.saveSong(this.state.song))
+    if (song !== old.song) this.saver.put('song.json', () => api.saveSong(this.state.song))
+  }
+
+  /** Text that was typed but not applied stays where it is. */
+  private withCodes(codes: Record<string, string>) {
+    const blocks = { ...this.state.blocks }
+    for (const [id, code] of Object.entries(codes)) {
+      const old = blocks[id]!
+      if (old.code === code) continue
+      blocks[id] = { code, draft: old.draft === old.code ? code : old.draft, status: 'waiting' }
+      this.saveCode(id, code)
+    }
+    return blocks
   }
 
   /** The player gets the song, together with the draft that is being tried. */
@@ -198,14 +249,51 @@ export class Session {
     this.player.setSong(ai.proposal?.hearing === 'after' ? this.ai.withDraft(song) : song)
   }
 
-  select(selected: ClipRef | null, track = selected?.track ?? this.state.track) {
-    this.update({ selected, track })
+  /** The editor and the agent go to the first of them. */
+  pick(picked: string[]) {
+    const track = arrange.findClip(this.state.song, picked[0])?.track ?? this.state.track
+    this.update({ picked, track, effects: false })
+  }
+
+  togglePick(id: string) {
+    const { picked } = this.state
+    this.pick(picked.includes(id) ? picked.filter((other) => other !== id) : [...picked, id])
+  }
+
+  /** All clips, or those on one track, or those with the same source. */
+  pickAll({ track, src }: { track?: number; src?: string } = {}) {
+    const clips = this.state.song.tracks.flatMap((t, i) => (track === undefined || track === i ? t.clips : []))
+    this.pick(clips.filter((clip) => src === undefined || clip.src === src).map((clip) => clip.id))
+  }
+
+  goToTrack(track: number) {
+    this.update({ track, effects: this.state.effects && track === this.state.track })
+  }
+
+  showEffects(track: number, shown = true) {
+    this.update({ track, picked: [], effects: shown })
+    if (shown) this.showPanel('editor', true)
   }
 
   /** Always something to go on with, so that neither the editor nor the agent is ever a dead end. */
   get target(): Target {
-    const { song, spot, track: index } = this.state
-    const { clip } = this.selectedClip ?? {}
+    const { song, spot, track: index, effects } = this.state
+    // Beside the effects of a track, the agent works on everything that the track plays.
+    const clips = effects ? song.tracks[index]!.clips : this.pickedClips
+    const coded = clips.filter(({ src }) => blockIdOf(src))
+    const ids = [...new Set(coded.map(({ src }) => blockIdOf(src)!))]
+    if (ids.length > 1) {
+      const startBar = Math.min(...coded.map((c) => c.startBar))
+      const on = song.tracks.filter((t) => t.clips.some((c) => coded.includes(c)))
+      return {
+        kind: 'blocks',
+        ids,
+        startBar,
+        bars: Math.max(...coded.map((c) => c.startBar + c.bars)) - startBar,
+        title: `${on.length === 1 ? `${on[0]!.name}的` : ''} ${ids.length} 个代码块`.trim(),
+      }
+    }
+    const clip = effects || ids.length > 0 ? coded[0] : this.selectedClip?.clip
     const id = clip && blockIdOf(clip.src)
     if (id) return { kind: 'block', id, clip, title: id }
     if (clip) {
@@ -221,40 +309,55 @@ export class Session {
   setSpot(track: number, bar: number, bars = NEW_CLIP_BARS) {
     const startBar = Math.max(1, Math.floor(bar + 1e-9))
     const room = this.state.song.tracks[track] ? arrange.roomAt(this.state.song, track, startBar, bars) : bars
-    this.update({ selected: null, track, spot: { startBar, bars: room } })
+    this.update({ picked: [], effects: false, track, spot: { startBar, bars: room } })
   }
 
-  private get selectedClip() {
-    const { song, selected } = this.state
-    const clip = selected && arrange.clipAt(song, selected)
-    return clip && { clip, ref: selected }
+  /** The first of the selected clips. */
+  get selectedClip() {
+    const { song, picked } = this.state
+    const ref = arrange.findClip(song, picked[0])
+    return ref && { clip: arrange.clipAt(song, ref)!, ref }
+  }
+
+  get pickedClips(): Clip[] {
+    const { song, picked } = this.state
+    return song.tracks.flatMap((track) => track.clips).filter((clip) => picked.includes(clip.id))
   }
 
   usesOf(src: string) {
     return this.state.song.tracks.flatMap((track) => track.clips).filter((clip) => clip.src === src).length
   }
 
+  /** What replaces a single clip would most likely go to the same place. */
   removeSelected() {
-    if (this.selectedClip) this.removeClip(this.selectedClip.clip.id)
+    const { picked } = this.state
+    if (picked.length === 1) this.removeClip(picked[0]!)
+    else if (picked.length > 1) this.commit(arrange.removeClips(this.state.song, picked), { picked: [] })
   }
 
-  /** What replaces it would most likely go to the same place. */
   removeClip(id: string) {
     const ref = arrange.findClip(this.state.song, id)
     if (!ref) return
     const { startBar } = arrange.clipAt(this.state.song, ref)!
-    this.commit(arrange.removeClip(this.state.song, ref), { selected: null })
+    this.commit(arrange.removeClips(this.state.song, [id]), { picked: [] })
     this.setSpot(ref.track, startBar)
   }
 
   repeatSelected() {
-    if (this.selectedClip) this.place(arrange.repeatClip(this.state.song, this.selectedClip.ref))
+    const { song, picked } = this.state
+    if (picked.length === 0) return
+    const next = arrange.repeatClips(song, picked)
+    this.commit(next.song, { picked: next.ids })
   }
 
   copySelected() {
-    if (!this.selectedClip) return
-    const { clip } = this.selectedClip
-    this.copied = { clip, blockBars: this.state.song.blocks[blockIdOf(clip.src) ?? '']?.bars }
+    const { song } = this.state
+    if (this.pickedClips.length === 0) return
+    this.copied = this.pickedClips.map((clip) => ({
+      clip,
+      blockBars: song.blocks[blockIdOf(clip.src) ?? '']?.bars,
+      row: arrange.findClip(song, clip.id)!.track,
+    }))
   }
 
   cutSelected() {
@@ -263,40 +366,56 @@ export class Session {
   }
 
   get canPaste() {
-    return this.copied !== null
+    return this.copied.length > 0
   }
 
-  /** Lands on the current track, at the playhead unless a bar is given. */
+  /** Lands on the current track, at the playhead unless a bar is given. Several clips keep their distances. */
   paste(startBar = this.bar) {
-    const { song, track } = this.state
-    if (!this.copied || !song.tracks[track]) return
-    const { clip, blockBars } = this.copied
-    const id = blockIdOf(clip.src)
-    // An undo can have taken the block out of the song since it was copied.
-    const ready = id ? arrange.withBlock(song, id, song.blocks[id]?.bars ?? blockBars!) : song
-    this.place(arrange.addClip(ready, track, { ...clip, startBar }))
+    const { copied } = this
+    let { song } = this.state
+    if (copied.length === 0 || !song.tracks[this.state.track]) return
+    const first = Math.min(...copied.map(({ clip }) => clip.startBar))
+    const end = Math.max(...copied.map(({ clip }) => clip.startBar + clip.bars))
+    const top = Math.min(...copied.map(({ row }) => row))
+    const picked = copied.map(({ clip, blockBars, row }) => {
+      const id = blockIdOf(clip.src)
+      // An undo can have taken the block out of the song since it was copied.
+      if (id) song = arrange.withBlock(song, id, song.blocks[id]?.bars ?? blockBars!)
+      const track = Math.min(song.tracks.length - 1, this.state.track + row - top)
+      const next = arrange.addClip(song, track, { ...clip, id: undefined, startBar: startBar + clip.startBar - first })
+      song = next.song
+      return arrange.clipAt(song, next.ref)!.id
+    })
+    this.commit(song, { picked })
     // The next paste goes behind this one.
-    if (!this.player.playing) this.seekBar(startBar + clip.bars)
+    if (!this.player.playing) this.seekBar(startBar + end - first)
   }
 
+  /** Cuts every selected clip that the playhead is in. */
   splitSelected() {
-    if (!this.selectedClip) return
-    const parts = arrange.splitClip(this.state.song, this.selectedClip.ref, this.bar)
-    if (parts) this.place(parts)
+    let { song } = this.state
+    const { picked } = this.state
+    if (picked.length === 0) return
+    const behind = picked.flatMap((id) => {
+      const parts = arrange.splitClip(song, arrange.findClip(song, id)!, this.bar)
+      if (!parts) return []
+      song = parts.song
+      return arrange.clipAt(song, parts.ref)!.id
+    })
+    if (behind.length > 0) this.commit(song, { picked: behind })
     else this.tell('播放头不在选中的片段里。先点标尺，把播放头放到要分割的位置')
   }
 
   /** `steps` are grid steps in time, `tracks` go down. */
   nudgeSelected(steps: number, tracks: number) {
-    if (!this.selectedClip) return
-    const { clip, ref } = this.selectedClip
-    const to = { track: ref.track + tracks, startBar: clip.startBar + steps * this.grid }
-    const next = arrange.moveClip(this.state.song, ref, to)
-    this.commit(next.song, { selected: next.ref, merge: 'nudge' })
+    const { song, picked } = this.state
+    if (picked.length === 0) return
+    const next = arrange.moveClips(song, picked, { bars: steps * this.grid, tracks })
+    this.commit(next.song, { picked, merge: 'nudge' })
   }
 
-  private place({ song, ref }: { song: Song; ref: ClipRef }) {
-    this.commit(song, { selected: ref })
+  private place({ song, ref }: { song: Song; ref: arrange.ClipRef }) {
+    this.commit(song, { picked: [arrange.clipAt(song, ref)!.id] })
   }
 
   changeTrack(index: number, change: Partial<Track>) {
@@ -328,23 +447,80 @@ export class Session {
 
   /** Saves the draft and renders this block, and only this block. */
   apply(id: string) {
-    const block = this.state.blocks[id]!
-    if (block.draft === block.code && block.status !== 'failed') return
-    const code = block.draft
-    this.updateBlock(id, { code })
-    this.saveCode(id, code)
-    this.queue(id)
+    const { draft, code, status } = this.state.blocks[id]!
+    if (draft !== code) this.commit(this.state.song, { codes: { [id]: draft } })
+    else if (status === 'failed') this.queue(id)
   }
 
-  /** Takes over an accepted draft: its code, its sound and its place. */
-  take(block: FinishedBlock, { song, ref }: { song: Song; ref: ClipRef }) {
-    const { id, recipe } = block
-    this.update({ blocks: { ...this.state.blocks, [id]: { ...newBlock(recipe.code), status: 'ready' } } })
-    this.saveCode(id, recipe.code)
-    this.waiting.delete(id)
-    if (this.job?.id === id) this.abandonJob()
-    this.keep(block)
-    if (song !== this.state.song) this.commit(song, { selected: ref })
+  /** Changes the code of blocks as one step, whatever is in the editor. */
+  applyCodes(codes: Record<string, string>) {
+    for (const id of Object.keys(codes)) this.edit(id, this.state.blocks[id]!.code)
+    this.commit(this.state.song, { codes })
+  }
+
+  /** Takes over accepted drafts: their code, their sound and their place. */
+  take(drafts: FinishedBlock[], { song, ref }: { song: Song; ref: arrange.ClipRef }) {
+    for (const block of drafts) {
+      const { id, recipe } = block
+      if (!this.state.blocks[id]) {
+        this.update({ blocks: { ...this.state.blocks, [id]: newBlock(recipe.code) } })
+        this.saveCode(id, recipe.code)
+      }
+      this.updateBlock(id, { draft: this.state.blocks[id]!.code })
+      // With its sound at hand, the new code does not have to be rendered again.
+      this.keep(block)
+    }
+    const codes = Object.fromEntries(drafts.map(({ id, recipe }) => [id, recipe.code]))
+    const isMany = drafts.length > 1
+    this.commit(song, { codes, picked: isMany ? undefined : [arrange.clipAt(song, ref)!.id] })
+  }
+
+  // Knobs
+
+  /** The code behind a knob: of a block, or the effects of a track. */
+  codeAt(id: string) {
+    if (!id.startsWith(TRACK)) return this.state.blocks[id]!.draft
+    return this.state.song.tracks.find((t) => effectsOf(t) === id)?.fx ?? NO_EFFECTS
+  }
+
+  holdKnob(parts: Part[]) {
+    const codes = Object.fromEntries(parts.map(({ id }) => [id, this.codeAt(id)]))
+    // Code with changes that are not applied yet stays that way: only its owner knows whether it is ready.
+    const clean = Object.keys(codes).filter((id) => id.startsWith(TRACK) || this.state.blocks[id]!.code === codes[id])
+    this.held = { codes, clean, name: `knob ${newId()}` }
+  }
+
+  /** `by` is counted from where the knob was when it was taken, in parts of its whole way. */
+  turnKnob(parts: Part[], knob: KnobName, by: number) {
+    if (this.held) this.write(turnAll(this.held.codes, parts, knob, by), false)
+  }
+
+  letGoOfKnob() {
+    if (!this.held) return
+    this.write(Object.fromEntries(Object.keys(this.held.codes).map((id) => [id, this.codeAt(id)])), true)
+    this.held = null
+  }
+
+  clearKnob(parts: Part[], knob: KnobName) {
+    this.holdKnob(parts)
+    this.write(clearAll(this.held!.codes, parts, knob), true)
+    this.held = null
+  }
+
+  /** The code follows the knob at once, and the sound as fast as it can be rendered. */
+  private write(codes: Record<string, string>, isFinal: boolean) {
+    const { clean, name } = this.held!
+    const blocks = Object.keys(codes).filter((id) => !id.startsWith(TRACK))
+    const busy = blocks.some((id) => /waiting|rendering/.test(this.state.blocks[id]!.status))
+    for (const id of blocks) if (codes[id] !== this.state.blocks[id]!.draft) this.edit(id, codes[id]!)
+    const ready = Object.fromEntries(blocks.filter((id) => clean.includes(id) && (isFinal || !busy)).map((id) => [id, codes[id]!]))
+    let { song } = this.state
+    for (const [i, track] of song.tracks.entries()) {
+      const fx = codes[effectsOf(track)]
+      if (fx !== undefined && fx !== (track.fx ?? NO_EFFECTS)) song = arrange.withTrack(song, i, (t) => ({ ...t, fx }))
+    }
+    const isNew = song !== this.state.song || Object.keys(ready).some((id) => ready[id] !== this.state.blocks[id]!.code)
+    if (isNew) this.commit(song, { codes: ready, merge: name, pause: Infinity })
   }
 
   private saveCode(id: string, code: string) {
@@ -384,16 +560,20 @@ export class Session {
     this.update({ spot: { ...this.state.spot, bars } })
   }
 
-  /** Gives the selected clip its own copy of the code, so editing it leaves the other clips alone. */
+  /** Gives the selected clips a copy of the code that is theirs alone, so editing it leaves the other clips as they are. */
   separateSelected() {
-    const { song, selected, blocks } = this.state
-    const clip = selected && arrange.clipAt(song, selected)
-    const from = clip && blockIdOf(clip.src)
+    const { song, blocks } = this.state
+    const src = this.selectedClip?.clip.src
+    const from = src && blockIdOf(src)
     if (!from) return
-    const { bars } = song.blocks[from]!
     const id = this.createBlock(from.replace(/-\d+$/, ''), blocks[from]!.draft)
     this.copySound(from, id)
-    this.commit(arrange.replaceClip(arrange.withBlock(song, id, bars), selected, { ...clip, src: blockSrc(id) }))
+    const mine = this.pickedClips.filter((clip) => clip.src === src)
+    const next = mine.reduce(
+      (now, clip) => arrange.replaceClip(now, arrange.findClip(now, clip.id)!, { ...clip, src: blockSrc(id) }),
+      arrange.withBlock(song, id, song.blocks[from]!.bars),
+    )
+    this.commit(next, { picked: mine.map((clip) => clip.id) })
   }
 
   /** A new block takes over everywhere. The old files stay, so that undo can go back to them. */
@@ -560,7 +740,10 @@ export class Session {
   }
 
   loopSelected() {
-    if (this.selectedClip) this.setLoop({ startBar: this.selectedClip.clip.startBar, bars: this.selectedClip.clip.bars, on: true })
+    const clips = this.pickedClips
+    if (clips.length === 0) return
+    const startBar = Math.min(...clips.map((c) => c.startBar))
+    this.setLoop({ startBar, bars: Math.max(...clips.map((c) => c.startBar + c.bars)) - startBar, on: true })
   }
 
   /** Called on every frame while playing, so the song stops by itself at the end. */

@@ -1,5 +1,6 @@
 import { secondsPerBar, type Song } from '../shared/song'
 import { planCues, trackGains } from './plan'
+import { effectsIn } from './trackEffects'
 import { createStrip, FADE, startVoice, type Strip, type Voice } from './voices'
 
 const LOOK_AHEAD = 0.06
@@ -22,7 +23,7 @@ interface Pass {
 }
 
 /** Heard in place of the sound the song has for `src`, to compare versions. */
-interface StandIn {
+export interface StandIn {
   src: string
   sound: AudioBuffer
 }
@@ -36,7 +37,7 @@ export class Player {
   private paused = 0
   private loop: Range | null = null
   private timer?: ReturnType<typeof setInterval>
-  private standIn: StandIn | null = null
+  private standIns = new Map<string, AudioBuffer>()
   playing = false
 
   constructor(
@@ -69,6 +70,7 @@ export class Player {
     for (const [i, level] of trackGains(song).entries()) {
       this.strips[i]!.gain.gain.setTargetAtTime(level, now, 0.01)
       this.strips[i]!.pan.pan.setTargetAtTime(song.tracks[i]!.pan, now, 0.01)
+      this.strips[i]!.effects.set(effectsIn(song.tracks[i]!.fx), song.bpm)
     }
     const changed = (track: number) => song.tracks[track]?.clips !== old.tracks[track]?.clips
     if (song !== old) this.recue(({ track }) => changed(track))
@@ -112,14 +114,14 @@ export class Player {
     this.recue((x) => x.src === src)
   }
 
-  setStandIn(standIn: StandIn | null) {
-    const src = standIn?.src ?? this.standIn?.src
-    this.standIn = standIn
-    if (src) this.replace(src)
+  setStandIns(standIns: StandIn[]) {
+    const srcs = new Set([...this.standIns.keys(), ...standIns.map(({ src }) => src)])
+    this.standIns = new Map(standIns.map(({ src, sound }) => [src, sound]))
+    if (srcs.size > 0) this.recue(({ src }) => srcs.has(src))
   }
 
   /** What `src` sounds like right now. */
-  heard = (src: string) => (this.standIn?.src === src ? this.standIn.sound : this.sounds.get(src))
+  heard = (src: string) => this.standIns.get(src) ?? this.sounds.get(src)
 
   private positionAt(time: number) {
     const pass = this.passes.findLast(({ at }) => at <= time) ?? this.passes[0]!

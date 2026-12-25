@@ -1,13 +1,14 @@
 import type { AiReply, Conversation, ToolResult } from '../shared/ai'
 
+/** For each block that the request is about. */
 const MAX_DRAFTS = 4
 const MAX_TURNS = 10
 
 /** What the AI can do. It has no way to write to the song. */
 export interface Abilities {
   readBlock(id: string): string
-  /** Renders a draft and describes the result. Throws the message the AI needs to fix its code. A new clip also gets a name. */
-  tryDraft(code: string, name?: string): Promise<string>
+  /** Renders a draft and describes the result. Throws the message the AI needs to fix its code. */
+  tryDraft(code: string, about: { name?: string; block?: string }): Promise<string>
 }
 
 /** The conversation with the AI. Messages are only ever added at the end, because its thinking is tied to them. */
@@ -17,20 +18,21 @@ export class Assistant {
   constructor(private readonly send: (messages: Conversation, signal: AbortSignal) => Promise<AiReply>) {}
 
   /** Returns what the AI says to the user. After a failure the conversation is as it was before. */
-  async ask(request: string, abilities: Abilities, signal: AbortSignal): Promise<string> {
+  async ask(request: string, abilities: Abilities, signal: AbortSignal, blocks = 1): Promise<string> {
     const before = this.messages.length
     let drafts = 0
     const run = async (name: string, input: unknown) => {
-      const { id, code, name: wanted } = input as { id?: unknown; code?: unknown; name?: unknown }
+      const { id, code, name: wanted, block } = input as Record<string, unknown>
       if (name === 'read_block' && typeof id === 'string') return abilities.readBlock(id)
       if (name !== 'try_draft' || typeof code !== 'string') throw new Error('没有这个工具，或者参数不对')
-      if (++drafts > MAX_DRAFTS) throw new Error('这个请求的 4 次试渲染已经用完。不要再试了，告诉用户卡在哪里。')
-      return abilities.tryDraft(code, typeof wanted === 'string' ? wanted : undefined)
+      if (++drafts > MAX_DRAFTS * blocks) throw new Error(`这个请求的 ${MAX_DRAFTS * blocks} 次试渲染已经用完。不要再试了，告诉用户卡在哪里。`)
+      const word = (value: unknown) => (typeof value === 'string' ? value : undefined)
+      return abilities.tryDraft(code, { name: word(wanted), block: word(block) })
     }
 
     try {
       this.messages.push({ role: 'user', content: request })
-      for (let turn = 0; turn < MAX_TURNS; turn++) {
+      for (let turn = 0; turn < MAX_TURNS * blocks; turn++) {
         const { content, stop_reason } = await this.send(this.messages, signal)
         const calls = content.filter((block) => block.type === 'tool_use')
         if (stop_reason === 'refusal') throw new Error('Claude 拒绝了这个请求，换个说法试试')
