@@ -19,7 +19,8 @@ import { Reduction } from './Meter'
 import { NoteEditor } from './NoteEditor'
 import { NameField } from './NameField'
 import { effectsOf, MASTER_EFFECTS, type Session, type SessionState } from './session'
-import { MASTER_GROUPS, MASTER_KNOBS, NO_EFFECTS, NO_MASTER_EFFECTS, readEffects, TRACK_GROUPS, TRACK_KNOBS } from './trackEffects'
+import { MASTER_GROUPS, MASTER_KNOBS, NO_EFFECTS, NO_MASTER_EFFECTS, TRACK_GROUPS, TRACK_KNOBS } from './effects'
+import { clipCode, trackCode, trackFrom, withTrackCode } from './treatment'
 import { reversed } from './voices'
 import { Waveform } from './Waveform'
 
@@ -128,6 +129,7 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
           应用 <kbd>{MOD} Enter</kbd>
         </button>
       </div>
+      <ClipLine session={session} />
       <div className="work">
         <ClipPanel session={session} />
         {state.panels.notes ? (
@@ -184,6 +186,7 @@ function Many({ srcs, session }: { srcs: string[]; session: Session }) {
           轨道效果
         </button>
       </div>
+      <ClipLine session={session} />
       {ids.length > 0 ? (
         <div className="work">
           <ClipPanel session={session} />
@@ -219,27 +222,29 @@ function Many({ srcs, session }: { srcs: string[]; session: Session }) {
 function EffectsEditor({ track, session, state }: { track: Track | null; session: Session; state: SessionState }) {
   const master = state.song.master ?? NO_MASTER
   const root = track ? NO_EFFECTS : NO_MASTER_EFFECTS
-  const code = (track ?? master).fx ?? root
-  /** Typed text that is not right yet. */
-  const [typed, setTyped] = useState<{ text: string; error: string } | null>(null)
+  const tracks = track ? state.song.tracks : null
+  const code = trackCode(track ?? master, tracks)
+  /** Text as it was typed. The song has it in its own spelling, unless there is an error in it. */
+  const [typed, setTyped] = useState<{ text: string; error: string | null; code: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    setTyped(null)
+    // What is being typed stays as it is written, as long as it means the same.
+    setTyped((now) => (now && now.error === null && now.code === code ? now : null))
     try {
-      readEffects(code, root)
+      trackFrom(code, tracks)
       setError(null)
     } catch (e) {
       setError((e as Error).message)
     }
+    // The names of other tracks only matter together with the code.
   }, [code, root])
   const edit = (text: string) => {
     try {
-      readEffects(text, root)
-      setTyped(null)
-      if (track) session.changeTrack(state.track, { fx: text })
-      else session.changeMaster({ fx: text })
+      const next = withTrackCode(track ?? master, text, tracks)
+      setTyped({ text, error: null, code: trackCode(next, tracks) })
+      session.treatTrack(track ? state.track : null, text)
     } catch (e) {
-      setTyped({ text, error: (e as Error).message })
+      setTyped({ text, error: (e as Error).message, code })
     }
   }
   const blocks = new Set(track?.clips.flatMap(({ src }) => blockIdOf(src) ?? [])).size
@@ -301,26 +306,34 @@ function Sidechain({ track, session, state }: { track: Track; session: Session; 
   )
 }
 
+/** One name for one change, or how many there are. */
+export function titleOf({ drafts, edits }: Proposal): string {
+  const [first] = [...drafts.map((d) => `${d.id}.js`), ...edits.map((e) => e.title)]
+  const count = drafts.length + edits.length
+  return count === 1 ? first! : edits.length === 0 ? `${count} 个代码块` : `${count} 处改动`
+}
+
 /** The draft and the decision about it, in one place: the ear needs both versions, the eye the changes. */
 function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean; session: Session }) {
-  const { drafts, task, hearing, louder } = proposal
-  const [open, setOpen] = useState(drafts[0]!.id)
-  const { id, piece, block } = drafts.find((d) => d.id === open) ?? drafts[0]!
-  const isMany = task.pieces.length > 1
+  const { drafts, edits, task, hearing, louder } = proposal
+  const changes = [
+    ...drafts.map(({ id, piece, block }) => ({ id, title: id, before: piece.before ?? '', after: block.recipe.code, kind: piece.before === null ? '新片段' : task.isNew ? '仅此片段' : '草稿' })),
+    ...edits.map(({ id, title, before, after }) => ({ id, title, before, after, kind: '草稿' })),
+  ]
+  const [open, setOpen] = useState(changes[0]!.id)
+  const { id, title, before, after, kind } = changes.find((c) => c.id === open) ?? changes[0]!
+  const isMany = changes.length > 1 || (task.pieces.length > 1 && drafts.length > 0)
   const amount = louder === null ? 0 : Math.abs(louder)
+  // Without a sound of the old version there is nothing to compare with.
+  const isAlone = louder === null && edits.length === 0 && before !== ''
   return (
     <>
       <div className="code-bar draft-bar">
-        <strong>{isMany ? `${drafts.length} 个代码块` : `${id}.js`}</strong>
-        <span>{piece.before === null ? '新片段' : task.isNew ? '仅此片段' : '草稿'}</span>
-        <div className="ab" role="group" aria-label="对比试听" data-hint="A/B 对比　响度已匹配">
+        <strong>{titleOf(proposal)}</strong>
+        <span>{kind}</span>
+        <div className="ab" role="group" aria-label="对比试听" data-hint={louder === null ? 'A/B 对比' : 'A/B 对比　响度已匹配'}>
           {(['before', 'after'] as const).map((version) => (
-            <button
-              key={version}
-              aria-pressed={hearing === version}
-              disabled={version === 'before' && louder === null && piece.before !== null}
-              onClick={() => session.ai.hear(version)}
-            >
+            <button key={version} aria-pressed={hearing === version} disabled={version === 'before' && isAlone} onClick={() => session.ai.hear(version)}>
               {version === 'before' ? '原版' : '草稿'}
             </button>
           ))}
@@ -340,18 +353,18 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
       {isMany && (
         <div className="draft-files">
           <div className="chips" role="group" aria-label="看哪一个代码块">
-            {drafts.map((d) => (
-              <button key={d.id} aria-pressed={d.id === id} onClick={() => setOpen(d.id)}>
-                {d.id}
+            {changes.map((c) => (
+              <button key={c.id} aria-pressed={c.id === id} onClick={() => setOpen(c.id)}>
+                {c.title}
               </button>
             ))}
           </div>
-          <button className="plain" disabled={busy} data-hint={`从草稿中移除 ${id}`} onClick={() => session.ai.drop(id)}>
-            排除 {id}
+          <button className="plain" disabled={busy} data-hint={`从草稿中移除 ${title}`} onClick={() => session.ai.drop(id)}>
+            排除 {title}
           </button>
         </div>
       )}
-      <Changes key={id + block.recipe.code} before={piece.before ?? ''} after={block.recipe.code} />
+      <Changes key={id + after} before={before} after={after} />
     </>
   )
 }
@@ -425,6 +438,7 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
           用 Agent 配一轨
         </button>
       </div>
+      <ClipLine session={session} />
       <div className="work">
         <ClipPanel session={session} />
         {problem ? (
@@ -436,6 +450,47 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
         )}
       </div>
     </>
+  )
+}
+
+/** How the selected clips are treated, as code. It says the same as the knobs beside it. */
+function ClipLine({ session }: { session: Session }) {
+  const codes = [...new Set(session.pickedClips.map(clipCode))]
+  const code = codes.length === 1 ? codes[0]! : ''
+  const [error, setError] = useState<string | null>(null)
+  const about = `${session.state.picked} ${code}`
+  useEffect(() => setError(null), [about])
+  const apply = (field: HTMLInputElement) => {
+    if (field.value.trim() === code) return setError(null)
+    try {
+      session.treatPicked(field.value)
+      setError(null)
+      const now = [...new Set(session.pickedClips.map(clipCode))]
+      field.value = now.length === 1 ? now[0]! : ''
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return (
+    <div className="clip-line">
+      <input
+        key={about}
+        aria-label="片段代码"
+        data-hint="片段的处理　Enter 应用"
+        spellCheck={false}
+        defaultValue={code}
+        placeholder={codes.length > 1 ? '各不相同' : ''}
+        onBlur={(e) => e.target.value.trim() !== '' && apply(e.target)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') apply(e.currentTarget)
+          if (e.key !== 'Escape') return
+          e.currentTarget.value = code
+          setError(null)
+          e.currentTarget.blur()
+        }}
+      />
+      {error && <span role="alert">{error}</span>}
+    </div>
   )
 }
 

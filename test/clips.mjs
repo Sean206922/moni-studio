@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDemo } from './browser.mjs'
+import { openDemo, parseFile } from './browser.mjs'
 
 /** Telling clips apart: names, colors and shared code. The browser at the left, and the knobs folded away. */
 const { page, url, song, errors, close } = await openDemo()
@@ -12,7 +12,7 @@ const button = (name) => page.getByRole('button', { name, exact: true })
 const clip = (track, index) => page.locator('.track').nth(track).locator('.clip').nth(index)
 const row = (name) => page.locator('.browser .row', { hasText: name })
 const title = async (track, index) => (await clip(track, index).locator('.clip-title').innerText()).replace(/\s+/g, ' ').trim()
-const readClips = async (track) => JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8')).tracks[track].clips
+const readClips = async (track) => parseFile(await readFile(path.join(song, 'song.json'), 'utf8')).tracks[track].clips
 const saved = () => page.locator('.status').getByText('已保存').waitFor()
 const rename = async (name) => {
   await page.keyboard.press('F2')

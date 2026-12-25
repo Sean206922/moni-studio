@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { exportSong, openDemo } from './browser.mjs'
+import { exportSong, openDemo, parseFile } from './browser.mjs'
 
 /** Outside audio: transposing it, and letting it follow the tempo of the song. */
 const { page, url, song, errors, close } = await openDemo()
@@ -15,7 +15,7 @@ const settled = () => page.waitForFunction(() => document.querySelector('.clip')
 const RATE = 44100
 const read = async () => {
   await saved()
-  return JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8')).tracks.at(-1).clips[0]
+  return parseFile(await readFile(path.join(song, 'song.json'), 'utf8')).tracks.at(-1).clips[0]
 }
 /** Two bars at 120 BPM with a beep of 440 Hz on every beat. */
 function beeps() {

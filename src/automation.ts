@@ -2,7 +2,7 @@ import { NO_MASTER, secondsPerBar, type Automation, type Master, type Point, typ
 import { KNOBS, placeOf, valueAt as knobAt, type KnobName } from './knobs'
 import { faderOf, gainAt, inDb, inSides } from './level'
 import type { Range } from './player'
-import type { Effects } from './trackEffects'
+import type { Effects } from './effects'
 
 /** What can move while the song plays: the fader, the pan, and the knobs that turn without a click. */
 export type Ride = 'volume' | 'pan' | KnobName

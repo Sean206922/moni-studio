@@ -45,7 +45,7 @@ export interface Track {
   color?: number
   /** Effects on everything the track plays, as code: `track.hpf(200).room(.3)`. */
   fx?: string
-  /** The id of the track that the compressor listens to instead of this one. */
+  /** The id of the track that the compressor listens to instead of this one. In the file, this and the automation are part of the code in `fx`. */
   sidechain?: string
   automation?: Automation
   clips: Clip[]
@@ -77,6 +77,8 @@ export interface Clip {
   formant?: boolean
   /** The tempo of the recording. With it, the clip follows the tempo of the song. */
   tempo?: number
+  /** Only in the file: how the sound is treated, as code. `clip.gain(0.8).transpose(-2)` stands for the fields above. */
+  fx?: string
   /** Switched off, but still in its place. */
   mute?: boolean
 }
@@ -179,6 +181,7 @@ export function parseSong(data: unknown): Song {
           ...(c.fadeIn !== undefined && { fadeIn: number(c.fadeIn, `${where}.fadeIn`, 0, 10_000) }),
           ...(c.fadeOut !== undefined && { fadeOut: number(c.fadeOut, `${where}.fadeOut`, 0, 10_000) }),
           ...(c.reverse !== undefined && { reverse: boolean(c.reverse, `${where}.reverse`) }),
+          ...(c.fx !== undefined && { fx: string(c.fx, `${where}.fx`) }),
           ...(c.pitch !== undefined && { pitch: number(c.pitch, `${where}.pitch`, -MAX_PITCH, MAX_PITCH) }),
           ...(c.formant !== undefined && { formant: boolean(c.formant, `${where}.formant`) }),
           ...(c.tempo !== undefined && { tempo: number(c.tempo, `${where}.tempo`, 20, 400) }),

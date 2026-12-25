@@ -263,6 +263,57 @@ try {
   assert.equal(await button('接受').count(), 0)
   step('a draft for a clip that was deleted meanwhile is dropped, with a reason')
 
+  const use = (name, input) => [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'tool_use', id: `toolu_${Math.random().toString(36).slice(2)}`, name, input }]
+  const treated = async () => {
+    const { tracks } = await readSong()
+    return [tracks[2].fx, tracks[2].clips.at(-1).fx]
+  }
+  await saved()
+  await page.locator('.clip', { hasText: 'pluck' }).last().click()
+  const { startBar } = (await readSong()).tracks[2].clips.at(-1)
+  const beforeEdits = await fingerprint()
+  const TRACK = 'track.lpf("1:400 5:9000").sidechain("鼓和贝斯")'
+  const CLIP = 'clip.gain(0.5).fadeIn(1)'
+  const both = [() => use('change_track', { track: '旋律', code: 'track.lpf(' }), () => use('change_track', { track: '旋律', code: TRACK }), () => use('change_clip', { track: '旋律', startBar, code: CLIP }), () => [{ type: 'text', text: '打开了滤波。' }]]
+  script = [...both]
+  await ask('慢慢打开')
+  await page.getByText('打开了滤波。').waitFor()
+  assert.match(said(claude.requests.at(-3).body.messages.at(-1)), /is_error\\?":true/)
+  assert.match(said(claude.requests.at(-3).body.messages.at(-1)), /没有写完/)
+  assert.equal(await fingerprint(), beforeEdits)
+  await page.screenshot({ path: path.join(tmpdir(), 'ai-edits.png') })
+  await button('原版').click()
+  await button('草稿').click()
+  await page.keyboard.press('ControlOrMeta+Shift+Backspace')
+  await page.waitForTimeout(700)
+  assert.equal(await fingerprint(), beforeEdits)
+  step('the agent drafts code for a track and a clip, and rejecting it leaves no trace')
+
+  script = [...both]
+  await ask('再试一次')
+  await page.getByText('打开了滤波。').nth(1).waitFor()
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await page.waitForTimeout(500)
+  await saved()
+  assert.deepEqual(await treated(), [TRACK, CLIP])
+  await page.locator('.ai').getByRole('button', { name: '还原' }).last().click()
+  await page.waitForTimeout(500)
+  await saved()
+  assert.deepEqual(await treated(), [undefined, undefined])
+  step('accepted, they are in the song, and can be taken back')
+
+  const line = page.getByLabel('片段代码')
+  await line.fill('clip.gain(0.7).reverse()')
+  await line.press('Enter')
+  await page.waitForTimeout(500)
+  await saved()
+  assert.equal((await treated())[1], 'clip.gain(0.7).reverse()')
+  await line.fill('clip.transpose(2)')
+  await line.press('Enter')
+  await page.locator('.clip-line [role=alert]').getByText('音频片段').waitFor()
+  assert.equal((await treated())[1], 'clip.gain(0.7).reverse()')
+  step('the code of a clip can be typed, and says what is wrong')
+
   const wrongKey = errors.filter((e) => !e.includes('502'))
   assert.deepEqual(wrongKey, [])
   step('no unexpected page errors')

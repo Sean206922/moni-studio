@@ -35,6 +35,25 @@ describe('code from MIDI', () => {
   })
 })
 
+/** A little early or late, by up to 12 ms at 120 BPM, always the same. */
+const byHand = (start: number, i: number) => Math.max(0, start + [0.004, -0.0035, 0.0055, -0.0047, 0.0028][i % 5]!)
+
+it('aligns what was played by hand, triplets and rolled chords included', () => {
+  const eighths = Array.from({ length: 8 }, (_, i) => note(byHand(i / 8, i), 0.11, 60 + i, 0.71 + (i % 3) / 100))
+  expect(piecesOf({ name: '', isDrums: false, notes: eighths }, 8)[0]!.code).toBe('note("c4 c#4 d4 d#4 e4 f4 f#4 g4").s("triangle").release(.1).gain(.6).velocity(".7")\n')
+  const triplets = [0, 1 / 12, 2 / 12, 1 / 4, 1 / 2].map((start, i) => note(byHand(start, i), 0.08, 60 + i, 1))
+  expect(piecesOf({ name: '', isDrums: false, notes: triplets }, 8)[0]!.code).toContain('note("c4@4 c#4@4 d4@4 d#4@3 ')
+  const rolled = [0, 0.004, 0.009].map((late, i) => note(0.25 + late, 0.75 - late, 60 + 4 * i, 1))
+  expect(piecesOf({ name: '', isDrums: false, notes: rolled }, 8)[0]!.code).toContain('note("~ [c4,e4,g#4]@3")')
+})
+
+it('holds notes as long as the pedal does', () => {
+  const pedal = (at: number, value: number) => [at, 0xb0, 64, value]
+  const track = [...pedal(0, 127), 0, 0x90, 60, 127, 96, 0x80, 60, 0, 0, 0x90, 64, 127, 96, 0x80, 64, 0, ...pedal(96, 0), 0, 0x90, 67, 127, 96, 0x80, 67, 0, 0, 0xff, 0x2f, 0]
+  const file = Uint8Array.from([...'MThd'].map((c) => c.charCodeAt(0)).concat([0, 0, 0, 6, 0, 0, 0, 1, 0, 96], [...'MTrk'].map((c) => c.charCodeAt(0)), [0, 0, 0, track.length], track))
+  expect(readMidi(file).tracks[0]!.notes.map((n) => [n.start, n.bars])).toEqual([[0, 0.75], [0.25, 0.5], [0.75, 0.25]])
+})
+
 it('puts drums and noise on the drum channel', () => {
   const sound = { start: 0, bars: 1, midi: null, velocity: 1 }
   expect(toMidi({ ...sound, sound: 'sd' })).toMatchObject({ midi: 38, isDrum: true })

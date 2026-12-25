@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { exportSong, openDemo } from './browser.mjs'
+import { exportSong, openDemo, parseFile } from './browser.mjs'
 
 /** Automation: lines over the clips, what they do to an export, and that playback does the same. */
 const { page, url, song, errors, close } = await openDemo({ record: true })
@@ -28,7 +28,7 @@ const click = async (index, bar, height, options) => {
   await page.mouse.click(x, y, options)
 }
 const points = (index) => lane(index).locator('circle').evaluateAll((all) => all.map((c) => c.dataset.point.split(' ').map(Number)))
-const file = async () => JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8'))
+const file = async () => parseFile(await readFile(path.join(song, 'song.json'), 'utf8'))
 
 try {
   await page.goto(url)

@@ -21,6 +21,7 @@ export interface MidiNote {
 }
 
 const DRUM_CHANNEL = 9
+const SUSTAIN = 64
 /** Fine enough for triplets of 1/64, and common in other programs. */
 const PER_BEAT = 480
 
@@ -52,6 +53,8 @@ export function readMidi(bytes: Uint8Array<ArrayBuffer>): { bpm: number | null; 
     const open = new Map<number, MidiNote[]>()
     const channels = new Map<number, MidiNote[]>()
     const bar = () => time / perBeat / 4
+    /** Notes that the pedal holds after their key has gone up, by channel. Only while it is down. */
+    const held = new Map<number, Map<number, MidiNote>>()
     while (at < end) {
       time += number()
       if (view.getUint8(at) >= 128) status = view.getUint8(at++)
@@ -71,18 +74,30 @@ export function readMidi(bytes: Uint8Array<ArrayBuffer>): { bpm: number | null; 
         const first = view.getUint8(at++)
         const second = kind === 0xc || kind === 0xd ? 0 : view.getUint8(at++)
         const key = channel * 128 + first
-        if (kind === 9 && second > 0) {
+        const pedal = held.get(channel)
+        const end = (note: MidiNote | undefined) => note && (note.bars = bar() - note.start)
+        if (kind === 0xb && first === SUSTAIN) {
+          if (second >= 64) held.set(channel, pedal ?? new Map())
+          else {
+            for (const note of pedal?.values() ?? []) end(note)
+            held.delete(channel)
+          }
+        } else if (kind === 9 && second > 0) {
+          // The same string is struck again.
+          end(pedal?.get(first))
+          pedal?.delete(first)
           const note: MidiNote = { start: bar(), bars: 0, midi: first, velocity: second / 127 }
           channels.set(channel, [...(channels.get(channel) ?? []), note])
           open.set(key, [...(open.get(key) ?? []), note])
         } else if (kind === 8 || kind === 9) {
           const note = open.get(key)?.shift()
-          if (note) note.bars = bar() - note.start
+          if (note && pedal) pedal.set(first, note)
+          else end(note)
         }
       }
     }
     // What nobody ended lasts until the end of the track.
-    for (const note of [...open.values()].flat()) note.bars = bar() - note.start
+    for (const note of [...[...open.values()].flat(), ...[...held.values()].flatMap((notes) => [...notes.values()])]) note.bars = bar() - note.start
     for (const [channel, notes] of channels) tracks.push({ name, isDrums: channel === DRUM_CHANNEL, notes })
     at = end
   }
@@ -109,8 +124,9 @@ export interface Piece {
 }
 
 /** Cuts a track into blocks of code. Silent stretches get none. */
-export function piecesOf({ isDrums, notes }: MidiTrack, longest: number): Piece[] {
-  const all = notes.map(({ start, bars, midi, velocity }): Note => {
+export function piecesOf(track: MidiTrack, longest: number): Piece[] {
+  const { isDrums, notes } = track
+  const exact = notes.map(({ start, bars, midi, velocity }): Note => {
     const from = tick(start, 1)
     return {
       start: from,
@@ -120,6 +136,7 @@ export function piecesOf({ isDrums, notes }: MidiTrack, longest: number): Piece[
       velocity: Number(velocity.toFixed(2)),
     }
   })
+  const all = isLoose(track) ? onGrid(exact) : exact
   const window = longest * TICKS
   const pieces: Piece[] = []
   const last = Math.max(0, ...all.map((n) => n.start))
@@ -134,6 +151,46 @@ export function piecesOf({ isDrums, notes }: MidiTrack, longest: number): Piece[
     pieces.push({ startBar: from / TICKS + skipped, bars, code })
   }
   return pieces
+}
+
+/** Whether somebody played this by hand. Then its notes stand between all steps that a program would use. */
+export function isLoose({ notes }: MidiTrack): boolean {
+  const off = (bars: number, step: number) => Math.abs(bars * TICKS - Math.round((bars * TICKS) / step) * step)
+  return notes.filter(({ start }) => Math.min(off(start, 3), off(start, 4)) > 0.5).length > notes.length / 10
+}
+
+const BEAT = TICKS / 4
+/** Steps to align to, and how much closer the notes have to be before a rarer one is taken. In ticks. */
+const GRIDS = [
+  { step: 12, handicap: 0 },
+  { step: 16, handicap: 0.5 },
+  { step: 8, handicap: 1.5 },
+  { step: 6, handicap: 3 },
+]
+/** Notes this close together are one chord. */
+const CHORD = 5
+
+/** Code with the exact time of every finger is too long to read or change. Each beat goes to the grid that fits it best. */
+function onGrid(notes: Note[]): Note[] {
+  const near = (tick: number, step: number) => Math.round(tick / step) * step
+  const beats = new Map<number, Note[]>()
+  for (const note of notes) {
+    const beat = Math.floor((note.start + CHORD) / BEAT)
+    beats.set(beat, [...(beats.get(beat) ?? []), note])
+  }
+  return [...beats.values()].flatMap((beat) => {
+    const costs = GRIDS.map(({ step, handicap }) => {
+      const missed = beat.reduce((sum, { start }) => sum + Math.abs(near(start, step) - start), 0) / beat.length
+      const merged = beat.some((a) => beat.some((b) => b.start - a.start > CHORD && near(a.start, step) === near(b.start, step)))
+      return missed + handicap + (merged ? BEAT : 0)
+    })
+    const { step } = GRIDS[costs.indexOf(Math.min(...costs))]!
+    return beat.map((note) => {
+      const start = near(note.start, step)
+      const end = Math.max(start + step, near(note.start + note.length, step))
+      return { ...note, start, length: end - start, velocity: Math.max(0.1, Number(note.velocity.toFixed(1))) }
+    })
+  })
 }
 
 /** Goes to the nearest simple step if that is no further than `slack`, so that the code stays short. */

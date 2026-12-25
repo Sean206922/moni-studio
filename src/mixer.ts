@@ -2,7 +2,8 @@ import { NO_MASTER, type Automation, type Song } from '../shared/song'
 import { isRidden, pointsOf, schedule, withRides, type Ride } from './automation'
 import dynamics from './dynamics.worklet.ts?worker&url'
 import { trackGains } from './plan'
-import { delayOf, EffectChain, effectsIn, NO_MASTER_EFFECTS, type Effects } from './trackEffects'
+import { effectsIn, NO_MASTER_EFFECTS, type Effects } from './effects'
+import { delayOf, EffectChain } from './trackEffects'
 
 /** A mixer needs this once in its context: compressor and limiter run on the audio thread. */
 export const prepare = (context: BaseAudioContext) => context.audioWorklet.addModule(dynamics)

@@ -3,7 +3,8 @@ import { delayOfMaster, Mixer, prepare } from './mixer'
 import { planCues, trackGains, type Cue } from './plan'
 import type { Range } from './player'
 import { SAMPLE_RATE, type Sound } from './sound'
-import { effectsIn, ringOut } from './trackEffects'
+import { effectsIn } from './effects'
+import { ringOut } from './trackEffects'
 import { startVoice } from './voices'
 
 export interface Part {

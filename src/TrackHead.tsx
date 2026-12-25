@@ -8,7 +8,7 @@ import { Meter, Peak } from './Meter'
 import { NameField } from './NameField'
 import type { Session } from './session'
 import { Fader, Slider } from './Slider'
-import { NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
+import { NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
 
 interface Props {
   session: Session

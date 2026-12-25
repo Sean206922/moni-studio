@@ -298,24 +298,57 @@ function hasError(top: SyntaxNode): boolean {
   return found
 }
 
-/** Reads code that is nothing but numbers set on `root`. Throws what the user has to know. */
-export function numbersOn(code: string, root: string, allowed: KnobName[]): Partial<Record<KnobName, number>> {
-  const example = `${root}.${KNOBS[allowed[0]!].names[0]}(800)`
+/** One call on `root`, with what stands between its brackets: nothing, a number, or a text in quotes. */
+export interface PlainCall {
+  name: string
+  value: null | number | string
+  /** What stands between the brackets. */
+  at: Span
+  /** From the dot to the closing bracket. */
+  call: Span
+}
+
+/** Reads code that only calls methods on `root`, in the order in which it is written. Throws what the user has to know. */
+export function callsOn(code: string, root: string, example: string): PlainCall[] {
   const top = parser.parse(code).topNode
-  const body = children(top).filter((n) => !/Comment$/.test(n.name))
+  const body = statementsOf(top)
   if (hasError(top)) throw new Error(`这里还没有写完，例如 ${example}`)
   const chain = body.length === 1 && body[0]!.name === 'ExpressionStatement' ? chainOf(code, body[0]!.firstChild!, new Map()) : null
   if (chain?.root !== root) throw new Error(`要以 ${root} 开头，例如 ${example}`)
+  return chain.calls.toReversed().map(({ name, args, at, call }) => {
+    const [arg] = args
+    const quoted = arg?.name === 'String' ? unquoted(text(code, arg)) : null
+    const value = arg ? (quoted ?? numberOf(code, arg)) : null
+    if (!call || args.length > 1 || (arg && value === null)) throw new Error(`.${name}() 里只能写一个数字，或一段引号里的文字`)
+    return { name, value, at, call }
+  })
+}
+
+const statementsOf = (top: SyntaxNode) => children(top).filter((n) => !/Comment$/.test(n.name))
+
+/** Hangs one more call on the end of a chain, in front of what is written behind it. */
+export function withCall(code: string, call: string): string {
+  const chain = statementsOf(parser.parse(code).topNode)[0]?.firstChild
+  const end = chain?.to ?? code.length
+  return code.slice(0, end) + call + code.slice(end)
+}
+
+const unquoted = (quoted: string) => quoted.slice(1, -1).replace(/\\(.)/g, '$1')
+
+/** Reads code that is nothing but numbers set on `root`. */
+export function numbersOn(code: string, root: string, allowed: KnobName[]): Partial<Record<KnobName, number>> {
   const values: Partial<Record<KnobName, number>> = {}
-  for (const { name, args } of chain.calls) {
-    const knob = allowed.find((k) => KNOBS[k].names.includes(name))
+  // Of two that set the same, the last one wins.
+  for (const { name, value } of callsOn(code, root, `${root}.${KNOBS[allowed[0]!].names[0]}(800)`)) {
+    const knob = knobCalled(name, allowed)
     if (!knob) throw new Error(`这里没有 .${name}()。能用的有 ${allowed.join('、')}`)
-    const value = args.length === 1 ? numberOf(code, args[0]!) : null
-    if (value === null) throw new Error(`.${name}() 里要写一个数字`)
-    values[knob] ??= Math.min(KNOBS[knob].max, Math.max(KNOBS[knob].min, value))
+    if (typeof value !== 'number') throw new Error(`.${name}() 里要写一个数字`)
+    values[knob] = Math.min(KNOBS[knob].max, Math.max(KNOBS[knob].min, value))
   }
   return values
 }
+
+export const knobCalled = (name: string, allowed: KnobName[]) => allowed.find((k) => KNOBS[k].names.includes(name))
 
 // Changing the code
 

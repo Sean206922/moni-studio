@@ -9,6 +9,8 @@ export interface Abilities {
   readBlock(id: string): string
   /** Renders a draft and describes the result. Throws the message the AI needs to fix its code. */
   tryDraft(code: string, about: { name?: string; block?: string }): Promise<string>
+  /** Drafts new effects and automation of a track or the master, or a new treatment of the clip that begins at a bar. */
+  treat(code: string, track: string, startBar?: number): string
 }
 
 /** The conversation with the AI. Messages are only ever added at the end, because its thinking is tied to them. */
@@ -22,8 +24,10 @@ export class Assistant {
     const before = this.messages.length
     let drafts = 0
     const run = async (name: string, input: unknown) => {
-      const { id, code, name: wanted, block } = input as Record<string, unknown>
+      const { id, code, name: wanted, block, track, startBar } = input as Record<string, unknown>
       if (name === 'read_block' && typeof id === 'string') return abilities.readBlock(id)
+      if (name === 'change_track' && typeof code === 'string' && typeof track === 'string') return abilities.treat(code, track)
+      if (name === 'change_clip' && typeof code === 'string' && typeof track === 'string' && typeof startBar === 'number') return abilities.treat(code, track, startBar)
       if (name !== 'try_draft' || typeof code !== 'string') throw new Error('没有这个工具，或者参数不对')
       if (++drafts > MAX_DRAFTS * blocks) throw new Error(`这个请求的 ${MAX_DRAFTS * blocks} 次试渲染已经用完。不要再试了，告诉用户卡在哪里。`)
       const word = (value: unknown) => (typeof value === 'string' ? value : undefined)

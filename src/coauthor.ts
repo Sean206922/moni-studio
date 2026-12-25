@@ -1,4 +1,4 @@
-import { blockSrc, newId, secondsPerBar, type Song } from '../shared/song'
+import { blockSrc, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
 import { askAi, NeedsKey, saveAiKey } from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
@@ -8,6 +8,7 @@ import { loudness, measure } from './loudness'
 import type { StandIn } from './player'
 import { Renderer } from './renderer'
 import type { FinishedBlock, Session } from './session'
+import { codeOf, nameOf, trackCalled, withEdits, type Edit } from './treatment'
 
 /** Puts a finished draft into the song. Null when its place is gone. */
 type Placing = (song: Song, id: string) => { song: Song; ref: ClipRef } | null
@@ -46,6 +47,8 @@ export interface Draft {
 export interface Proposal {
   task: Task
   drafts: Draft[]
+  /** New code of tracks, the master and clips. */
+  edits: Edit[]
   /** How much louder the drafts really are than the old versions, in LU. Listening is level-matched. */
   louder: number | null
   hearing: 'before' | 'after'
@@ -72,7 +75,7 @@ export interface Entry {
   /** On a request: what it was about. */
   title?: string
   /** Set once a draft was accepted, so that it can be taken back. */
-  accepted?: { codes: { id: string; before: string | null; after: string }[]; clip: string }
+  accepted?: { codes: { id: string; before: string | null; after: string }[]; edits: Edit[]; clip: string | null }
 }
 
 interface Request {
@@ -121,12 +124,14 @@ export class Coauthor {
     this.update({ needsKey: null, unsent: false, lines: null })
 
     const finished = new Map<Piece, FinishedBlock>()
+    const edits = [...(proposal?.edits ?? [])]
+    let isTreated = false
     let name = given[0]!.id
     let count = 0
     try {
       const reply = await this.assistant.ask(
         brief({
-          song,
+          song: withEdits(song, edits, this.lengthOf),
           audio: this.session.state.audio,
           startBar,
           bars,
@@ -157,6 +162,19 @@ export class Coauthor {
             if (!block) throw new Error(`没有叫 ${other} 的块`)
             return block.code
           },
+          treat: (code, trackName, startBar) => {
+            if (request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
+            const now = this.session.state.song
+            const edit = this.editOf(now, code, trackName, startBar)
+            // Throws what is wrong with the code.
+            const next = withEdits(now, [edit], this.lengthOf)
+            const at = edits.findIndex(({ kind, id }) => kind === edit.kind && id === edit.id)
+            const after = codeOf(next, edit)!
+            if (at >= 0) edits[at] = { ...edits[at]!, after }
+            else edits.push({ ...edit, after })
+            isTreated = true
+            return `已加入草稿：${after}`
+          },
           tryDraft: async (text, { name: wantedName, block: which }) => {
             if (request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
             const target = given.length === 1 ? given[0]! : given.find(({ id }) => id === which)
@@ -180,7 +198,7 @@ export class Coauthor {
       )
       this.lastOutcome = null
       if (reply) this.say({ from: 'ai', text: reply })
-      if (finished.size > 0) this.propose(task, finished, name)
+      if (finished.size > 0 || isTreated) this.propose(task, finished, edits.filter(({ before, after }) => before !== after), name)
     } catch (e) {
       if (e instanceof NeedsKey) {
         this.unsent = request
@@ -192,6 +210,20 @@ export class Coauthor {
         this.update({ step: null })
       }
     }
+  }
+
+  private lengthOf = (clip: Clip) => this.session.barsOf(clip)
+
+  /** Finds what the AI means by the name of a track and the bar of a clip. */
+  private editOf(song: Song, code: string, trackName: string, startBar?: number): Edit {
+    const edit = (kind: Edit['kind'], id: string, title: string): Edit => ({ kind, id, title, before: codeOf(song, { kind, id })!, after: code })
+    if (startBar === undefined && trackName === 'master') return edit('master', 'master', '主输出 · 效果')
+    const track = trackCalled(song.tracks, trackName)
+    if (!track) throw new Error(`没有叫“${trackName}”的轨道。有 ${song.tracks.map((t) => nameOf(song.tracks, t.id)).join('、')}`)
+    if (startBar === undefined) return edit('track', track.id, `${track.name} · 轨道效果`)
+    const clip = track.clips.find((c) => Math.abs(c.startBar - startBar) < 0.01)
+    if (!clip) throw new Error(`“${trackName}”在第 ${startBar} 小节没有片段。片段开始于第 ${track.clips.map((c) => c.startBar).join('、')} 小节`)
+    return edit('clip', clip.id, `${track.name} · 第 ${Number(clip.startBar.toFixed(2))} 小节的片段`)
   }
 
   private taskFor(onlyThis: boolean): Task {
@@ -290,7 +322,7 @@ export class Coauthor {
     this.update({ lines })
   }
 
-  private propose(task: Task, finished: Map<Piece, FinishedBlock>, wantedName: string | null) {
+  private propose(task: Task, finished: Map<Piece, FinishedBlock>, edits: Edit[], wantedName: string | null) {
     const { proposal } = this.state
     const old = proposal?.drafts ?? []
     const drafts = task.pieces.flatMap((piece): Draft[] => {
@@ -300,14 +332,15 @@ export class Coauthor {
       const id = last?.id ?? (task.isNew ? this.session.reserveBlock((wantedName ?? 'block').replace(/-\d+$/, '')) : piece.origin!)
       return [{ id, piece, block: { ...block, id } }]
     })
-    if (!this.fits(task, drafts)) return this.say({ from: 'error', text: `草稿已失效：${task.title} 已被修改或删除` })
-    this.show(task, drafts, 'after')
+    if (drafts.length + edits.length === 0) return this.close(null)
+    if (!this.fits(task, drafts, edits)) return this.say({ from: 'error', text: `草稿已失效：${task.title} 已被修改或删除` })
+    this.show(task, drafts, edits, 'after')
     // The drafts are heard from now on, so the way to decide must be in sight.
     this.session.showPanel('editor', true)
   }
 
   /** Louder nearly always sounds better, so the louder side is turned down while comparing. All of it by the same amount. */
-  private show(task: Task, drafts: Draft[], hearing: Proposal['hearing']) {
+  private show(task: Task, drafts: Draft[], edits: Edit[], hearing: Proposal['hearing']) {
     const pairs = drafts.map(({ id, piece, block }) => ({
       id,
       origin: piece.origin,
@@ -325,7 +358,7 @@ export class Coauthor {
       ),
       after: pairs.map(({ id, is }) => ({ src: blockSrc(id), sound: louder !== null && louder > 0 ? turnedDown(is, -louder) : is })),
     }
-    this.update({ proposal: { task, drafts, louder, hearing } })
+    this.update({ proposal: { task, drafts, edits, louder, hearing } })
     this.hear(hearing)
   }
 
@@ -337,38 +370,44 @@ export class Coauthor {
     this.session.followSong()
   }
 
-  /** Leaves one block out of the decision. It stays as it was. */
+  /** Leaves one block, track or clip out of the decision. It stays as it was. */
   drop(id: string) {
     const { proposal, step } = this.state
     if (!proposal || step) return
-    const rest = proposal.drafts.filter((d) => d.id !== id)
-    if (rest.length === 0) return this.reject()
-    this.show(proposal.task, rest, proposal.hearing)
+    const drafts = proposal.drafts.filter((d) => d.id !== id)
+    const edits = proposal.edits.filter((e) => e.id !== id)
+    if (drafts.length + edits.length === 0) return this.reject()
+    this.show(proposal.task, drafts, edits, proposal.hearing)
   }
 
   /** The song as it would be with the draft. */
   withDraft(song: Song): Song {
     const { proposal } = this.state
-    return (proposal && proposal.task.place(song, proposal.drafts[0]!.id)?.song) ?? song
+    if (!proposal) return song
+    const { drafts, edits, task } = proposal
+    return withEdits((drafts[0] && task.place(song, drafts[0].id)?.song) ?? song, edits, this.lengthOf)
   }
 
   accept() {
     const { proposal, step } = this.state
     if (!proposal || step) return
-    const { drafts, task } = proposal
-    const placed = task.place(this.session.state.song, drafts[0]!.id)
+    const { drafts, edits, task } = proposal
+    const { song } = this.session.state
+    const placed = drafts[0] ? task.place(song, drafts[0].id) : { song, ref: null }
     if (!placed) return
-    const left = task.pieces.length - drafts.length
+    const left = drafts.length > 0 ? task.pieces.length - drafts.length : 0
+    const next = withEdits(placed.song, edits, this.lengthOf)
     this.lastOutcome = '接受了'
     this.matched = null
     this.update({ proposal: null })
-    this.session.take(drafts.map((d) => d.block), placed)
+    if (placed.ref) this.session.take(drafts.map((d) => d.block), { song: next, ref: placed.ref })
+    else this.session.commit(next)
     this.session.player.setStandIns([])
-    const clip = arrange.clipAt(placed.song, placed.ref)!.id
+    const clip = placed.ref && arrange.clipAt(placed.song, placed.ref)!.id
     this.say({
       from: 'ai',
-      text: `已接受 ${drafts.map((d) => d.id).join('、')}${left > 0 ? `，${left} 个未改` : ''}`,
-      accepted: { codes: drafts.map(({ id, piece, block }) => ({ id, before: piece.before, after: block.recipe.code })), clip },
+      text: `已接受 ${[...drafts.map((d) => d.id), ...edits.map((e) => e.title)].join('、')}${left > 0 ? `，${left} 个未改` : ''}`,
+      accepted: { codes: drafts.map(({ id, piece, block }) => ({ id, before: piece.before, after: block.recipe.code })), edits, clip },
     })
   }
 
@@ -376,25 +415,28 @@ export class Coauthor {
     if (!this.state.step) this.close('拒绝了')
   }
 
-  takeBack({ codes, clip }: NonNullable<Entry['accepted']>) {
+  takeBack({ codes, edits, clip }: NonNullable<Entry['accepted']>) {
     const old = codes.flatMap(({ id, before }) => (before === null ? [] : [[id, before] as const]))
-    if (old.length === 0) this.session.removeClip(clip)
-    else this.session.applyCodes(Object.fromEntries(old))
+    const { song } = this.session.state
+    const before = withEdits(song, edits.filter((edit) => codeOf(song, edit) !== null).map((edit) => ({ ...edit, after: edit.before })), this.lengthOf)
+    if (old.length > 0 || edits.length > 0) this.session.applyCodes(Object.fromEntries(old), before)
+    if (codes.length > 0 && old.length === 0 && clip) this.session.removeClip(clip)
   }
 
   /** The tempo or the length can change while a draft waits. It would no longer fit into the song. */
   songChanged() {
     const { proposal } = this.state
-    if (!proposal || this.fits(proposal.task, proposal.drafts)) return
+    if (!proposal || this.fits(proposal.task, proposal.drafts, proposal.edits)) return
     this.running?.abort()
     this.close(null)
     this.say({ from: 'error', text: `草稿已失效：${proposal.task.title} 的速度、长度或内容已更改` })
   }
 
-  private fits({ pieces, place }: Task, drafts: Draft[]) {
+  private fits({ pieces, place }: Task, drafts: Draft[], edits: Edit[]) {
     const { song, blocks } = this.session.state
     return (
       drafts.every(({ id, block }) => song.bpm === block.recipe.bpm && place(song, id) !== null) &&
+      edits.every((edit) => codeOf(song, edit) === edit.before) &&
       pieces.every(({ origin, before, bars }) => origin === null || (song.blocks[origin]?.bars === bars && blocks[origin]!.code === before))
     )
   }

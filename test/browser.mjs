@@ -51,6 +51,20 @@ export async function openDemo({ env = process.env, record = false, plain = fals
   return { page, url, song, errors, close, stop, restart: start }
 }
 
+/** song.json as a test wants to see it: the code of tracks and clips taken apart into what it sets. */
+export function parseFile(text) {
+  const song = JSON.parse(text)
+  const calls = (code) => [...code.matchAll(/\.(\w+)\((?:"([^"]*)"|([^)]*))\)/g)].map(([, name, words, number]) => [name, words ?? (number === '' ? true : Number(number)), words !== undefined])
+  for (const owner of [...song.tracks, ...(song.master ? [song.master] : [])]) {
+    for (const [name, value, isText] of calls(owner.fx ?? '')) {
+      if (name === 'sidechain') owner.sidechain = value
+      else if (isText) (owner.automation ??= {})[name] = value.split(' ').map((p) => ({ bar: Number(p.split(':')[0]), value: Number(p.split(':')[1]) }))
+    }
+    for (const clip of owner.clips ?? []) for (const [name, value] of calls(clip.fx ?? '')) clip[name === 'transpose' ? 'pitch' : name] = value
+  }
+  return song
+}
+
 /** Goes through the export dialog. Each option is the text beside its button. */
 export async function exportSong(page, ...options) {
   await page.getByRole('button', { name: '导出', exact: true }).click()

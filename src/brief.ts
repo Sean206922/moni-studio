@@ -1,5 +1,6 @@
 import { blockIdOf, type Song } from '../shared/song'
 import type { Measurement } from './loudness'
+import { toFile } from './treatment'
 
 export type Outcome = '接受了' | '拒绝了' | '没有接受，要求接着这份草稿改'
 
@@ -44,12 +45,11 @@ export function brief({ song, audio, startBar, bars, blocks, track, codeOf, loud
     const lufs = loudnessOf(id)
     return lufs === undefined || lufs === -Infinity ? '' : ` loudness="${lufs.toFixed(1)} LUFS"`
   }
-  const nameOf = (trackId: string) => song.tracks.find((t) => t.id === trackId)?.name
   // The ids and colors only matter to the program.
-  const forReading = (key: string, value: unknown) => (key === 'id' || key === 'color' ? undefined : key === 'sidechain' ? nameOf(value as string) : value)
+  const forReading = (key: string, value: unknown) => (key === 'id' || key === 'color' ? undefined : value)
   return [
     lastOutcome && `上一份草稿，用户${lastOutcome}。`,
-    `<song.json>\n${JSON.stringify(song, forReading)}\n</song.json>`,
+    `<song.json>\n${JSON.stringify(toFile(song), forReading)}\n</song.json>`,
     audio.length > 0 && `<audio>${audio.join('、')}</audio>`,
     ...others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`),
     blocks.length === 0 && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,

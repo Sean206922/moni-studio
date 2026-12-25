@@ -2,7 +2,9 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { MAX_BLOCK_BARS } from '../shared/song'
 import type { Entry } from './coauthor'
+import { titleOf } from './EditorPanel'
 import type { Session, SessionState } from './session'
+import { codeOf } from './treatment'
 
 export function AgentPanel({ session, state }: { session: Session; state: SessionState }) {
   const { log, step, needsKey, proposal, unsent } = state.ai
@@ -47,7 +49,8 @@ function LogEntry({ entry, session, state }: { entry: Entry; session: Session; s
     accepted &&
     !state.ai.proposal &&
     accepted.codes.every(({ id, after }) => id in state.song.blocks && state.blocks[id]!.code === after && state.blocks[id]!.draft === after) &&
-    (accepted.codes.some(({ before }) => before !== null) || state.song.tracks.some((t) => t.clips.some((c) => c.id === accepted.clip)))
+    accepted.edits.every((edit) => codeOf(state.song, edit) === edit.after) &&
+    (accepted.edits.length > 0 || accepted.codes.some(({ before }) => before !== null) || state.song.tracks.some((t) => t.clips.some((c) => c.id === accepted.clip)))
   return (
     <div className={`ai-${entry.from}`} role={entry.from === 'error' ? 'alert' : undefined}>
       {title && <span className="target">{title}</span>}
@@ -96,7 +99,7 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
   return (
     <div className="ai-ask">
       <div className="ai-about">
-        <span className="target">{proposal ? `${proposal.drafts.length === 1 ? proposal.drafts[0]!.id : `${proposal.drafts.length} 个代码块`}  · 草稿` : target.kind === 'block' ? `${target.id}.js` : target.title}</span>
+        <span className="target">{proposal ? `${titleOf(proposal)}  · 草稿` : target.kind === 'block' ? `${target.id}.js` : target.title}</span>
         {!proposal && pointed && (
           <span className="target">
             第 {pointed.from} 到 {pointed.to} 行

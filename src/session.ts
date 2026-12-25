@@ -30,7 +30,7 @@ import { withPoints, type Ride } from './automation'
 import { Coauthor, NO_AI, type AiState } from './coauthor'
 import { exportSong, type ExportOptions } from './exporter'
 import { clearAll, turnAll, type KnobName, type Part } from './knobs'
-import { clipNotes, piecesOf, readMidi, toMidi, writeMidi, type MidiNote } from './midi'
+import { clipNotes, isLoose, piecesOf, readMidi, toMidi, writeMidi, type MidiNote } from './midi'
 import { mixdown } from './mixdown'
 import { midiOf } from './notes'
 import { Player, type Range } from './player'
@@ -39,7 +39,8 @@ import { Renderer } from './renderer'
 import { Saver, type SaveState } from './saver'
 import { encode24, peakOf, SAMPLE_RATE } from './sound'
 import { delayOfMaster } from './mixer'
-import { NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
+import { NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
+import { withClipCode, withTrackCode } from './treatment'
 import { warp } from './warp'
 
 const ENGINE = `superdough@${superdoughPackage.version}`
@@ -329,7 +330,6 @@ export class Session {
       effects: picked === undefined && (old.effects === 'master' || same >= 0) && old.effects,
       track: to ?? (same >= 0 ? same : Math.max(0, Math.min(old.track, song.tracks.length - 1))),
     })
-    void this.warpAll()
     this.followSong()
     this.update({ playing: this.player.playing })
     this.ai.songChanged()
@@ -353,6 +353,7 @@ export class Session {
   followSong() {
     const { song, ai } = this.state
     this.player.setSong(ai.proposal?.hearing === 'after' ? this.ai.withDraft(song) : song)
+    void this.warpAll()
   }
 
   /** The editor and the agent go to the first of them. */
@@ -468,6 +469,19 @@ export class Session {
   barsOf(clip: Clip) {
     const { bpm } = this.state.song
     return (this.sounds.get(clip.src)?.duration ?? 0) / speedOf(clip, bpm) / secondsPerBar(bpm)
+  }
+
+  /** New code for the treatment of every selected clip. Throws what is wrong with it. */
+  treatPicked(code: string) {
+    const { song, picked } = this.state
+    this.commit(withClipCode(song, picked, code, (clip) => this.barsOf(clip)))
+  }
+
+  /** New code for a track, or for the master: effects, sidechain and automation. */
+  treatTrack(index: number | null, code: string) {
+    const { song } = this.state
+    const next = index === null ? { ...song, master: withTrackCode(song.master ?? NO_MASTER, code, null) } : arrange.withTrack(song, index, (t) => withTrackCode(t, code, song.tracks))
+    this.commit(next, { merge: `treat ${index}` })
   }
 
   /** Audio stretches along with the tempo of the song, or runs at its own speed again. Without a tempo, a fitting one is taken. */
@@ -681,9 +695,9 @@ export class Session {
   }
 
   /** Changes the code of blocks as one step, whatever is in the editor. */
-  applyCodes(codes: Record<string, string>) {
+  applyCodes(codes: Record<string, string>, song = this.state.song) {
     for (const id of Object.keys(codes)) this.edit(id, this.state.blocks[id]!.code)
-    this.commit(this.state.song, { codes })
+    this.commit(song, { codes })
   }
 
   /** Takes over accepted drafts: their code, their sound and their place. */
@@ -910,6 +924,8 @@ export class Session {
       }
     }
     this.commit(song, { picked })
+    const loose = parts.filter(isLoose).map((part) => part.name || title)
+    if (loose.length > 0) this.tell(`已量化到网格：${loose.join('、')}`)
   }
 
   /** The notes of one block as a MIDI file. */
@@ -1328,13 +1344,19 @@ export class Session {
     }
   }
 
+  /** The clips of the song, and those of the draft that is being tried. */
+  private get clipsHeard() {
+    const { song } = this.state
+    return [...new Set([song, this.ai.withDraft(song)])].flatMap(({ tracks }) => tracks.flatMap((t) => t.clips))
+  }
+
   /** Makes the versions of outside audio that the song needs, one after the other, and forgets those it no longer needs. */
   private async warpAll() {
     if (this.isWarping) return
     this.isWarping = true
     for (;;) {
       const { song, warpFailed } = this.state
-      const clips = song.tracks.flatMap((t) => t.clips)
+      const clips = this.clipsHeard
       const clip = clips.find((c) => this.sounds.has(c.src) && !this.sounds.has(soundOf(c, song.bpm)) && !warpFailed.includes(soundOf(c, song.bpm)))
       if (!clip) break
       const name = soundOf(clip, song.bpm)
@@ -1346,8 +1368,7 @@ export class Session {
         this.tell(`变调或变速失败：${(e as Error).message}`, true)
       }
     }
-    const { song } = this.state
-    const needed = new Set(song.tracks.flatMap((t) => t.clips.map((c) => soundOf(c, song.bpm))))
+    const needed = new Set(this.clipsHeard.map((c) => soundOf(c, this.state.song.bpm)))
     for (const name of [...this.sounds.keys()]) if (name.includes('?') && !needed.has(name)) this.sounds.delete(name)
     this.isWarping = false
   }

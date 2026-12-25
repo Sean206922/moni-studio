@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
-import { openDemo } from './browser.mjs'
+import { openDemo, parseFile } from './browser.mjs'
 
 /** Recording. The "microphone" hears what the page plays, so a take can be compared with the song itself. */
 const { page, url, song, errors, close } = await openDemo()
@@ -13,7 +13,7 @@ const saved = () => page.locator('.status').getByText('已保存').waitFor()
 const settled = () => page.waitForFunction(() => document.querySelector('.clip') && !document.querySelector('.clip.waiting, .clip.rendering'), null, { timeout: 60_000 })
 const read = async () => {
   await saved()
-  return JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8'))
+  return parseFile(await readFile(path.join(song, 'song.json'), 'utf8'))
 }
 const RATE = 44100
 const BAR = 240 / 132

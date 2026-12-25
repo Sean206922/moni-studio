@@ -23,7 +23,7 @@ import { Menu, type MenuState } from './Menu'
 import { Ruler } from './Ruler'
 import type { Session, SessionState } from './session'
 import { MasterHead, TrackHead } from './TrackHead'
-import { effectsIn, NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
+import { effectsIn, NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
 
 const HEADS = 230
 const AXIS = 56

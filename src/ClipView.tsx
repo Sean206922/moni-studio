@@ -43,7 +43,7 @@ export function ClipView({ clip, track, song, session, state, selected, related,
   const status = block ? block.status : state.missing[clip.src] || state.warpFailed.includes(name) ? 'failed' : isReady ? 'ready' : 'waiting'
   const unsaved = block && block.draft !== block.code
   const label = { waiting: id ? '等待渲染' : sound ? '处理中' : '载入中', rendering: '渲染中', failed: '出错', ready: '' }[status]
-  const isTried = state.ai.proposal?.drafts.some((d) => d.id === id) ?? false
+  const isTried = state.ai.proposal ? [...state.ai.proposal.drafts, ...state.ai.proposal.edits].some((d) => d.id === (id ?? clip.id) || d.id === clip.id) : false
   const uses = id ? usesOf(song, clip.src) : []
   const width = Math.max(2, clip.bars * zoom - 1)
   const loopBars = id ? song.blocks[id]!.bars : undefined

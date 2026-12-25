@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { exportSong, openDemo } from './browser.mjs'
+import { exportSong, openDemo, parseFile } from './browser.mjs'
 
 /** Knobs and code, many clips at once, and effects on a whole track. Everything with the mouse and keyboard. */
 const { page, url, song, errors, close } = await openDemo({ record: true })
@@ -12,7 +12,7 @@ const button = (name) => page.getByRole('button', { name, exact: true })
 const knob = (name) => page.locator('.knobs').getByRole('slider', { name, exact: true })
 const clip = (track, index) => page.locator('.track').nth(track).locator('.clip').nth(index)
 const code = (id) => readFile(path.join(song, 'blocks', `${id}.js`), 'utf8')
-const readSong = async () => JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8'))
+const readSong = async () => parseFile(await readFile(path.join(song, 'song.json'), 'utf8'))
 const settled = async () => {
   await page.waitForFunction(() => !document.querySelector('.clip.waiting, .clip.rendering'), null, { timeout: 60_000 })
   await page.locator('.status').getByText('已保存').waitFor()

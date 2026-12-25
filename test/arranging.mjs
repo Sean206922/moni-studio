@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { exportSong, openDemo } from './browser.mjs'
+import { exportSong, openDemo, parseFile } from './browser.mjs'
 
 /** Fades, reverse, bounce, markers, time and the order of tracks. */
 const { page, url, song, errors, close } = await openDemo()
@@ -14,7 +14,7 @@ const clip = (track, index) => page.locator('.track').nth(track).locator('.clip'
 const saved = () => page.locator('.status').getByText('已保存').waitFor()
 const read = async () => {
   await saved()
-  return JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8'))
+  return parseFile(await readFile(path.join(song, 'song.json'), 'utf8'))
 }
 const at = (place) => page.waitForFunction((p) => document.querySelector('.position').textContent === p, place)
 const BAR = (4 * 60 * 44100) / 132

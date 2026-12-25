@@ -124,7 +124,7 @@ try {
   const gaps = clicks.slice(1).map((at, i) => at - clicks[i])
   assert.ok(clicks.length >= 4 && gaps.every((gap) => Math.abs(gap - 60 / 132) < 0.01), JSON.stringify(clicks))
   await page.keyboard.press('Control+m')
-  assert.ok((await readFile(path.join(song, 'song.json'), 'utf8')).includes('"sidechain"'))
+  assert.ok((await readFile(path.join(song, 'song.json'), 'utf8')).includes('.sidechain(\\"鼓和贝斯\\")'))
   step('the metronome clicks on every beat')
 
   assert.deepEqual(errors, [])

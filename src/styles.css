@@ -289,6 +289,10 @@ button { border: 0; background: none; cursor: pointer; }
 .switches { display: grid; gap: 4px; width: 52px; }
 .switches button { height: 22px; border-radius: 3px; background: #44454b; font-size: 11px; }
 .switches button[aria-pressed='true'] { background: var(--lit); color: #1d1e20; }
+.clip-line { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-block: 1px solid var(--line); background: var(--page); font-size: 12px; }
+.clip-line input { flex: 1; min-width: 0; height: 24px; padding: 0; border: 0; background: none; color: var(--text); font: 13px ui-monospace, 'Cascadia Code', Consolas, monospace; outline: none; }
+.clip-line input:focus { color: var(--head); }
+.clip-line span { color: var(--warn); }
 .tempo-of-clip { display: flex; align-items: center; gap: 6px; }
 .tempo-of-clip button { height: 22px; padding: 0 8px; border-radius: 3px; background: #44454b; color: var(--text); font-size: 12px; }
 .tempo-of-clip button[aria-pressed='true'] { background: var(--lit); color: #1d1e20; }

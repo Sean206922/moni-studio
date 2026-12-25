@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { exportSong, openDemo } from './browser.mjs'
+import { exportSong, openDemo, parseFile } from './browser.mjs'
 
 /** Everything here is done with the mouse and keyboard, on a song at 120 bpm: a bar is 88200 samples. */
 const BAR = 88200
 const { page, url, song, errors, close } = await openDemo({ record: true })
 const step = (name) => console.log(`ok  ${name}`)
-const readSong = async () => JSON.parse(await readFile(path.join(song, 'song.json'), 'utf8'))
+const readSong = async () => parseFile(await readFile(path.join(song, 'song.json'), 'utf8'))
 const clips = (index) => async () => (await readSong()).tracks[index]?.clips.map(({ src, startBar, bars, offset }) => [src.replace(/.*\/|\.\w+$/g, ''), startBar, bars, offset ?? 0])
 /** The song is saved a moment after each change. */
 const becomes = async (read, expected) => {

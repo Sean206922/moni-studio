@@ -29,6 +29,7 @@ const abilities = () => ({
     if (code.includes('bad')) throw new Error('语法有误')
     return '渲染成功'
   }),
+  treat: vi.fn(() => '已加入草稿'),
 })
 
 describe('conversation', () => {
