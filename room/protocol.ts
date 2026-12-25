@@ -21,6 +21,8 @@ export interface RoomEvent {
   start: number
   bars: number
   value: Record<string, unknown>
+  /** Which places in the code it comes from. */
+  at: [from: number, to: number][]
 }
 
 /** One note of a block, in bars from its start. */

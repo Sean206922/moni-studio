@@ -1,4 +1,4 @@
-import { Circle, Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Redo2, Repeat, SkipBack, Undo2, X } from 'lucide-react'
+import { AudioLines, Circle, Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Redo2, Repeat, SkipBack, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { secondsPerBar } from '../shared/song'
 import { newSong } from './api'
@@ -11,6 +11,7 @@ import { NameDialog } from './NameDialog'
 import { RecordDialog } from './RecordDialog'
 import { isTyping, MOD, nameOf } from './keys'
 import type { Session, SessionState } from './session'
+import { Stage } from './Stage'
 import { StatusBar } from './StatusBar'
 import { Timeline } from './Timeline'
 
@@ -45,7 +46,7 @@ export function App({ session }: { session: Session }) {
   const { panels, message } = state
   return (
     <div
-      className={`app${panels.browser ? '' : ' no-browser'}${session.isEditorOpen ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}${session.isReviewing ? ' reviewing' : ''}`}
+      className={`app${panels.browser ? '' : ' no-browser'}${session.isEditorOpen ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}${session.isReviewing ? ' reviewing' : ''}${panels.stage ? ' on-stage' : ''}`}
       style={{ '--editor': session.isReviewing ? 'max-content' : `${panels.height}px` } as CSSProperties}
     >
       <TopBar session={session} state={state} />
@@ -59,6 +60,7 @@ export function App({ session }: { session: Session }) {
       )}
       <Browser session={session} state={state} />
       <Timeline session={session} state={state} />
+      {panels.stage && <Stage session={session} state={state} />}
       <EditorPanel session={session} state={state} />
       <AgentPanel session={session} state={state} />
       <StatusBar session={session} state={state} />
@@ -86,7 +88,8 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
       session.showPanel('editor', true)
       session.showTab(panels.tab === 'notes' ? 'code' : 'notes')
     },
-    Escape: () => session.hasSelection && session.clearSelection(),
+    l: () => session.setPanels({ stage: !panels.stage }),
+    Escape: () => (panels.stage ? session.setPanels({ stage: false }) : session.hasSelection && session.clearSelection()),
     a: () => session.setPanels({ automation: !panels.automation }),
     b: () => session.showPanel('knobs', !panels.knobs),
     r: () => session.reversePicked(),
@@ -208,6 +211,9 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         </div>
       </div>
       <div className="views">
+        <button className="icon" aria-label="现场" aria-pressed={panels.stage} data-hint="现场　看正在响的代码　L" onClick={() => session.setPanels({ stage: !panels.stage })}>
+          <AudioLines size={16} />
+        </button>
         <button
           className="icon"
           aria-label="编辑器"

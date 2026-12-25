@@ -1,8 +1,8 @@
 import { javascript } from '@codemirror/lang-javascript'
 import { undoDepth } from '@codemirror/commands'
-import { Prec, Transaction } from '@codemirror/state'
+import { Prec, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { EditorView, keymap, placeholder } from '@codemirror/view'
+import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { useEffect, useRef } from 'react'
 import type { Span } from './knobs'
@@ -21,7 +21,23 @@ interface Props {
   onCursor?: (at: number) => void
   /** A place to go to. A new object goes there again. */
   show?: Span | null
+  /** The places that are heard right now. It is asked again and again. */
+  lit?: () => [from: number, to: number][]
 }
+
+const light = StateEffect.define<[from: number, to: number][]>()
+const mark = Decoration.mark({ class: 'lit' })
+/** Frames around what is heard. They are gone as soon as the text changes, until somebody says where they are now. */
+const lights = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(shown, { effects, docChanged, newDoc }) {
+    for (const effect of effects) {
+      if (effect.is(light)) return Decoration.set(effect.value.filter(([from, to]) => from < to && to <= newDoc.length).map(([from, to]) => mark.range(from, to)), true)
+    }
+    return docChanged ? Decoration.none : shown
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
 
 export function CodeEditor(props: Props) {
   const host = useRef<HTMLDivElement>(null)
@@ -53,6 +69,7 @@ export function CodeEditor(props: Props) {
         basicSetup,
         placeholder(latest.current.example ?? ''),
         javascript(),
+        lights,
         oneDark,
         EditorView.lineWrapping,
         EditorView.updateListener.of((u) => {
@@ -82,6 +99,24 @@ export function CodeEditor(props: Props) {
     editor.current!.dispatch({ selection: { anchor: props.show.from, head: props.show.to }, scrollIntoView: true })
     editor.current!.focus()
   }, [props.show])
+
+  const isLit = props.lit !== undefined
+  useEffect(() => {
+    if (!isLit) return
+    let known = ''
+    let frame = requestAnimationFrame(function tick() {
+      frame = requestAnimationFrame(tick)
+      const now = latest.current.lit?.() ?? []
+      const key = now.join(' ')
+      if (key === known) return
+      known = key
+      editor.current?.dispatch({ effects: light.of(now) })
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      if (known) editor.current?.dispatch({ effects: light.of([]) })
+    }
+  }, [isLit, props.text])
 
   return <div ref={host} className="editor" />
 }

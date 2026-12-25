@@ -21,7 +21,7 @@ import {
   type Track,
 } from '../shared/song'
 import { flushSync } from 'react-dom'
-import type { Sample } from '../room/protocol'
+import type { RoomEvent, Sample } from '../room/protocol'
 import { guessTempo, soundOf, speedOf, warpOf } from '../shared/warp'
 import { DRUM_RATE, DRUMS } from '../shared/drums'
 import * as api from './api'
@@ -38,6 +38,7 @@ import { Player, type Range } from './player'
 import { Input } from './recorder'
 import { EventReader, Renderer } from './renderer'
 import { Saver, type SaveState } from './saver'
+import { litSpans, placeOf, type Span } from './sounding'
 import { encode24, peakOf, SAMPLE_RATE } from './sound'
 import { delayOfMaster } from './mixer'
 import { NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
@@ -136,6 +137,8 @@ export interface Panels {
   height: number
   metronome: boolean
   /** Whether the timeline shows the automation over the clips. */
+  /** The code of what is heard, instead of the timeline. */
+  stage: boolean
   automation: boolean
   /** Whether the timeline turns the page while the song plays. */
   follow: boolean
@@ -154,6 +157,7 @@ const PANELS: Panels = {
   height: 320,
   metronome: false,
   automation: false,
+  stage: false,
   follow: true,
   grid: 'auto',
   triplets: false,
@@ -213,6 +217,9 @@ export class Session {
   private readonly saver = new Saver((save) => this.update({ save }))
   private readonly renderer = new Renderer()
   private readonly events = new EventReader()
+  /** For looking at the code while it plays. It has a room of its own, so that knobs do not wait for it. */
+  private readonly noteReader = new EventReader()
+  private readonly noted = new Map<string, { of: string; events: RoomEvent[] | null }>()
   /** The newest code of blocks that are to be played live, while the one before it is worked out. */
   private readonly toPerform = new Map<string, string>()
   private isPreparing = false
@@ -280,7 +287,7 @@ export class Session {
         tapped: null,
         exporting: false,
         // Automation is a way of working on one song, not a setting.
-        panels: { ...PANELS, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}'), automation: false },
+        panels: { ...PANELS, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}'), automation: false, stage: false },
         message: null,
         ai: { ...NO_AI, chats },
         save: 'saved',
@@ -1487,6 +1494,35 @@ export class Session {
   showPanel(panel: 'browser' | 'editor' | 'agent' | 'knobs', shown: boolean) {
     if (panel === 'editor') this.update({ editing: true })
     this.setPanels({ [panel]: shown })
+  }
+
+  /** What a block plays, with the places in its code. Undefined until that is known, and if it cannot be. */
+  notesIn(id: string): RoomEvent[] | undefined {
+    const { song } = this.ai
+    const code = this.ai.codeOf(id)
+    const bars = song.blocks[id]?.bars
+    if (code === null || bars === undefined) return
+    const of = `${song.bpm} ${bars} ${code}`
+    const known = this.noted.get(id)
+    if (known?.of === of) return known.events ?? undefined
+    const entry: { of: string; events: RoomEvent[] | null } = { of, events: null }
+    this.noted.set(id, entry)
+    void this.noteReader.read({ code, bpm: song.bpm, bars }).then(
+      (events) => {
+        entry.events = events
+        this.update({})
+      },
+      // The render tells what is wrong with the code.
+      () => {},
+    )
+  }
+
+  /** The places in the code of a block that are heard right now. */
+  litIn(id: string): Span[] {
+    if (!this.player.playing) return []
+    const events = this.notesIn(id)
+    const at = events && placeOf(this.ai.song, blockSrc(id), this.playhead)
+    return typeof at === 'number' ? litSpans(events!, at) : []
   }
 
   get isEditorOpen() {

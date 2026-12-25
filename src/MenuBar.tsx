@@ -111,6 +111,7 @@ function menusFor(session: Session, state: SessionState, onDialog: (name: Dialog
           { label: 'Agent', keys: `${MOD} I`, checked: panels.agent, run: () => session.showPanel('agent', !panels.agent) },
         ],
         [
+          { label: '现场', keys: 'L', checked: panels.stage, run: () => session.setPanels({ stage: !panels.stage }) },
           { label: '自动化', keys: 'A', checked: panels.automation, run: () => session.setPanels({ automation: !panels.automation }) },
           { label: '自动滚屏', checked: panels.follow, run: () => session.setPanels({ follow: !panels.follow }) },
         ],

@@ -1,5 +1,7 @@
 declare module '@strudel/core' {
   export interface Hap {
+    /** Where in the code it comes from, if the code was transpiled. */
+    context?: { locations?: { start: number; end: number }[] }
     whole: { begin: { valueOf(): number }; end: { valueOf(): number } }
     duration: { valueOf(): number }
     value: Record<string, unknown>

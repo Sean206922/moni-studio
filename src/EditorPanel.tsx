@@ -186,6 +186,8 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
               if (here >= 0) setVoice(here)
             }}
             show={shown}
+            // While typed changes are not applied, the places are those of other code.
+            lit={changed ? undefined : () => session.litIn(id)}
           />
         )}
         <KnobPanel session={session} ids={[id]} voice={voice} onVoice={setVoice} onShow={showCode} />

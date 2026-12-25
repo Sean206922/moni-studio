@@ -60,7 +60,7 @@ async function hapsOf({ code, bpm, bars }: RenderRequest): Promise<Hap[]> {
 async function eventsOf(request: RenderRequest): Promise<RoomEvent[]> {
   return (await hapsOf(request)).map((hap) => {
     hap.ensureObjectValue()
-    return { start: hap.whole.begin.valueOf(), bars: hap.duration.valueOf(), value: { ...hap.value } }
+    return { start: hap.whole.begin.valueOf(), bars: hap.duration.valueOf(), value: { ...hap.value }, at: (hap.context?.locations ?? []).map(({ start, end }: { start: number; end: number }) => [start, end]) }
   })
 }
 

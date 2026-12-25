@@ -1,5 +1,5 @@
-import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { app, BrowserWindow, crashReporter, dialog, Menu, nativeTheme, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
@@ -19,6 +19,9 @@ let window: BrowserWindow | null = null
 let isQuitting = false
 
 if (!app.commandLine.hasSwitch('user-data-dir')) keepDataWithSongs()
+
+// What crashed, in a file on this computer. Nothing is sent anywhere.
+crashReporter.start({ uploadToServer: false })
 
 // Songs, sizes and the last saved state belong to one running program.
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -161,9 +164,13 @@ function waitForSaving(own: BrowserWindow) {
 /** If the page crashes, it opens again with the same song and conversation: all of that is on the disk as soon as it happens. */
 function comeBack(own: BrowserWindow) {
   let last = 0
-  own.webContents.on('render-process-gone', (_, { reason }) => {
+  own.webContents.on('render-process-gone', (_, { reason, exitCode }) => {
     if (reason === 'clean-exit' || isQuitting) return
-    console.error(`page gone: ${reason}`)
+    try {
+      appendFileSync(path.join(app.getPath('userData'), 'crashes.log'), `${new Date().toISOString()} ${app.getVersion()} ${reason} ${exitCode}\n`)
+    } catch {
+      // Coming back matters more.
+    }
     const isAgain = Date.now() - last < 30_000
     last = Date.now()
     if (isAgain && dialog.showMessageBoxSync(own, { type: 'error', message: '页面又停止了', detail: '歌曲已保存。', buttons: ['重新打开', '退出'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return own.destroy()

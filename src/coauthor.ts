@@ -913,6 +913,19 @@ export class Coauthor {
     if (proposal) this.update({ proposal: { ...proposal, looking: id } })
   }
 
+  /** The song as it is heard now, with the drafts or without. */
+  get song(): Song {
+    const { song } = this.session.state
+    return this.state.proposal?.hearing === 'after' ? this.withDraft(song) : song
+  }
+
+  /** The code that is heard for a block. */
+  codeOf(id: string): string | null {
+    const { proposal } = this.state
+    const draft = proposal?.hearing === 'after' ? proposal.drafts.find((d) => d.id === id) : undefined
+    return draft?.block.recipe.code ?? this.session.state.blocks[id]?.code ?? null
+  }
+
   get sections(): Section[] {
     const { proposal } = this.state
     return proposal ? sectionsOf(this.withDraft(this.session.state.song), proposal) : []
