@@ -256,6 +256,9 @@ function Tempo({ bpm, onChange }: { bpm: number; onChange: (bpm: number) => void
   )
 }
 
+/** Even the same text again makes the browser lay out and paint the whole page. */
+const show = (element: Element, text: string) => element.textContent === text || (element.textContent = text)
+
 function Position({ session }: { session: Session }) {
   const bars = useRef<HTMLOutputElement>(null)
   const time = useRef<HTMLElement>(null)
@@ -263,9 +266,9 @@ function Position({ session }: { session: Session }) {
     let frame = requestAnimationFrame(function tick() {
       session.stopAtEnd()
       const sixteenths = Math.floor((session.playhead - 1) * 16 + 1e-6)
-      bars.current!.textContent = `${Math.floor(sixteenths / 16) + 1}.${(Math.floor(sixteenths / 4) % 4) + 1}.${(sixteenths % 4) + 1}`
+      show(bars.current!, `${Math.floor(sixteenths / 16) + 1}.${(Math.floor(sixteenths / 4) % 4) + 1}.${(sixteenths % 4) + 1}`)
       const seconds = (session.playhead - 1) * secondsPerBar(session.state.song.bpm) + 1e-6
-      time.current!.textContent = `${Math.floor(seconds / 60)}:${(Math.floor((seconds % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`
+      show(time.current!, `${Math.floor(seconds / 60)}:${(Math.floor((seconds % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`)
       frame = requestAnimationFrame(tick)
     })
     return () => cancelAnimationFrame(frame)

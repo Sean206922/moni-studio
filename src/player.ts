@@ -32,6 +32,8 @@ export interface Pass {
 export interface StandIn {
   src: string
   sound: AudioBuffer
+  /** On top of the gain of the clip. */
+  gain: number
 }
 
 type Which = (x: { track: string; src: string }) => boolean
@@ -46,7 +48,7 @@ export class Player {
   private paused = 0
   private loop: Range | null = null
   private timer?: ReturnType<typeof setInterval>
-  private standIns = new Map<string, AudioBuffer>()
+  private standIns = new Map<string, StandIn>()
   /** A sound from the browser that is being listened to on its own. */
   private audition: { src: string; source: AudioBufferSourceNode } | null = null
   playing = false
@@ -163,12 +165,12 @@ export class Player {
 
   setStandIns(standIns: StandIn[]) {
     const srcs = new Set([...this.standIns.keys(), ...standIns.map(({ src }) => src)])
-    this.standIns = new Map(standIns.map(({ src, sound }) => [src, sound]))
+    this.standIns = new Map(standIns.map((standIn) => [standIn.src, standIn]))
     if (srcs.size > 0) this.recue(({ src }) => srcs.has(src))
   }
 
   /** What `src` sounds like right now. */
-  heard = (src: string) => this.standIns.get(src) ?? this.sounds.get(src) ?? closest(this.sounds, src)
+  heard = (src: string) => this.standIns.get(src)?.sound ?? this.sounds.get(src) ?? closest(this.sounds, src)
 
   /** A short tone, to hear which note it is. */
   async tone(midi: number) {
@@ -270,7 +272,8 @@ export class Player {
       const isLive = this.isLive(cue.src) && cue.reverse === undefined
       const sound = isLive ? silence(this.context, this.length(cue.src)!) : this.heard(cue.src)
       if (!sound) continue
-      const voice = startVoice(this.context, cue, sound, track, this.mixer.input(track), at + late)
+      const gain = (cue.gain ?? 1) * (this.standIns.get(cue.src)?.gain ?? 1)
+      const voice = startVoice(this.context, { ...cue, gain }, sound, track, this.mixer.input(track), at + late)
       this.voices.add(voice)
       if (isLive) this.live.perform(voice, cue.src, voice.startsAt - cue.offset, secondsPerBar(this.song.bpm))
       voice.source.onended = () => {

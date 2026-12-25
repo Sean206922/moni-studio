@@ -31,7 +31,7 @@ ${TREATMENT}
 - 最后一句话里带上哪几块没有动。
 
 范围是整首歌时：
-- <selected_block> 是歌里全部的代码。只改用户说到的，别的不要动。改已有的块用 block 说明是哪一块。
+- 歌里的代码在 <selected_block> 里。代码多的时候 <selected_blocks> 只列出名字，要改的块先用 read_block 读。只改用户说到的，别的不要动。改已有的块用 block 说明是哪一块。
 - 也可以新写片段：try_draft 不写 block，写 name、track、startBar 和 bars。track 写已有轨道的名字，没有这个名字就会新建一条。同一个 name 再交一次，就换掉上一次的。
 - 需要几层声音时，每一层各写一个片段，放在各自的轨道上。空歌也从这里开始。
 

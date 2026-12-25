@@ -29,6 +29,8 @@ import { effectsIn, NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
 const HEADS = 230
 const AXIS = 56
 const ROW = 77
+/** Clips are drawn anew when the view has moved this far. */
+const PAGE = 400
 const MASTER_ROW = 74
 const EDGE = 7
 const ZOOM_STEP = 1.4
@@ -80,6 +82,12 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const pickedSrcs = new Set(song.tracks.flatMap((t) => t.clips.filter((c) => picked.includes(c.id)).map((c) => c.src)))
   const bars = Math.max(32, Math.ceil(songBars(song)) + 8, Math.ceil(innerWidth / zoom))
   const width = bars * zoom
+  const [seen, setSeen] = useState({ x: 0, y: 0 })
+  /** In sight, or nearly. */
+  const isNear = (row: number, { startBar, bars }: Clip) => {
+    const [left, top] = [(startBar - 1) * zoom, AXIS + row * ROW]
+    return left < seen.x + innerWidth + PAGE && left + bars * zoom > seen.x - PAGE && top < seen.y + innerHeight && top + ROW > seen.y - PAGE
+  }
 
   useEffect(() => {
     let last = session.playhead
@@ -379,6 +387,10 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   return (
     <main
       ref={scroller}
+      onScroll={({ currentTarget: { scrollLeft, scrollTop } }) => {
+        const [x, y] = [scrollLeft, scrollTop].map((at) => Math.floor(at / PAGE) * PAGE) as [number, number]
+        if (x !== seen.x || y !== seen.y) setSeen({ x, y })
+      }}
       className={`timeline${dropping ? ' dropping' : ''}${state.panels.automation ? ' automating' : ''}`}
       style={{ '--bar': `${zoom < 12 ? 4 * zoom : zoom}px`, '--step': `${step}px`, '--heads': `${HEADS}px` } as CSSProperties}
       onDragOver={(e) => {
@@ -442,6 +454,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
                 <ClipView
                   key={clip.id}
                   draft={isDraft(clip.src)}
+                  near={isNear(i, clip)}
+                  long={(clip.startBar - 1) * zoom < seen.x + PAGE}
                   clip={clip}
                   track={i}
                   song={song}

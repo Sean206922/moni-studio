@@ -4,6 +4,9 @@ import { toFile } from './treatment'
 
 export type Outcome = '接受了' | '拒绝了' | '没有接受，要求接着这份草稿改' | '还没有决定，草稿已经算在下面的内容里'
 
+/** How much code goes along unasked, in characters. The rest is only listed, and can be read. */
+const MAX_CODE = 6000
+
 /** Numbers that catch mistakes. They say nothing about whether it sounds good. */
 export function report({ lufs, peakDb, silentBars }: Measurement) {
   const silence = silentBars.length > 0 ? `第 ${silentBars.join('、')} 小节没有声音` : '每个小节都有声音'
@@ -50,6 +53,9 @@ export function brief({ song, audio, isSong, startBar, bars, blocks, track, isTr
     const lufs = loudnessOf(id)
     return lufs === undefined || lufs === -Infinity ? '' : ` loudness="${lufs.toFixed(1)} LUFS"`
   }
+  const fits = (codes: string[]) => codes.reduce((sum, code) => sum + code.length, 0) <= MAX_CODE
+  const isShown = fits(blocks.map(({ code }) => code))
+  const areOthersShown = fits(others.map(codeOf))
   // The ids and colors only matter to the program.
   const forReading = (key: string, value: unknown) => (key === 'id' || key === 'color' ? undefined : value)
   return [
@@ -57,14 +63,15 @@ export function brief({ song, audio, isSong, startBar, bars, blocks, track, isTr
     `<song.json>\n${JSON.stringify(toFile(song), forReading)}\n</song.json>`,
     audio.length > 0 && `<audio>${audio.join('、')}</audio>`,
     isSong && '<whole_song />',
-    ...others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`),
+    ...(areOthersShown ? others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`) : [`<blocks note="同一时段，代码用 read_block 读">\n${others.map((id) => `<block id="${id}"${loud(id)} />`).join('\n')}\n</blocks>`]),
+    !isShown && `<selected_blocks note="代码用 read_block 读">\n${blocks.map(({ id, bars, error }) => `<block id="${id}" bars="${bars}"${loud(id)}${error ? ` error="${error}"` : ''} />`).join('\n')}\n</selected_blocks>`,
     blocks.length === 0 && isTrack && `<selected_track name="${track}" />\n用户选中的是整条轨道。改它的效果用 change_track，需要新片段时才用 try_draft，放在下面这个位置。`,
     blocks.length === 0 && track !== undefined && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
     ...blocks.flatMap(({ id, bars, code, lines, like, error }) => [
-      `<selected_block id="${id}" bars="${bars}">\n${code}\n</selected_block>`,
+      isShown && `<selected_block id="${id}" bars="${bars}">\n${code}\n</selected_block>`,
       lines && `用户指着第 ${lines.from} 到 ${lines.to} 行：\n${code.split('\n').slice(lines.from - 1, lines.to).join('\n')}`,
-      like && `这一块现在的声音：${report(like)}`,
-      error && `这一块现在渲染报错：${error}`,
+      isShown && like && `这一块现在的声音：${report(like)}`,
+      isShown && error && `这一块现在渲染报错：${error}`,
     ]),
     request !== undefined && `<request>\n${request}\n</request>`,
   ]

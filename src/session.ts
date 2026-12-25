@@ -31,6 +31,7 @@ import { Coauthor, NO_AI, type AiState } from './coauthor'
 import { exportSong, type ExportOptions } from './exporter'
 import { clearAll, turnAll, type KnobName, type Part } from './knobs'
 import { clipNotes, isLoose, piecesOf, readMidi, toMidi, writeMidi, type MidiNote } from './midi'
+import { measured } from './measuring'
 import { mixdown } from './mixdown'
 import { midiOf } from './notes'
 import { Player, type Range } from './player'
@@ -1467,6 +1468,9 @@ export class Session {
     // While a knob is turned, what it does is heard, and not a render from before.
     if (id && this.held?.clean.includes(id)) return
     if (id) this.toPerform.delete(id)
+    // The agent asks for the loudness of the whole song later on.
+    const { song } = this.state
+    if (id && song.blocks[id]) void measured(sound, song.blocks[id].bars, secondsPerBar(song.bpm))
     this.player.replace(src)
   }
 

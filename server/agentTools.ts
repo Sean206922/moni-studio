@@ -7,7 +7,7 @@ import { GUIDE } from './guide'
 const track = z.string().describe('轨道的名字。同名的轨道写成 鼓:1、鼓:2')
 const TOOLS = {
   get_song: {
-    description: '读当前打开的歌：song.json、用户选中的地方、那段代码和同一时段其他代码块的代码。有待决定的草稿时，也会说明。',
+    description: '读当前打开的歌：song.json、用户选中的地方、那里和同一时段的代码块。代码多的时候只列出代码块。有待决定的草稿时，也会说明。',
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
   },

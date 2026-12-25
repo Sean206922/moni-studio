@@ -210,7 +210,7 @@ button { border: 0; background: none; cursor: pointer; }
 .add-here button:last-child::before { content: ''; width: 1px; height: 16px; margin: 0 9px 0 -14px; background: #55565b; }
 .clip-title { display: block; padding: 1px 7px; font-size: 11px; line-height: 16px; background: var(--hue); color: #fff; white-space: nowrap; }
 /* The name of a long clip stays in sight while its start is scrolled away. */
-.clip-title span { position: sticky; left: calc(var(--heads) + 7px); }
+.clip-title.long span { position: sticky; left: calc(var(--heads) + 7px); }
 .clip-title em { margin-left: 8px; padding: 0 5px; border-radius: 3px; background: #0005; font-style: normal; }
 .clip-title small { margin-left: 6px; font-size: 10px; opacity: 0.85; font-variant-numeric: tabular-nums; }
 .clip-title small svg { vertical-align: -2px; }

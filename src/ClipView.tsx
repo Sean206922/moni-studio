@@ -24,13 +24,17 @@ interface Props {
   related: boolean
   /** Not in the project yet, so there is nothing to do with it. */
   draft: boolean
+  /** Out of sight, a clip is only a box with a name. With all of them drawn, the browser needs seconds for a long song. */
+  near: boolean
+  /** Its start can be scrolled away while it is in sight. */
+  long: boolean
   onGrab: (e: PointerEvent<HTMLElement>) => void
   onSelect: () => void
   onOpen: () => void
   onMenu: (e: MouseEvent) => void
 }
 
-export function ClipView({ clip, track, song, session, state, selected, related, draft, onGrab, onSelect, onOpen, onMenu }: Props) {
+export function ClipView({ clip, track, song, session, state, selected, related, draft, near, long, onGrab, onSelect, onOpen, onMenu }: Props) {
   const { zoom } = state
   const id = blockIdOf(clip.src)
   const block = (id && state.blocks[id]) || null
@@ -61,32 +65,38 @@ export function ClipView({ clip, track, song, session, state, selected, related,
       onDoubleClick={onOpen}
       onContextMenu={onMenu}
     >
-      <span className="clip-title">
-        <span>
-          {clip.name ?? id ?? audioNameOf(clip.src)}
-          {uses.length > 1 && (
-            <small>
-              <Link2 size={11} /> {uses.findIndex((c) => c.id === clip.id) + 1}/{uses.length}
-            </small>
-          )}
-          {clip.reverse && <small>倒放</small>}
-          {!!clip.pitch && <small>{showPitch(clip.pitch)}</small>}
-          {(label || unsaved || isTried) && <em>{isTried ? '草稿' : unsaved ? '未应用' : label}</em>}
-        </span>
-      </span>
-      <Waveform
-        sound={sound && clip.reverse ? reversed(sound, loopBars && loopBars * secondsPerBar(song.bpm)) : sound}
-        pixelsPerSecond={zoom / secondsPerBar(song.bpm) / speed}
-        loopPixels={loopBars && loopBars * zoom}
-        skipPixels={(clip.offset ?? 0) * zoom}
-        width={width}
-        gain={clip.gain}
-        fadeIn={fadeIn}
-        fadeOut={fadeOut}
-      />
-      {fadeIn > 0 && <Fade width={fadeIn} side="in" />}
-      {fadeOut > 0 && <Fade width={fadeOut} side="out" />}
-      {!draft && width > ROOM_FOR_HANDLES && (
+      {near ? (
+        <>
+          <span className={long ? 'clip-title long' : 'clip-title'}>
+            <span>
+              {clip.name ?? id ?? audioNameOf(clip.src)}
+              {uses.length > 1 && (
+                <small>
+                  <Link2 size={11} /> {uses.findIndex((c) => c.id === clip.id) + 1}/{uses.length}
+                </small>
+              )}
+              {clip.reverse && <small>倒放</small>}
+              {!!clip.pitch && <small>{showPitch(clip.pitch)}</small>}
+              {(label || unsaved || isTried) && <em>{isTried ? '草稿' : unsaved ? '未应用' : label}</em>}
+            </span>
+          </span>
+          <Waveform
+            sound={sound && clip.reverse ? reversed(sound, loopBars && loopBars * secondsPerBar(song.bpm)) : sound}
+            pixelsPerSecond={zoom / secondsPerBar(song.bpm) / speed}
+            loopPixels={loopBars && loopBars * zoom}
+            skipPixels={(clip.offset ?? 0) * zoom}
+            width={width}
+            gain={clip.gain}
+            fadeIn={fadeIn}
+            fadeOut={fadeOut}
+          />
+          {fadeIn > 0 && <Fade width={fadeIn} side="in" />}
+          {fadeOut > 0 && <Fade width={fadeOut} side="out" />}
+        </>
+      ) : (
+        <span className="clip-title">{clip.name ?? id ?? audioNameOf(clip.src)}</span>
+      )}
+      {near && !draft && width > ROOM_FOR_HANDLES && (
         <>
           <i className="fade-handle" data-fade="fadeIn" data-hint="淡入　拖动　Alt 忽略网格" style={{ left: Math.min(width - 9, fadeIn) }} />
           <i className="fade-handle" data-fade="fadeOut" data-hint="淡出　拖动　Alt 忽略网格" style={{ right: Math.min(width - 9, fadeOut) }} />
