@@ -16,6 +16,9 @@ const firstPort = Number(process.env.PORT ?? 4600)
 // Started from inside Claude Code, this would inherit the access of that session, which is not meant for it.
 if (process.env.CLAUDECODE) for (const name of Object.keys(process.env)) if (/^ANTHROPIC_/i.test(name)) delete process.env[name]
 
+/** The window that started this, in the desktop program. */
+const client = (process as { parentPort?: { postMessage: (message: unknown) => void; on: (event: 'message', heard: () => void) => void } }).parentPort
+
 try {
   const library = await Library.open({
     folder: args.find((a) => !a.startsWith('--')),
@@ -34,8 +37,11 @@ try {
     void announce(port, agentToken).catch(() => console.error('外部 Agent 无法连接：没有写入 agent.json'))
     console.log(`工程：${library.current.dir}\n打开：${url}\n关掉这个窗口就会停止。`)
     if (!args.includes('--no-open')) openBrowser(url)
+    client?.postMessage({ url })
   })
   server.listen(port, '127.0.0.1')
+  // It only ever says that it is time to stop.
+  client?.on('message', () => void library.settled().then(() => process.exit()))
 } catch (e) {
   console.error((e as Error).message)
   process.exitCode = 1

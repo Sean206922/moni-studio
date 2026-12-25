@@ -6,6 +6,16 @@
 
 ## 运行
 
+### Windows 客户端
+
+运行 `music-ide-<版本>-安装.exe`，装好后从桌面或开始菜单打开。不需要 Node.js 和浏览器，写代码、编排、播放、录音、导出都不用联网，只有 Agent 需要。安装包没有代码签名，Windows 可能提示“未知发布者”。
+
+歌曲还在 `音乐/music-ide` 里，和浏览器版是同一批，卸载不会删除。不要在两边同时打开，后保存的会覆盖先保存的。
+
+自己打包：在 Windows 上 `npm install`，再 `npm run package`，安装包在 `release` 里。`npm run desktop` 直接运行，不打包。
+
+### 浏览器版
+
 需要 [Node.js](https://nodejs.org) 20 或更新的版本，以及 Chrome 或 Edge。
 
 - **Windows：** 双击 `start.bat`，打开一首空白歌曲。把自己的工程文件夹拖到 `start.bat` 上，就打开那个工程。拖一个空文件夹上去，会新建一首歌。
@@ -229,6 +239,7 @@ audio/vocal.wav    导入和录下的音频
 | 目录 | 作用 |
 | --- | --- |
 | `shared/` | `song.json` 的格式和检查，带代码的 WAV |
+| `desktop/` | Windows 客户端：Electron 窗口，里面跑的是同一个本机服务和同一套页面。关窗前等改动写完 |
 | `server/` | 本机小服务：读写工程文件，保管密钥，把请求转给 AI。只有这台电脑能访问。换一家模型只要改 `ai.ts`，后台运行 Claude Code 的是 `claudeCode.ts`。MCP 接口在 `mcp.ts`，经过 `bridge.ts` 交给打开着的页面 |
 | `room/` | 渲染间：隔离的隐藏页面，代码进，WAV 出。每个用自己的域名 `room-数字.localhost`，一个卡死不影响下一个 |
 | `src/` | 界面、播放器和 AI 的草稿流程，播放器平时只播 WAV，代码刚改过的块在渲染好之前由合成器实时演奏。播放和导出共用 `mixer.ts`。旋钮怎么读写代码在 `knobs.ts`，轨道和片段的代码在 `treatment.ts`，轨道效果的声音在 `trackEffects.ts`，压缩器和限制器在 `dynamics.worklet.ts`，拧旋钮时的实时演奏在 `live.ts`，录音在 `recorder.ts`，变调和变速在 `warp.ts` |

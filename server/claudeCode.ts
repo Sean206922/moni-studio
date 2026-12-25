@@ -131,6 +131,8 @@ export class ClaudeCode {
     const env = Object.fromEntries(Object.entries(this.env).filter(([name]) => !/^ANTHROPIC_(API_KEY|AUTH_TOKEN)$/i.test(name) && !(isInside && /^(CLAUDE|ANTHROPIC_)/i.test(name))))
     return {
       ...env,
+      // In the desktop program, what runs a script is not Node but Electron, which has to be told to act like it.
+      ...(process.versions.electron && { ELECTRON_RUN_AS_NODE: '1' }),
       // All tools are in sight from the start. There are only a few.
       ENABLE_TOOL_SEARCH: 'false',
       // The way to this app must not lead through a proxy.
@@ -143,7 +145,7 @@ export class ClaudeCode {
     const isWindows = process.platform === 'win32'
     const home = this.env.USERPROFILE ?? this.env.HOME ?? homedir()
     const places = (this.env.PATH ?? this.env.Path ?? '').split(path.delimiter).filter(Boolean)
-    for (const place of [...places, path.join(home, '.local', 'bin')]) {
+    for (const place of [...places, path.join(home, '.local', 'bin'), ...(this.env.APPDATA ? [path.join(this.env.APPDATA, 'npm')] : [])]) {
       const file = path.join(place, isWindows ? 'claude.exe' : 'claude')
       if (await isFile(file)) return { file, args: [] }
       if (!isWindows || !(await isFile(path.join(place, 'claude.cmd')))) continue

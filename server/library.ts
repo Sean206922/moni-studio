@@ -104,6 +104,11 @@ export class Library {
     this.use(copy)
   }
 
+  /** When everything that pages have sent is on the disk. */
+  async settled() {
+    await Promise.all([...this.projects].map((project) => project.settled()))
+  }
+
   private async freeDir(wanted: string) {
     const name = wanted.trim().replace(/\s+/g, ' ')
     // The same letters as in file names of blocks, plus spaces: safe on every system.

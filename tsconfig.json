@@ -12,5 +12,5 @@
     "noEmit": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["shared", "server", "src", "room", "test"]
+  "include": ["shared", "server", "src", "room", "test", "desktop"]
 }

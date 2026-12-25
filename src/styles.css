@@ -42,6 +42,11 @@ button { border: 0; background: none; cursor: pointer; }
 .top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .top h1 { margin: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top h1 { min-width: 0; }
+/* The song's name has room before the transport is in the middle. */
+@media (min-width: 1100px) {
+  .top { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); }
+  .top h1 { max-width: clamp(72px, 100vw - 1040px, 260px); }
+}
 .transport, .views { display: flex; align-items: center; gap: 4px; }
 .views { justify-content: flex-end; }
 .views.start { justify-content: flex-start; min-width: 0; gap: 8px; }

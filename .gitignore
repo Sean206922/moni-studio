@@ -3,3 +3,4 @@ dist/
 *.log
 # Conversations with the agent stay with whoever had them.
 chats/
+release/

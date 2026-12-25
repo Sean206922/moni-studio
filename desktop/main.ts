@@ -1,0 +1,182 @@
+import { app, BrowserWindow, dialog, Menu, nativeTheme, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { AGENT_FILE } from '../server/agentFile'
+
+/** The program as a window of its own. The same service and the same pages as in the browser, so there is one kind of song. */
+const here = path.dirname(fileURLToPath(import.meta.url))
+/** The page keeps its panel sizes and the chosen model per address, so the port should stay the same. The browser version starts at 4600. */
+const PORT = 4650
+/** In milliseconds, how long closing waits for the disk before it asks or gives up. */
+const SAVE_TIME = 3000
+
+let service: UtilityProcess | null = null
+let window: BrowserWindow | null = null
+let isQuitting = false
+
+// Songs, sizes and the last saved state belong to one running program.
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore()
+    window?.focus()
+  })
+  app.on('window-all-closed', () => app.quit())
+  app.on('will-quit', (e) => {
+    if (!service) return
+    e.preventDefault()
+    void stopService().then(() => app.quit())
+  })
+  void app.whenReady().then(start)
+}
+
+async function start() {
+  nativeTheme.themeSource = 'dark'
+  // The page has its own menus and keys. Those of Electron would take Ctrl+R, Ctrl+M and Ctrl+W away from it.
+  if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
+  if ((await isOpenInBrowser()) && !goesOnAnyway()) return app.quit()
+  try {
+    const url = await startService(PORT)
+    guard(new URL(url).origin)
+    open(url)
+  } catch (e) {
+    dialog.showErrorBox('music-ide 没有启动', (e as Error).message)
+    app.quit()
+  }
+}
+
+/** Resolves with the address of the page. */
+function startService(port: number) {
+  return new Promise<string>((resolve, reject) => {
+    const child = utilityProcess.fork(path.join(here, 'main.js'), ['--no-open'], { stdio: 'pipe', serviceName: 'music-ide', env: { ...process.env, PORT: String(port) } })
+    let problems = ''
+    child.stderr?.on('data', (text) => (problems = `${problems}${text}`.slice(-2000)))
+    child.stdout?.resume()
+    let started = 0
+    child.on('message', ({ url }: { url: string }) => {
+      started = Date.now()
+      resolve(url)
+    })
+    child.on('exit', () => {
+      service = null
+      if (!started) return reject(new Error(problems.trim() || '本地服务没有启动'))
+      if (isQuitting) return
+      // The page goes on trying to save, and its token is still good after a restart.
+      if (Date.now() - started > 10_000) void startService(Number(new URL(window!.webContents.getURL()).port)).catch(() => {})
+      else dialog.showErrorBox('music-ide 的本地服务停止了', `${problems.trim()}\n\n请重新打开软件。`)
+    })
+    service = child
+  })
+}
+
+/** The service finishes what it is writing first. */
+async function stopService() {
+  isQuitting = true
+  const child = service!
+  const gone = new Promise<void>((done) => child.once('exit', () => done()))
+  child.postMessage('stop')
+  await Promise.race([gone, setTimeout(SAVE_TIME)])
+  child.kill()
+  service = null
+}
+
+/** The page runs in the sandbox of the browser and gets nothing of Node. Only it may use the microphone. */
+function guard(origin: string) {
+  const isOurs = (url: string | undefined) => !!url && URL.canParse(url) && new URL(url).origin === origin
+  const allowed = ['media', 'clipboard-sanitized-write', 'clipboard-read', 'fullscreen']
+  session.defaultSession.setPermissionRequestHandler((_, permission, answer, details) => answer(allowed.includes(permission) && isOurs(details.requestingUrl)))
+  session.defaultSession.setPermissionCheckHandler((_, permission, requestingOrigin) => allowed.includes(permission) && isOurs(requestingOrigin))
+  app.on('web-contents-created', (_, contents) => {
+    contents.on('will-navigate', (e) => !isOurs(e.url) && e.preventDefault())
+    contents.on('will-attach-webview', (e) => e.preventDefault())
+    contents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('https://')) void shell.openExternal(url)
+      return { action: 'deny' }
+    })
+  })
+}
+
+function open(url: string) {
+  const { isMaximized, ...bounds } = lastWindow()
+  const own = (window = new BrowserWindow({
+    ...bounds,
+    minWidth: 1100,
+    minHeight: 600,
+    show: false,
+    title: 'music-ide',
+    backgroundColor: '#16181c',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      // It renders and plays on while another window is in front.
+      backgroundThrottling: false,
+    },
+  }))
+  own.once('ready-to-show', () => {
+    if (isMaximized) own.maximize()
+    own.show()
+  })
+  own.webContents.on('before-input-event', (e, { type, key }) => {
+    if (type !== 'keyDown' || key !== 'F11') return
+    own.setFullScreen(!own.isFullScreen())
+    e.preventDefault()
+  })
+  own.on('close', () => rememberWindow(own))
+  own.on('closed', () => (window = null))
+  waitForSaving(own)
+  void own.loadURL(url)
+}
+
+/** The page holds on while something is not saved. In a browser that asks right away. Here it first gets the time that saving takes. */
+function waitForSaving(own: BrowserWindow) {
+  let since = 0
+  own.webContents.on('will-prevent-unload', (e) => {
+    since ||= Date.now()
+    if (Date.now() - since < SAVE_TIME) return void setTimeout(200).then(() => !own.isDestroyed() && own.close())
+    since = 0
+    const answer = dialog.showMessageBoxSync(own, { type: 'warning', message: '还有没完成的内容', detail: '可能是没保存的修改、没应用的代码、正在录的音，或正在工作的 Agent。现在关闭会丢失它们。', buttons: ['取消', '仍然关闭'], defaultId: 0, cancelId: 0, noLink: true })
+    if (answer === 1) e.preventDefault()
+    else isQuitting = false
+  })
+}
+
+/** Two programs with the same song open would write over each other. */
+async function isOpenInBrowser() {
+  try {
+    const { port } = JSON.parse(await readFile(AGENT_FILE, 'utf8')) as { port: number }
+    const page = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) })
+    return (await page.text()).includes('<title>music-ide</title>')
+  } catch {
+    return false
+  }
+}
+
+function goesOnAnyway() {
+  return dialog.showMessageBoxSync({ type: 'warning', message: '浏览器版还在运行', detail: '两边同时打开同一首歌，后保存的会覆盖先保存的。请先关掉浏览器版。', buttons: ['退出', '仍然打开'], defaultId: 0, cancelId: 0, noLink: true }) === 1
+}
+
+const windowFile = () => path.join(app.getPath('userData'), 'window.json')
+
+function lastWindow(): { width: number; height: number; x?: number; y?: number; isMaximized: boolean } {
+  try {
+    const last = JSON.parse(readFileSync(windowFile(), 'utf8'))
+    const { x, y, width, height } = screen.getDisplayMatching(last).workArea
+    // The screen it was on may be gone.
+    if (last.x < x + width - 100 && last.x + last.width > x + 100 && last.y >= y - 10 && last.y < y + height - 100) return last
+  } catch {
+    // The first start.
+  }
+  return { width: 1440, height: 900, isMaximized: true }
+}
+
+function rememberWindow(own: BrowserWindow) {
+  try {
+    writeFileSync(windowFile(), JSON.stringify({ ...own.getNormalBounds(), isMaximized: own.isMaximized() }))
+  } catch {
+    // Then it opens in the usual size.
+  }
+}

@@ -1,14 +1,19 @@
 {
   "name": "music-ide",
-  "version": "1.7.0",
+  "version": "1.8.0",
+  "description": "music-ide",
+  "author": "music-ide",
+  "main": "dist/server/desktop.js",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "build": "tsc --noEmit && vite build && vite build --ssr",
     "start": "node dist/server/main.js",
+    "desktop": "electron .",
+    "package": "npm run build && electron-builder --win --x64 --publish never",
     "test": "vitest run",
-    "test:e2e": "node test/blank.mjs && node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/agent.mjs && node test/chats.mjs && node test/review.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs && node test/mix.mjs && node test/arranging.mjs && node test/roll.mjs && node test/rides.mjs && node test/warp.mjs && node test/record.mjs && node test/outside.mjs && node test/live.mjs"
+    "test:e2e": "node test/blank.mjs && node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/agent.mjs && node test/chats.mjs && node test/review.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs && node test/mix.mjs && node test/arranging.mjs && node test/roll.mjs && node test/rides.mjs && node test/warp.mjs && node test/record.mjs && node test/outside.mjs && node test/live.mjs && node test/desktop.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
@@ -39,9 +44,43 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "io.github.sean206922.music-ide",
+    "productName": "music-ide",
+    "asar": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "desktop"
+    },
+    "files": [
+      "dist/**",
+      "package.json",
+      "LICENSE",
+      "!node_modules/**"
+    ],
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "desktop/icon.png",
+      "artifactName": "music-ide-${version}-安装.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "language": "2052"
+    }
   }
 }
