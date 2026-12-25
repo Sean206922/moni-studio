@@ -23,6 +23,8 @@ button { border: 0; background: none; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--head); outline-offset: 1px; }
 
 .app { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) min(var(--editor), 60vh) auto; grid-template-columns: var(--browser) minmax(0, 1fr) var(--agent); --browser: 200px; --agent: 320px; }
+.app.reviewing:not(.no-code) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.app.reviewing .divider { display: none; }
 .app.no-code { grid-template-rows: auto minmax(0, 1fr) 0 auto; }
 .app.no-ai { --agent: 0px; }
 .app.no-browser { --browser: 0px; }
@@ -108,6 +110,13 @@ button { border: 0; background: none; cursor: pointer; }
 .corner .grid-choice { flex: 1; height: 28px; border-radius: 4px; font-size: 12px; white-space: nowrap; }
 .corner .icon[aria-pressed='false'] { color: #77787b; }
 .time-axis { z-index: 3; }
+.reviewing > .grid > .corner, .reviewing .time-axis { height: 78px; }
+.review-strip { position: relative; height: 22px; background: #2d3a43; overflow: hidden; }
+.review-strip button { position: absolute; top: 2px; height: 18px; padding: 0 7px; border-radius: 3px; background: #6f8896; color: #101214; font-size: 11px; line-height: 18px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.review-strip button:hover { background: #8ba6b5; }
+.review-strip button[aria-pressed='true'] { background: var(--head); }
+/* Only what is new or different stands out. */
+.timeline.reviewing .clip:not(.changed) { opacity: 0.35; }
 .marker-strip { position: relative; height: 16px; background: var(--panel); overflow: hidden; border-bottom: 1px solid var(--line); }
 .marker { position: absolute; top: 0; height: 15px; padding: 0 6px 0 5px; border-left: 2px solid var(--head); background: #44454b; font-size: 11px; line-height: 15px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: none; }
 .marker:hover { background: #55565b; }
@@ -197,7 +206,7 @@ button { border: 0; background: none; cursor: pointer; }
 .clip:hover { background: color-mix(in srgb, var(--hue) 50%, var(--page)); }
 .clip[aria-pressed='true'] { background: color-mix(in srgb, var(--hue) 62%, var(--page)); outline: 2px solid var(--head); outline-offset: -2px; }
 /* Dashed: a place, or something that is not in the project yet. */
-.clip.draft { cursor: default; outline: 2px dashed var(--head); outline-offset: -2px; }
+.clip.draft { cursor: pointer; outline: 2px dashed var(--head); outline-offset: -2px; }
 .take { position: absolute; top: 3px; bottom: 3px; min-width: 2px; border-radius: 4px; background: #c4412f99; pointer-events: none; z-index: 1; }
 .spot { position: absolute; top: 3px; bottom: 3px; border: 1px solid var(--head); border-radius: 4px; background: #ebe7dc1c; pointer-events: none; }
 .area { position: absolute; z-index: 2; border-radius: 4px; background: #ebe7dc24; box-shadow: inset 0 0 0 1px var(--head); pointer-events: none; }
@@ -273,8 +282,14 @@ button { border: 0; background: none; cursor: pointer; }
 .ab.tabs { flex: none; grid-template-columns: repeat(4, 52px); }
 .ab.tabs button { padding: 4px 0; }
 .tabs + strong, .tabs + .name { margin-left: 4px; }
-.draft-files { display: flex; justify-content: space-between; gap: 12px; padding: 4px 12px 6px; }
-.draft-files .chips { margin: 0; }
+.draft-rows { display: flex; flex-wrap: wrap; gap: 6px; max-height: 68px; overflow: auto; padding: 7px 12px; }
+.draft-rows .chip { display: flex; border-radius: 4px; background: var(--raised); font-size: 12px; }
+.draft-rows .chip button:first-child { padding: 3px 4px 3px 9px; border-radius: 4px 0 0 4px; }
+.draft-rows .chip button[aria-pressed='true'] { color: var(--head); }
+.draft-rows small { margin-left: 6px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.draft-rows .icon { min-width: 24px; height: 24px; color: var(--quiet); }
+.draft-of { display: flex; align-items: center; gap: 8px; padding: 0 6px 2px 12px; font-size: 12px; }
+.draft-of span { color: var(--quiet); }
 .push { margin-left: auto; }
 .code-bar { display: flex; align-items: center; gap: 14px; padding: 6px 12px; }
 .code-bar select, .roll-bar select { padding: 2px 4px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; }

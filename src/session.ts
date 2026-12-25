@@ -1490,6 +1490,17 @@ export class Session {
     return panels.editor && (editing || ai.proposal !== null)
   }
 
+  /** Many drafts wait, and no code is shown. The editor needs little room then. */
+  get isReviewing() {
+    const { proposal } = this.state.ai
+    return proposal !== null && proposal.drafts.length + proposal.edits.length > 1 && !this.shownChange
+  }
+
+  private get shownChange() {
+    const { proposal } = this.state.ai
+    return proposal !== null && [...proposal.drafts, ...proposal.edits].some(({ id }) => id === proposal.looking)
+  }
+
   setPanels(change: Partial<Panels>) {
     const panels = { ...this.state.panels, ...change }
     localStorage.setItem(PANELS_KEY, JSON.stringify(panels))

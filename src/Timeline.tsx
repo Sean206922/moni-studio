@@ -21,6 +21,7 @@ import { GridChoice } from './GridChoice'
 import { trackHue } from './hue'
 import { isTyping, MOD, nameOf, wantsCopy, wantsFree } from './keys'
 import { Menu, type MenuState } from './Menu'
+import { ReviewStrip } from './ReviewStrip'
 import { Ruler } from './Ruler'
 import type { Session, SessionState } from './session'
 import { MasterHead, TrackHead } from './TrackHead'
@@ -28,6 +29,8 @@ import { effectsIn, NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
 
 const HEADS = 230
 const AXIS = 56
+/** The drafts have a line of their own above it. */
+const REVIEW = 22
 const ROW = 77
 /** Clips are drawn anew when the view has moved this far. */
 const PAGE = 400
@@ -77,6 +80,12 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const song = proposal ? session.ai.withDraft(real) : real
   /** A clip that is only there while its draft is being tried. */
   const isDraft = (src: string) => proposal?.drafts.some(({ id }) => src === blockSrc(id) && !(id in state.song.blocks)) ?? false
+  /** The change that a clip is part of. */
+  const changeOf = (clip: Clip) => {
+    const id = blockIdOf(clip.src)
+    return proposal?.edits.find((e) => e.id === clip.id)?.id ?? proposal?.drafts.find((d) => d.id === id)?.id ?? null
+  }
+  const axis = proposal ? AXIS + REVIEW : AXIS
   const picked = preview?.picked ?? state.picked
   const current = state.song.tracks[state.track]?.id
   const pickedSrcs = new Set(song.tracks.flatMap((t) => t.clips.filter((c) => picked.includes(c.id)).map((c) => c.src)))
@@ -85,7 +94,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   const [seen, setSeen] = useState({ x: 0, y: 0 })
   /** In sight, or nearly. */
   const isNear = (row: number, { startBar, bars }: Clip) => {
-    const [left, top] = [(startBar - 1) * zoom, AXIS + row * ROW]
+    const [left, top] = [(startBar - 1) * zoom, axis + row * ROW]
     return left < seen.x + innerWidth + PAGE && left + bars * zoom > seen.x - PAGE && top < seen.y + innerHeight && top + ROW > seen.y - PAGE
   }
 
@@ -185,7 +194,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
   /** Measured on the content, so that scrolling during a drag counts too. */
   const pointAt = (e: { clientX: number; clientY: number }) => {
     const box = grid.current!.getBoundingClientRect()
-    return { x: e.clientX - box.left - HEADS, y: e.clientY - box.top - AXIS }
+    return { x: e.clientX - box.left - HEADS, y: e.clientY - box.top - axis }
   }
 
   const beginDrag = (e: PointerEvent<HTMLElement>, { id }: Clip) => {
@@ -391,7 +400,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
         const [x, y] = [scrollLeft, scrollTop].map((at) => Math.floor(at / PAGE) * PAGE) as [number, number]
         if (x !== seen.x || y !== seen.y) setSeen({ x, y })
       }}
-      className={`timeline${dropping ? ' dropping' : ''}${state.panels.automation ? ' automating' : ''}`}
+      className={`timeline${proposal ? ' reviewing' : ''}${dropping ? ' dropping' : ''}${state.panels.automation ? ' automating' : ''}`}
       style={{ '--bar': `${zoom < 12 ? 4 * zoom : zoom}px`, '--step': `${step}px`, '--heads': `${HEADS}px` } as CSSProperties}
       onDragOver={(e) => {
         e.preventDefault()
@@ -429,7 +438,10 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
             <Spline size={16} />
           </button>
         </div>
-        <Ruler session={session} state={state} bars={bars} onMenu={setMenu} />
+        <div className="time-axis" style={{ width }}>
+          {proposal && <ReviewStrip session={session} proposal={proposal} zoom={zoom} width={width} />}
+          <Ruler session={session} state={state} bars={bars} onMenu={setMenu} />
+        </div>
         {song.tracks.map((track, i) => (
           <div key={track.id} className={`track ${trackHue(track, i)}${track.id === current ? ' current' : ''}`}>
             <TrackHead session={session} song={song} index={i} onMenu={setMenu} onGrab={(e) => beginTrackDrag(e, track.id)} />
@@ -465,6 +477,8 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
                   related={pickedSrcs.has(clip.src)}
                   onGrab={(e) => beginDrag(e, clip)}
                   onSelect={() => session.pick([clip.id])}
+                  onLook={() => session.ai.look(changeOf(clip))}
+                  drafted={changeOf(clip) !== null}
                   onOpen={() => session.showPanel('editor', true)}
                   onMenu={(e) => openClipMenu(e, clip, i)}
                 />
@@ -489,7 +503,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
           </div>
         ))}
         <div className="more" data-hint="双击 添加轨道" onPointerDown={beginBand} onDoubleClick={() => session.addTrack()} />
-        {area && <Area {...area} zoom={zoom} rows={song.tracks.length} isEmpty={clipsIn(area).length === 0} />}
+        {area && <Area {...area} zoom={zoom} axis={axis} rows={song.tracks.length} isEmpty={clipsIn(area).length === 0} />}
         {state.offering && state.spot && !proposal && !state.recording && !area && <AddHere session={session} style={offerAt(scroller.current!, state.track, state.spot.startBar, zoom)} />}
         <div className="track master">
           <MasterHead session={session} song={song} />
@@ -507,11 +521,11 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
 }
 
 /** While it is empty, whole bars on the first track. Otherwise a frame around the clips. */
-function Area({ from, to, top, bottom, zoom, rows, isEmpty }: Band & { zoom: number; rows: number; isEmpty: boolean }) {
+function Area({ from, to, top, bottom, zoom, axis, rows, isEmpty }: Band & { zoom: number; axis: number; rows: number; isEmpty: boolean }) {
   if (isEmpty && top >= rows) return null
   const [left, right] = isEmpty ? [Math.floor(from + 1e-9), Math.max(Math.floor(from + 1e-9) + 1, Math.ceil(to - 1e-9))] : [from, to]
   const height = isEmpty ? ROW : (Math.min(bottom, rows - 1) - top + 1) * ROW
-  return <div className={isEmpty ? 'area' : 'area over'} style={{ left: HEADS + left * zoom, width: (right - left) * zoom, top: AXIS + top * ROW, height: height - 1 }} />
+  return <div className={isEmpty ? 'area' : 'area over'} style={{ left: HEADS + left * zoom, width: (right - left) * zoom, top: axis + top * ROW, height: height - 1 }} />
 }
 
 const OFFER = { width: 520, height: 38 }

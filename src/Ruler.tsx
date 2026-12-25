@@ -32,7 +32,7 @@ export function Ruler({ session, state, bars, onMenu }: { session: Session; stat
     })
   }
   return (
-    <div className="time-axis" style={{ width: bars * zoom }} onContextMenu={(e) => e.defaultPrevented || openMenu(e)}>
+    <div className="time" style={{ width: bars * zoom }} onContextMenu={(e) => e.defaultPrevented || openMenu(e)}>
       <MarkerStrip session={session} state={state} onMenu={onMenu} />
       <LoopStrip session={session} state={state} />
       <div

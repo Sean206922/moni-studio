@@ -1,5 +1,5 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
-import { NEW_CHAT, readChat, titleFrom, type Chat, type ChatInfo, type ChatLine, type Entry, type Outcome, type Piece, type Run, type SavedDraft } from '../shared/chat'
+import { NEW_CHAT, readChat, titleFrom, type Chat, type ChatInfo, type ChatLine, type Entry, outcomeOf, type Piece, type Run, type SavedDraft, type Verdict } from '../shared/chat'
 import { OWN_AGENT, type AgentCall } from '../shared/agent'
 import { isEffort, isModel, MODELS, type Effort, type ModelName, type Conversation, type Needs, type Progress } from '../shared/ai'
 import { addToChat, askAi, askClaudeCode, claudeCodeState, hasAiKey, loadChat, NotReady, removeChat, saveAiKey, signInToClaudeCode } from './api'
@@ -9,8 +9,9 @@ import { Assistant } from './assistant'
 import { brief, report, type Lines } from './brief'
 import { lufsOf, measured } from './measuring'
 import type { StandIn } from './player'
+import { idsOf, sectionsOf, type Section } from './review'
 import { Renderer } from './renderer'
-import { blockBarsFor, type FinishedBlock, type Session } from './session'
+import { blockBarsFor, type FinishedBlock, type Session, type SessionState } from './session'
 import { codeOf, nameOf, trackCalled, withEdits, type Edit } from './treatment'
 
 /** What a request is about, fixed when it is sent. */
@@ -46,7 +47,15 @@ export interface Proposal {
   /** How much louder the drafts really are than the old versions, in LU. Listening is level-matched. */
   louder: number | null
   hearing: 'before' | 'after'
+  /** What is decided already of the same lot. */
+  verdict: Verdict
+  /** The bar at which the section begins that the user listens to. Null for all of it. */
+  at: number | null
+  /** The change whose code is shown. */
+  looking: string | null
 }
+
+const NOTHING: Verdict = { accepted: [], rejected: [] }
 
 export interface AiState {
   /** The conversation that is open. Null for a new one, which gets its file with the first request. */
@@ -126,7 +135,11 @@ export class Coauthor {
   private running: AbortController | null = null
   private matched: Record<Proposal['hearing'], StandIn[]> | null = null
   /** The last decision, as long as the agent has not heard of it. */
-  private outcome: Outcome | null = null
+  private outcome: string | null = null
+  /** The last answer of `withDraft`, which every view asks for. */
+  private drafted: { song: Song; drafts: Draft[]; edits: Edit[]; result: Song } | null = null
+  /** From before the user listened to a section. */
+  private loop: SessionState['loop'] | null = null
   private unsent: Request | null = null
   /** What Claude Code is working on for the panel, and the conversation it remembers. */
   private own: { request: Request; title: string; only: Piece | null } | null = null
@@ -180,6 +193,7 @@ export class Coauthor {
       return false
     }
     this.matched = null
+    this.stopLooping()
     this.unsent = null
     this.update({ proposal: null, unsent: false, lines: null })
     this.session.player.setStandIns([])
@@ -215,7 +229,7 @@ export class Coauthor {
   }
 
   /** The drafts that wait for a decision are only there as code. */
-  private async restore({ title, drafts: saved, edits }: Chat) {
+  private async restore({ title, drafts: saved, edits, verdict }: Chat) {
     const running = (this.running = new AbortController())
     running.signal.addEventListener('abort', () => this.renderer.cancel())
     this.begin(title)
@@ -231,7 +245,7 @@ export class Coauthor {
       await this.measureOld(saved.map(({ piece }) => piece))
       if (running.signal.aborted) return
       const task: Task = { title, isOutside: true, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
-      if (this.fits(task, drafts, edits)) this.show(task, drafts, edits, 'after')
+      if (this.fits(task, drafts, edits)) this.show(task, drafts, edits, { verdict })
       else {
         this.note({ type: 'decided', outcome: null })
         this.say({ from: 'error', text: '草稿已失效：歌曲内容已更改' })
@@ -324,7 +338,7 @@ export class Coauthor {
           ),
           codeOf: (other) => blocks[other]!.code,
           loudnessOf: this.loudnessOf,
-          lastOutcome: proposal ? '没有接受，要求接着这份草稿改' : this.outcome,
+          lastOutcome: proposal ? `${partOf(proposal)}没有接受，要求接着这份草稿改` : this.outcome,
           request: request.onlyAnswer ? `${request.text}\n（只回答，不要写草稿）` : request.text,
         })}`,
         {
@@ -706,7 +720,7 @@ export class Coauthor {
     if (!proposal && !this.own) this.say({ from: 'ai', text: `${client} 提交了草稿` })
     if (draft) this.note({ type: 'draft', draft: saved(draft) })
     if (edit) this.note({ type: 'edit', edit })
-    this.show(task, drafts, edits, 'after')
+    this.show(task, drafts, edits)
     this.session.showPanel('editor', true)
   }
 
@@ -737,7 +751,7 @@ export class Coauthor {
       }),
       codeOf: (id: string) => proposal?.drafts.find((d) => d.id === id)?.block.recipe.code ?? blocks[id]!.code,
       loudnessOf: this.loudnessOf,
-      lastOutcome: proposal ? ('还没有决定，草稿已经算在下面的内容里' as const) : this.outcome,
+      lastOutcome: proposal ? `${partOf(proposal)}还没有决定，草稿已经算在下面的内容里` : this.outcome,
     }
   }
 
@@ -839,13 +853,14 @@ export class Coauthor {
     if (!this.fits(task, drafts, edits)) return this.say({ from: 'error', text: `草稿已失效：${task.title} 已被修改或删除` })
     for (const draft of drafts) if (finished.has(draft.piece)) this.note({ type: 'draft', draft: saved(draft) })
     for (const edit of edits) this.note({ type: 'edit', edit })
-    this.show(task, drafts, edits, 'after')
+    this.show(task, drafts, edits)
     // The drafts are heard from now on, so the way to decide must be in sight.
     this.session.showPanel('editor', true)
   }
 
   /** Louder nearly always sounds better, so the louder side is turned down while comparing. All of it by the same amount. */
-  private show(task: Task, drafts: Draft[], edits: Edit[], hearing: Proposal['hearing']) {
+  private show(task: Task, drafts: Draft[], edits: Edit[], change: Partial<Proposal> = {}) {
+    const { hearing, verdict, at, looking } = { verdict: NOTHING, at: null, looking: null, ...this.state.proposal, hearing: 'after' as const, ...change }
     const pairs = drafts.map(({ id, piece, block }) => ({
       id,
       origin: piece.origin,
@@ -863,7 +878,7 @@ export class Coauthor {
       ),
       after: pairs.map(({ id, is }) => ({ src: blockSrc(id), sound: is, gain: gainOf(-Math.max(0, louder ?? 0)) })),
     }
-    this.update({ proposal: { task, drafts, edits, louder, hearing } })
+    this.update({ proposal: { task, drafts, edits, louder, hearing, verdict, at, looking } })
     this.hear(hearing)
   }
 
@@ -875,15 +890,60 @@ export class Coauthor {
     this.session.followSong()
   }
 
-  /** Leaves one block, track or clip out of the decision. It stays as it was. */
-  drop(id: string) {
-    const { proposal, step } = this.state
-    if (!proposal || step) return
-    const drafts = proposal.drafts.filter((d) => d.id !== id)
-    const edits = proposal.edits.filter((e) => e.id !== id)
-    if (drafts.length + edits.length === 0) return this.reject()
-    this.note({ type: 'dropped', ids: [id] })
-    this.show(proposal.task, drafts, edits, proposal.hearing)
+  /** Loops one section, from its start. Null goes back to all of the changes. */
+  listen(section: Section | null) {
+    const { proposal } = this.state
+    if (!proposal) return
+    this.update({ proposal: { ...proposal, at: section?.startBar ?? null } })
+    if (!section) return this.stopLooping()
+    this.loop ??= this.session.state.loop
+    this.session.setLoop({ startBar: section.startBar, bars: section.bars, on: true })
+    this.session.seekBar(section.startBar)
+    if (!this.session.state.playing) this.session.toggle()
+  }
+
+  private stopLooping() {
+    if (this.loop) this.session.setLoop(this.loop)
+    this.loop = null
+  }
+
+  /** Shows the code of one change. */
+  look(id: string | null) {
+    const { proposal } = this.state
+    if (proposal) this.update({ proposal: { ...proposal, looking: id } })
+  }
+
+  get sections(): Section[] {
+    const { proposal } = this.state
+    return proposal ? sectionsOf(this.withDraft(this.session.state.song), proposal) : []
+  }
+
+  /** The section that is being listened to. */
+  get section(): Section | null {
+    const at = this.state.proposal?.at ?? null
+    return at === null ? null : (this.sections.find(({ startBar, bars }) => startBar <= at && at < startBar + bars) ?? null)
+  }
+
+  /** The changes that a decision is about. */
+  private get inQuestion(): string[] {
+    const { proposal } = this.state
+    return this.section?.ids ?? (proposal ? idsOf(proposal) : [])
+  }
+
+  /** What is left after a decision, with the next section in the ears. */
+  private goOnWithout(ids: string[], verdict: Verdict) {
+    const { task, drafts, edits, hearing, at } = this.state.proposal!
+    this.note({ type: 'dropped', ids, verdict })
+    const isLeft = ({ id }: { id: string }) => !ids.includes(id)
+    this.show(task, drafts.filter(isLeft), edits.filter(isLeft), { hearing, verdict, looking: null })
+    if (at === null || this.section) return
+    const { sections } = this
+    const next = sections.find(({ startBar }) => startBar >= at) ?? sections[0] ?? null
+    if (next && this.session.state.playing) this.listen(next)
+    else {
+      this.update({ proposal: { ...this.state.proposal!, at: null } })
+      this.stopLooping()
+    }
   }
 
   /** The song as it would be with the draft. */
@@ -891,13 +951,19 @@ export class Coauthor {
     const { proposal } = this.state
     if (!proposal) return song
     const { drafts, edits } = proposal
-    return withEdits(drafts.reduce((now, { id, piece }) => placed(now, id, piece)?.song ?? now, song), edits, this.lengthOf)
+    const last = this.drafted
+    if (last?.song === song && last.drafts === drafts && last.edits === edits) return last.result
+    const result = withEdits(drafts.reduce((now, { id, piece }) => placed(now, id, piece)?.song ?? now, song), edits, this.lengthOf)
+    this.drafted = { song, drafts, edits, result }
+    return result
   }
 
-  accept() {
+  /** Takes over some of the changes. Without `ids`, those of the section that is heard, or all. */
+  accept(ids = this.inQuestion) {
     const { proposal, step } = this.state
     if (!proposal || step) return
-    const { drafts, edits, task } = proposal
+    const drafts = proposal.drafts.filter(({ id }) => ids.includes(id))
+    const edits = proposal.edits.filter(({ id }) => ids.includes(id))
     let { song } = this.session.state
     let ref: ClipRef | null = null
     const clips: string[] = []
@@ -907,23 +973,35 @@ export class Coauthor {
       ;({ song, ref } = there)
       if (piece.origin === null) clips.push(arrange.clipAt(song, ref)!.id)
     }
-    const left = drafts.length > 0 && !task.isSong ? task.pieces.length - drafts.length : 0
     const next = withEdits(song, edits, this.lengthOf)
-    this.decided('接受了')
-    this.matched = null
-    this.update({ proposal: null })
+    const { verdict } = proposal
+    const names = [...drafts.map((d) => d.id), ...edits.map((e) => e.title)]
+    const now = { ...verdict, accepted: [...verdict.accepted, ...names] }
+    const isAll = drafts.length === proposal.drafts.length && edits.length === proposal.edits.length
+    if (isAll) this.end(outcomeOf(now))
+    else {
+      const isLeft = ({ id }: { id: string }) => !ids.includes(id)
+      this.update({ proposal: { ...proposal, drafts: proposal.drafts.filter(isLeft), edits: proposal.edits.filter(isLeft) } })
+    }
     if (ref) this.session.take(drafts.map((d) => d.block), { song: next, ref })
     else this.session.commit(next)
-    this.session.player.setStandIns([])
+    if (isAll) this.session.player.setStandIns([])
+    else this.goOnWithout(ids, now)
     this.say({
       from: 'ai',
-      text: `已接受 ${[...drafts.map((d) => d.id), ...edits.map((e) => e.title)].join('、')}${left > 0 ? `，${left} 个未改` : ''}`,
+      text: `已接受 ${names.join('、')}`,
       accepted: { codes: drafts.map(({ id, piece, block }) => ({ id, before: piece.before, after: block.recipe.code })), edits, clips },
     })
   }
 
-  reject() {
-    if (!this.state.step) this.close('拒绝了')
+  /** Leaves changes as they were. Without `ids`, those of the section that is heard, or all. */
+  reject(ids = this.inQuestion) {
+    const { proposal, step } = this.state
+    if (!proposal || step) return
+    const names = [...proposal.drafts.filter(({ id }) => ids.includes(id)).map(({ id }) => id), ...proposal.edits.filter(({ id }) => ids.includes(id)).map(({ title }) => title)]
+    const verdict = { ...proposal.verdict, rejected: [...proposal.verdict.rejected, ...names] }
+    if (names.length === idsOf(proposal).length) this.close(outcomeOf(verdict))
+    else this.goOnWithout(ids, verdict)
   }
 
   takeBack({ codes, edits, clips }: NonNullable<Entry['accepted']>) {
@@ -933,9 +1011,13 @@ export class Coauthor {
     this.session.applyCodes(Object.fromEntries(old), arrange.removeClips(before, clips))
   }
 
-  private decided(outcome: Outcome | null) {
+  /** There is nothing left to decide. */
+  private end(outcome: string | null) {
     this.outcome = outcome
+    this.matched = null
     this.note({ type: 'decided', outcome })
+    this.update({ proposal: null })
+    this.stopLooping()
   }
 
   /** The tempo or the length can change while a draft waits. It would no longer fit into the song. */
@@ -958,11 +1040,9 @@ export class Coauthor {
     )
   }
 
-  private close(outcome: Outcome | null) {
+  private close(outcome: string | null) {
     if (!this.state.proposal) return
-    this.decided(outcome)
-    this.matched = null
-    this.update({ proposal: null })
+    this.end(outcome)
     this.session.player.setStandIns([])
     this.session.followSong()
   }
@@ -1003,5 +1083,8 @@ function placed(song: Song, id: string, { origin, bars, spot }: Piece): { song: 
 }
 
 const saved = ({ id, piece, block }: Draft): SavedDraft => ({ id, piece, code: block.recipe.code })
+
+/** What the user has decided of it already, for the agent. */
+const partOf = ({ verdict }: Proposal) => (verdict.accepted.length + verdict.rejected.length > 0 ? `已经${verdict.accepted.length === 0 ? `拒绝了 ${verdict.rejected.join('、')}` : outcomeOf(verdict)}。其余的` : '')
 
 const gainOf = (decibels: number) => 10 ** (decibels / 20)

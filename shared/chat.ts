@@ -54,7 +54,18 @@ export interface Entry {
   accepted?: { codes: { id: string; before: string | null; after: string }[]; edits: Edit[]; clips: string[] }
 }
 
-export type Outcome = '接受了' | '拒绝了'
+/** What the user decided so far about one lot of drafts, by their ids. */
+export interface Verdict {
+  accepted: string[]
+  rejected: string[]
+}
+
+/** In words, for the agent. */
+export function outcomeOf({ accepted, rejected }: Verdict): string {
+  if (accepted.length === 0) return '拒绝了'
+  if (rejected.length === 0) return '接受了'
+  return `接受了 ${accepted.join('、')}，拒绝了 ${rejected.join('、')}`
+}
 
 export interface SavedDraft {
   id: string
@@ -77,10 +88,10 @@ export type ChatLine = { n?: number } & (
   | { type: 'messages'; messages: Conversation }
   | { type: 'draft'; draft: SavedDraft }
   | { type: 'edit'; edit: Edit }
-  /** Out of the decision. */
-  | { type: 'dropped'; ids: string[] }
+  /** These are decided, and the others still wait. The words are for the agent. */
+  | { type: 'dropped'; ids: string[]; verdict: Verdict }
   /** All drafts are done with. Null when they no longer fitted. */
-  | { type: 'decided'; outcome: Outcome | null }
+  | { type: 'decided'; outcome: string | null }
 )
 
 export interface ChatInfo {
@@ -100,7 +111,9 @@ export interface Chat {
   drafts: SavedDraft[]
   edits: Edit[]
   /** What the agent has not heard of yet. */
-  outcome: Outcome | null
+  outcome: string | null
+  /** What is decided of the drafts that wait. */
+  verdict: Verdict
   /** The number of the last line. */
   n: number
 }
@@ -109,7 +122,7 @@ const MAX_TITLE = 40
 export const NEW_CHAT = '新对话'
 
 export function readChat(text: string): Chat {
-  const chat: Chat = { title: '', log: [], conversation: null, isCopy: false, messages: [], drafts: [], edits: [], outcome: null, n: 0 }
+  const chat: Chat = { title: '', log: [], conversation: null, isCopy: false, messages: [], drafts: [], edits: [], outcome: null, verdict: { accepted: [], rejected: [] }, n: 0 }
   for (const row of text.split('\n')) {
     const line = parse(row)
     if (!line || (line.n !== undefined && line.n <= chat.n)) continue
@@ -142,9 +155,10 @@ function apply(chat: Chat, line: ChatLine) {
   else if (line.type === 'draft') put(chat.drafts, line.draft)
   else if (line.type === 'edit') put(chat.edits, line.edit)
   else if (line.type === 'dropped') {
+    chat.verdict = line.verdict
     chat.drafts = chat.drafts.filter(({ id }) => !line.ids.includes(id))
     chat.edits = chat.edits.filter(({ id }) => !line.ids.includes(id))
-  } else if (line.type === 'decided') Object.assign(chat, { drafts: [], edits: [], outcome: line.outcome })
+  } else if (line.type === 'decided') Object.assign(chat, { drafts: [], edits: [], outcome: line.outcome, verdict: { accepted: [], rejected: [] } })
 }
 
 /** The last line is cut off if the computer went down while it was written. */

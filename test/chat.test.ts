@@ -12,7 +12,7 @@ const draft = (id: string, code = 'x'): ChatLine => ({ type: 'draft', draft: { i
 const text = (...lines: ChatLine[]) => lines.map((line) => JSON.stringify(line)).join('\n')
 
 test('reading the lines gives the state at the end', () => {
-  const chat = readChat(text({ type: 'chat', version: 1, created: 1 }, user('写鼓'), draft('a'), draft('b'), draft('a', 'y'), { type: 'dropped', ids: ['b'] }, { type: 'claude', conversation: 's' }))
+  const chat = readChat(text({ type: 'chat', version: 1, created: 1 }, user('写鼓'), draft('a'), draft('b'), draft('a', 'y'), { type: 'dropped', ids: ['b'], verdict: { accepted: ['b'], rejected: [] } }, { type: 'claude', conversation: 's' }))
   expect(chat).toMatchObject({ title: '写鼓', conversation: 's', drafts: [{ id: 'a', code: 'y' }], outcome: null })
   const later = readChat(text(user('写鼓'), draft('a'), { type: 'decided', outcome: '拒绝了' }, user('不要'), { type: 'unsaid' }))
   expect(later).toMatchObject({ drafts: [], outcome: '拒绝了', log: [{ text: '写鼓' }] })

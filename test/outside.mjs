@@ -78,7 +78,7 @@ try {
   assert.match((await use('change_track', { track: '和弦', code: 'track.lpf("1:400 9:9000")' })).text, /已加入草稿/)
   assert.ok((await use('change_track', { track: '和弦', code: 'track.oops(1)' })).isError)
   assert.match((await use('change_clip', { track: '旋律', startBar: 3, code: 'clip.gain(0.5)' })).text, /已加入草稿/)
-  assert.equal(await page.locator('.draft-files .chips button').count(), 5)
+  assert.equal(await page.locator('.draft-rows .chip').count(), 4)
   assert.equal(await page.locator('.head').count(), 5)
   await page.screenshot({ path: path.join(tmpdir(), 'outside.png') })
   assert.equal(await readFile(path.join(song, 'song.json'), 'utf8'), before)

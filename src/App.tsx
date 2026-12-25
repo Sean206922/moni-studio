@@ -33,14 +33,20 @@ export function App({ session }: { session: Session }) {
     }
     // Before the code editor, which has its own idea of Ctrl+I.
     addEventListener('keydown', onKey, true)
-    return () => removeEventListener('keydown', onKey, true)
+    // Held down, O plays the song without the drafts.
+    const onUp = (e: KeyboardEvent) => nameOf(e) === 'o' && session.state.ai.proposal?.hearing === 'before' && session.ai.hear('after')
+    addEventListener('keyup', onUp, true)
+    return () => {
+      removeEventListener('keydown', onKey, true)
+      removeEventListener('keyup', onUp, true)
+    }
   }, [session])
 
   const { panels, message } = state
   return (
     <div
-      className={`app${panels.browser ? '' : ' no-browser'}${session.isEditorOpen ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}`}
-      style={{ '--editor': `${panels.height}px` } as CSSProperties}
+      className={`app${panels.browser ? '' : ' no-browser'}${session.isEditorOpen ? '' : ' no-code'}${panels.agent ? '' : ' no-ai'}${session.isReviewing ? ' reviewing' : ''}`}
+      style={{ '--editor': session.isReviewing ? 'max-content' : `${panels.height}px` } as CSSProperties}
     >
       <TopBar session={session} state={state} />
       {message && (
@@ -86,6 +92,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
     r: () => session.reversePicked(),
     0: () => session.mutePicked(),
     u: () => session.loopSelected(),
+    o: () => session.ai.hear('before'),
     ',': () => session.goToMarker(-1),
     '.': () => session.goToMarker(1),
     'mod m': () => session.setMetronome(!panels.metronome),

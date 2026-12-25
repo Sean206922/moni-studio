@@ -31,10 +31,14 @@ interface Props {
   onGrab: (e: PointerEvent<HTMLElement>) => void
   onSelect: () => void
   onOpen: () => void
+  /** Shows the draft for this clip. */
+  onLook: () => void
+  /** Something about it is new or different while drafts wait. */
+  drafted: boolean
   onMenu: (e: MouseEvent) => void
 }
 
-export function ClipView({ clip, track, song, session, state, selected, related, draft, near, long, onGrab, onSelect, onOpen, onMenu }: Props) {
+export function ClipView({ clip, track, song, session, state, selected, related, draft, near, long, onGrab, onSelect, onOpen, onLook, drafted, onMenu }: Props) {
   const { zoom } = state
   const id = blockIdOf(clip.src)
   const block = (id && state.blocks[id]) || null
@@ -47,23 +51,24 @@ export function ClipView({ clip, track, song, session, state, selected, related,
   const status = block ? block.status : state.missing[clip.src] || state.warpFailed.includes(name) ? 'failed' : isReady ? 'ready' : 'waiting'
   const unsaved = block && block.draft !== block.code
   const label = { waiting: id ? '等待渲染' : sound ? '处理中' : '载入中', rendering: '渲染中', failed: '出错', ready: '' }[status]
-  const isTried = state.ai.proposal ? [...state.ai.proposal.drafts, ...state.ai.proposal.edits].some((d) => d.id === (id ?? clip.id) || d.id === clip.id) : false
   const uses = id ? usesOf(song, clip.src) : []
   const width = Math.max(2, clip.bars * zoom - 1)
   const loopBars = id ? song.blocks[id]!.bars : undefined
   const [fadeIn, fadeOut] = [(clip.fadeIn ?? 0) * zoom, (clip.fadeOut ?? 0) * zoom]
   return (
     <button
-      disabled={draft}
-      className={`clip ${clipHue(clip, song.tracks[track]!, track)} ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}${clip.mute ? ' off' : ''}`}
+      className={`clip ${clipHue(clip, song.tracks[track]!, track)} ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}${drafted ? ' changed' : ''}${clip.mute ? ' off' : ''}`}
       aria-pressed={selected}
       data-hint={`${uses.length > 1 ? `${uses.length} 个片段共用 ${id}　` : ''}${COPY_KEY} 拖动复制　${FREE_KEY} 忽略网格　拖边缘${id ? '裁剪或循环' : '裁剪'}　F2 重命名`}
       style={{ left: (clip.startBar - 1) * zoom, width }}
-      onPointerDown={onGrab}
+      onPointerDown={(e) => {
+        if (drafted && e.button === 0) onLook()
+        if (!draft) onGrab(e)
+      }}
       // The mouse selects on the way down. This is for the keyboard.
-      onClick={(e) => e.detail === 0 && onSelect()}
+      onClick={(e) => e.detail === 0 && (draft ? onLook() : onSelect())}
       onDoubleClick={onOpen}
-      onContextMenu={onMenu}
+      onContextMenu={(e) => (draft ? e.preventDefault() : onMenu(e))}
     >
       {near ? (
         <>
@@ -77,7 +82,7 @@ export function ClipView({ clip, track, song, session, state, selected, related,
               )}
               {clip.reverse && <small>倒放</small>}
               {!!clip.pitch && <small>{showPitch(clip.pitch)}</small>}
-              {(label || unsaved || isTried) && <em>{isTried ? '草稿' : unsaved ? '未应用' : label}</em>}
+              {(label || unsaved || drafted) && <em>{drafted ? '草稿' : unsaved ? '未应用' : label}</em>}
             </span>
           </span>
           <Waveform

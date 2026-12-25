@@ -3,6 +3,7 @@ import { unifiedMergeView } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { EditorView, lineNumbers } from '@codemirror/view'
+import { X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { audioNameOf, blockIdOf, MAX_BLOCK_BARS, NO_MASTER, secondsPerBar, type Clip, type Track } from '../shared/song'
 import { speedOf } from '../shared/warp'
@@ -10,6 +11,7 @@ import { MASTER_RIDES, TRACK_RIDES } from './automation'
 import { ClipPanel } from './ClipPanel'
 import { CodeEditor } from './CodeEditor'
 import type { Proposal } from './coauthor'
+import { idsOf, rowsOf } from './review'
 import { clipHue, trackHue } from './hue'
 import { MOD } from './keys'
 import { KnobPanel } from './KnobPanel'
@@ -340,25 +342,33 @@ export function titleOf({ drafts, edits }: Proposal): string {
   return count === 1 ? first! : edits.length === 0 ? `${count} 个代码块` : `${count} 处改动`
 }
 
-/** The draft and the decision about it, in one place: the ear needs both versions, the eye the changes. */
+/** The drafts and the decision about them, for the whole song or the section that is heard. Code only shows on demand. */
 function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean; session: Session }) {
-  const { drafts, edits, task, hearing, louder } = proposal
+  const { drafts, edits, hearing, louder, looking } = proposal
   const changes = [
     ...drafts.map(({ id, piece, block }) => ({ id, title: id, before: piece.before ?? '', after: block.recipe.code, kind: piece.before === null ? '新片段' : piece.isNew ? '仅此片段' : '草稿' })),
     ...edits.map(({ id, title, before, after }) => ({ id, title, before, after, kind: '草稿' })),
   ]
-  const [open, setOpen] = useState(changes[0]!.id)
-  const { id, title, before, after, kind } = changes.find((c) => c.id === open) ?? changes[0]!
-  const isMany = changes.length > 1 || (!task.isSong && task.pieces.length > 1 && drafts.length > 0)
+  const { section } = session.ai
+  const isMany = changes.length > 1
+  const shown = isMany ? changes.find((c) => c.id === looking) : changes[0]!
+  const ids = section?.ids ?? idsOf(proposal)
+  const rows = rowsOf(session.ai.withDraft(session.state.song), proposal, ids)
   const amount = louder === null ? 0 : Math.abs(louder)
   // Without a sound of the old version there is nothing to compare with.
-  const isAlone = louder === null && edits.length === 0 && before !== ''
+  const isAlone = louder === null && edits.length === 0 && drafts.length === 1 && drafts[0]!.piece.before !== null
+  const [no, yes] = section ? ['拒绝此段', '接受此段'] : isMany ? ['全部拒绝', '全部接受'] : ['拒绝', '接受']
   return (
     <>
       <div className="code-bar draft-bar">
-        <strong>{titleOf(proposal)}</strong>
-        <span>{kind}</span>
-        <div className="ab" role="group" aria-label="对比试听" data-hint={louder === null ? 'A/B 对比' : 'A/B 对比　响度已匹配'}>
+        <strong>{section ? section.title : titleOf(proposal)}</strong>
+        <span>{section ? `${ids.length} 处改动` : isMany ? '' : shown!.kind}</span>
+        {section && (
+          <button className="plain" data-hint="回到全部改动" onClick={() => session.ai.listen(null)}>
+            全部
+          </button>
+        )}
+        <div className="ab" role="group" aria-label="对比试听" data-hint={`A/B 对比　按住 O 听原版${louder === null ? '' : '　响度已匹配'}`}>
           {(['before', 'after'] as const).map((version) => (
             <button key={version} aria-pressed={hearing === version} disabled={version === 'before' && isAlone} onClick={() => session.ai.hear(version)}>
               {version === 'before' ? '原版' : '草稿'}
@@ -370,28 +380,45 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
             {louder! > 0 ? '+' : '−'}{amount.toFixed(1)} dB，试听已匹配
           </span>
         )}
-        <button className="plain push" disabled={busy} data-hint={`拒绝草稿　${MOD} Shift Backspace`} onClick={() => session.ai.reject()}>
-          {isMany ? '全部拒绝' : '拒绝'}
+        <button className="plain push" disabled={busy} data-hint={`${no}　${MOD} Shift Backspace`} onClick={() => session.ai.reject()}>
+          {no}
         </button>
-        <button className="apply" disabled={busy} data-hint={`接受草稿　${MOD} Enter`} onClick={() => session.ai.accept()}>
-          {isMany ? '全部接受' : '接受'} <kbd aria-hidden>{MOD} Enter</kbd>
+        <button className="apply" disabled={busy} data-hint={`${yes}　${MOD} Enter`} onClick={() => session.ai.accept()}>
+          {yes} <kbd aria-hidden>{MOD} Enter</kbd>
         </button>
       </div>
       {isMany && (
-        <div className="draft-files">
-          <div className="chips" role="group" aria-label="看哪一个代码块">
-            {changes.map((c) => (
-              <button key={c.id} aria-pressed={c.id === id} onClick={() => setOpen(c.id)}>
-                {c.title}
+        <div className="draft-rows" role="group" aria-label="按轨道">
+          {rows.map(({ key, title, ids }) => (
+            <div key={key} className="chip">
+              <button
+                aria-pressed={ids.includes(looking ?? '')}
+                data-hint={ids.length > 1 ? `${title}　${ids.length} 处改动　点击逐个查看代码` : `${title}　查看代码`}
+                onClick={() => session.ai.look(ids.at((ids.indexOf(looking ?? '') + 1) % (ids.length + 1)) ?? null)}
+              >
+                {title} {ids.length > 1 && <small>{ids.length}</small>}
               </button>
-            ))}
-          </div>
-          <button className="plain" disabled={busy} data-hint={`从草稿中移除 ${title}`} onClick={() => session.ai.drop(id)}>
-            排除 {title}
-          </button>
+              <button className="icon" disabled={busy} aria-label={`拒绝 ${title}`} data-hint={`拒绝 ${title} 的改动`} onClick={() => session.ai.reject(ids)}>
+                <X size={12} />
+              </button>
+            </div>
+          ))}
         </div>
       )}
-      <Changes key={id + after} before={before} after={after} />
+      {shown ? (
+        <>
+          {isMany && (
+            <div className="draft-of">
+              <strong>{shown.title}</strong>
+              <span>{shown.kind}</span>
+              <button className="icon push" aria-label="收起代码" data-hint="收起代码" onClick={() => session.ai.look(null)}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
+          <Changes key={shown.id + shown.after} before={shown.before} after={shown.after} />
+        </>
+      ) : null}
     </>
   )
 }
