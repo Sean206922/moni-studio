@@ -4,7 +4,8 @@ import { EditorState } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { EditorView, lineNumbers } from '@codemirror/view'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { audioNameOf, blockIdOf, MAX_BLOCK_BARS, NO_MASTER, secondsPerBar, type Track } from '../shared/song'
+import { audioNameOf, blockIdOf, MAX_BLOCK_BARS, NO_MASTER, secondsPerBar, type Clip, type Track } from '../shared/song'
+import { speedOf } from '../shared/warp'
 import { AddHere } from './AddHere'
 import { MASTER_RIDES, TRACK_RIDES } from './automation'
 import { ClipPanel } from './ClipPanel'
@@ -419,6 +420,7 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
             {sound.duration.toFixed(1)} 秒　{sound.numberOfChannels > 1 ? '立体声' : '单声道'}
           </span>
         )}
+        {sound && <Tempo session={session} clip={session.selectedClip!.clip} />}
         <button className="plain push" data-hint="在新轨道上编写同一段" onClick={() => session.goToAgent()}>
           用 Agent 配一轨
         </button>
@@ -437,6 +439,46 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
   )
 }
 
+/** Audio with a tempo follows the song. */
+function Tempo({ session, clip: { id, tempo } }: { session: Session; clip: Clip }) {
+  const isOn = tempo !== undefined
+  const set = (value: number) => session.followPicked(true, Number(value.toFixed(2)))
+  return (
+    <span className="tempo-of-clip">
+      <button aria-pressed={isOn} data-hint="音频跟随歌曲速度，音高不变" onClick={() => session.followPicked(!isOn)}>
+        跟随速度
+      </button>
+      {isOn && (
+        <>
+          <input
+            key={`${id} ${tempo}`}
+            type="number"
+            min={20}
+            max={400}
+            step="any"
+            defaultValue={tempo}
+            aria-label="原始速度"
+            data-hint="录音原来的速度"
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onBlur={(e) => {
+              const value = Number(e.target.value)
+              if (value >= 20 && value <= 400 && value !== tempo) set(value)
+              else e.target.value = String(tempo)
+            }}
+          />
+          BPM
+          <button data-hint="原始速度减半" disabled={tempo / 2 < 20} onClick={() => set(tempo / 2)}>
+            ÷2
+          </button>
+          <button data-hint="原始速度加倍" disabled={tempo * 2 > 400} onClick={() => set(tempo * 2)}>
+            ×2
+          </button>
+        </>
+      )}
+    </span>
+  )
+}
+
 /** The whole file. The part that the clip plays is lit. */
 function WholeSound({ sound, session }: { sound: AudioBuffer | undefined; session: Session }) {
   const box = useRef<HTMLDivElement>(null)
@@ -449,9 +491,10 @@ function WholeSound({ sound, session }: { sound: AudioBuffer | undefined; sessio
     watch.observe(box.current!)
     return () => watch.disconnect()
   }, [])
-  const { offset = 0, bars, reverse, gain } = session.selectedClip!.clip
+  const { clip } = session.selectedClip!
+  const { offset = 0, bars, reverse, gain } = clip
   const pixelsPerSecond = sound ? size.width / sound.duration : 0
-  const pixelsPerBar = pixelsPerSecond * secondsPerBar(session.state.song.bpm)
+  const pixelsPerBar = pixelsPerSecond * secondsPerBar(session.state.song.bpm) * speedOf(clip, session.state.song.bpm)
   return (
     <div ref={box} className="whole-sound">
       {sound && size.width > 0 && (

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
-import { MAX_GAIN, secondsPerBar, type Clip } from '../shared/song'
+import { blockIdOf, MAX_GAIN, MAX_PITCH, secondsPerBar, type Clip } from '../shared/song'
 import { withFades } from './arrange'
+import { showPitch } from './ClipView'
 import { Dial } from './Dial'
 import { inDb } from './level'
 import type { Session } from './session'
@@ -49,6 +50,39 @@ export function ClipPanel({ session }: { session: Session }) {
       />
     )
   }
+  const outside = clips.filter((clip) => !blockIdOf(clip.src))
+  const changeAudio = (change: (clip: Clip) => Partial<Clip>, name?: string) => session.changePicked((clip) => (blockIdOf(clip.src) ? {} : change(clip)), name)
+  /** Whole semitones and the cents on top have a knob each. */
+  const turnPitch = (change: (semitones: number, cents: number) => number, name: string) =>
+    changeAudio((clip) => {
+      const { pitch = 0 } = held.current.get(clip.id) ?? clip
+      const semitones = Math.round(pitch)
+      const next = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, change(semitones, Math.round((pitch - semitones) * 100))))
+      return { pitch: Number(next.toFixed(2)) || undefined }
+    }, name)
+  const pitches = outside.map((clip) => clip.pitch ?? 0)
+  const semitones = pitches.map(Math.round)
+  const cents = pitches.map((pitch) => Math.round((pitch - Math.round(pitch)) * 100))
+  const pitchDial = (label: string, name: string, values: number[], most: number, unit: string, change: (by: number, semitones: number, cents: number) => number) => {
+    const place = (values[0]! / most + 1) / 2
+    return (
+      <Dial
+        label={label}
+        hint={`${label}　Shift 微调　双击复位`}
+        readout={`${range(values, showPitch)} ${unit}`}
+        place={place}
+        lit={place < 0.5 ? [place, 0.5] : [0.5, place]}
+        isUnset={values.every((value) => value === 0)}
+        onHold={hold}
+        onTurn={(by) => turnPitch((s, c) => change(Math.round(by * 2 * most), s, c), name)}
+        onReset={() => {
+          hold()
+          turnPitch((s, c) => (name === 'pitch' ? c / 100 : s), `${name} reset`)
+        }}
+      />
+    )
+  }
+  const keepsColor = outside.every((clip) => clip.formant)
   const isReversed = clips.every((clip) => clip.reverse)
   const isOff = clips.every((clip) => clip.mute)
   return (
@@ -82,6 +116,18 @@ export function ClipPanel({ session }: { session: Session }) {
         {fade('fadeIn', '淡入')}
         {fade('fadeOut', '淡出')}
       </section>
+      {outside.length > 0 && (
+        <section className="device">
+          <h2 className="device-title">变调</h2>
+          {pitchDial('半音', 'pitch', semitones, MAX_PITCH, '', (by, s, c) => Math.min(MAX_PITCH, Math.max(-MAX_PITCH, s + by)) + c / 100)}
+          {pitchDial('音分', 'cents', cents, 49, '', (by, s, c) => s + Math.min(49, Math.max(-49, c + by)) / 100)}
+          <div className="switches">
+            <button aria-pressed={keepsColor} data-hint="保留共振峰　变调后音色不变" onClick={() => changeAudio(() => ({ formant: !keepsColor || undefined }))}>
+              共振峰
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

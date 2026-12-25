@@ -1,4 +1,5 @@
 import { blockIdOf, blockSrc, HUES, newId, songBars, type Clip, type Marker, type Song, type Track } from '../shared/song'
+import { speedOf } from '../shared/warp'
 import { deleteRides, duplicateRides, insertRides } from './automation'
 import type { Range } from './player'
 
@@ -174,10 +175,11 @@ export const changeClips = (song: Song, ids: string[], change: (clip: Clip) => P
   withPicked(song, ids, (clip) => Object.fromEntries(Object.entries({ ...clip, ...change(clip) }).filter(([, value]) => value !== undefined)) as unknown as Clip)
 
 /** Turns clips around, so that the same stretch of the sound is heard backwards. `lengthOf` tells the length of outside audio in bars. */
-export const reverseClips = (song: Song, ids: string[], lengthOf: (src: string) => number): Song =>
-  withPicked(song, ids, ({ offset = 0, reverse, ...clip }) => {
+export const reverseClips = (song: Song, ids: string[], lengthOf: (clip: Clip) => number): Song =>
+  withPicked(song, ids, (whole) => {
+    const { offset = 0, reverse, ...clip } = whole
     const id = blockIdOf(clip.src)
-    const length = id ? song.blocks[id]!.bars : lengthOf(clip.src)
+    const length = id ? song.blocks[id]!.bars : lengthOf(whole)
     const behind = length - offset - clip.bars
     const cut = id ? ((behind % length) + length) % length : Math.max(0, behind)
     return { ...clip, ...(!reverse && { reverse: true }), ...(cut > 1e-9 && { offset: cut }) }
@@ -278,23 +280,34 @@ export function renameBlock(song: Song, from: string, to: string): Song {
   }
 }
 
-/** Code follows the tempo. Outside audio keeps its length in seconds, so its length in bars changes. */
+/** The same stretch of the sound takes up more bars, or fewer. */
+function scaled(clip: Clip, by: number): Clip {
+  const { bars, offset, fadeIn, fadeOut } = clip
+  return {
+    ...clip,
+    bars: bars * by,
+    ...(offset && { offset: offset * by }),
+    ...(fadeIn && { fadeIn: fadeIn * by }),
+    ...(fadeOut && { fadeOut: fadeOut * by }),
+  }
+}
+
+/** Says at which tempo audio was recorded, so that it follows the song. Undefined lets it run at its own speed. */
+export const followTempo = (song: Song, ids: string[], tempoOf: (clip: Clip) => number | undefined): Song =>
+  withPicked(song, ids, (clip) => {
+    if (blockIdOf(clip.src)) return clip
+    const { tempo: _, ...rest } = clip
+    const tempo = tempoOf(clip)
+    const next = tempo === undefined ? rest : { ...rest, tempo }
+    return scaled(next, speedOf(clip, song.bpm) / speedOf(next, song.bpm))
+  })
+
+/** Code follows the tempo, and so does audio that has one. Other audio keeps its length in seconds, so its length in bars changes. */
 export const withTempo = (song: Song, bpm: number): Song => ({
   ...song,
   bpm,
   tracks: song.tracks.map((track) => ({
     ...track,
-    clips: track.clips.map((clip) => {
-      if (blockIdOf(clip.src)) return clip
-      const scale = bpm / song.bpm
-      const { bars, offset, fadeIn, fadeOut } = clip
-      return {
-        ...clip,
-        bars: bars * scale,
-        ...(offset && { offset: offset * scale }),
-        ...(fadeIn && { fadeIn: fadeIn * scale }),
-        ...(fadeOut && { fadeOut: fadeOut * scale }),
-      }
-    }),
+    clips: track.clips.map((clip) => (blockIdOf(clip.src) || clip.tempo !== undefined ? clip : scaled(clip, bpm / song.bpm))),
   })),
 })

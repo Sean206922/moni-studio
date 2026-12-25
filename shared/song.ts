@@ -71,6 +71,12 @@ export interface Clip {
   fadeOut?: number
   /** Plays the sound backwards. `offset` then counts from the end of the sound. */
   reverse?: boolean
+  /** In semitones. Only for audio from outside, like the next two: code has notes and a tempo of its own. */
+  pitch?: number
+  /** Keeps the color of a voice when the pitch changes. */
+  formant?: boolean
+  /** The tempo of the recording. With it, the clip follows the tempo of the song. */
+  tempo?: number
   /** Switched off, but still in its place. */
   mute?: boolean
 }
@@ -84,6 +90,9 @@ export const HUES = 6
 
 /** The most that a clip can be turned up: +12 dB. */
 export const MAX_GAIN = 4
+
+/** How far audio can be transposed, in semitones. */
+export const MAX_PITCH = 24
 
 export const NO_MASTER: Master = { volume: 1 }
 
@@ -170,6 +179,9 @@ export function parseSong(data: unknown): Song {
           ...(c.fadeIn !== undefined && { fadeIn: number(c.fadeIn, `${where}.fadeIn`, 0, 10_000) }),
           ...(c.fadeOut !== undefined && { fadeOut: number(c.fadeOut, `${where}.fadeOut`, 0, 10_000) }),
           ...(c.reverse !== undefined && { reverse: boolean(c.reverse, `${where}.reverse`) }),
+          ...(c.pitch !== undefined && { pitch: number(c.pitch, `${where}.pitch`, -MAX_PITCH, MAX_PITCH) }),
+          ...(c.formant !== undefined && { formant: boolean(c.formant, `${where}.formant`) }),
+          ...(c.tempo !== undefined && { tempo: number(c.tempo, `${where}.tempo`, 20, 400) }),
           ...(c.mute !== undefined && { mute: boolean(c.mute, `${where}.mute`) }),
         }
         const offset = number(c.offset ?? 0, `${where}.offset`, 0, 10_000)

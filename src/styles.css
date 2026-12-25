@@ -277,6 +277,10 @@ button { border: 0; background: none; cursor: pointer; }
 .switches { display: grid; gap: 4px; width: 52px; }
 .switches button { height: 22px; border-radius: 3px; background: #44454b; font-size: 11px; }
 .switches button[aria-pressed='true'] { background: var(--lit); color: #1d1e20; }
+.tempo-of-clip { display: flex; align-items: center; gap: 6px; }
+.tempo-of-clip button { height: 22px; padding: 0 8px; border-radius: 3px; background: #44454b; color: var(--text); font-size: 12px; }
+.tempo-of-clip button[aria-pressed='true'] { background: var(--lit); color: #1d1e20; }
+.tempo-of-clip input { width: 64px; height: 22px; padding: 0 4px; border: 0; border-radius: 3px; background: var(--raised); color: var(--text); font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
 .whole-sound { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--page); color: var(--lit); }
 .whole-sound canvas { position: absolute; }
 .whole-sound i { position: absolute; top: 0; bottom: 0; background: #1d1e20c0; }

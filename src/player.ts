@@ -1,4 +1,5 @@
 import { secondsPerBar, type Song } from '../shared/song'
+import { closest } from '../shared/warp'
 import { Metronome } from './metronome'
 import { Mixer, prepare } from './mixer'
 import { planCues } from './plan'
@@ -141,7 +142,7 @@ export class Player {
   }
 
   /** What `src` sounds like right now. */
-  heard = (src: string) => this.standIns.get(src) ?? this.sounds.get(src)
+  heard = (src: string) => this.standIns.get(src) ?? this.sounds.get(src) ?? closest(this.sounds, src)
 
   /** A short tone, to hear which note it is. */
   async tone(midi: number) {

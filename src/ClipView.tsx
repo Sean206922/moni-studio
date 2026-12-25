@@ -1,6 +1,7 @@
 import { Link2 } from 'lucide-react'
 import type { MouseEvent, PointerEvent } from 'react'
 import { audioNameOf, blockIdOf, secondsPerBar, type Clip, type Song } from '../shared/song'
+import { soundOf, speedOf } from '../shared/warp'
 import { usesOf } from './arrange'
 import { clipHue } from './hue'
 import { COPY_KEY, FREE_KEY } from './keys'
@@ -33,10 +34,15 @@ export function ClipView({ clip, track, song, session, state, selected, related,
   const { zoom } = state
   const id = blockIdOf(clip.src)
   const block = (id && state.blocks[id]) || null
-  const sound = session.player.heard(clip.src)
-  const status = block ? block.status : state.missing[clip.src] ? 'failed' : sound ? 'ready' : 'waiting'
+  const name = soundOf(clip, song.bpm)
+  const changed = session.player.heard(name)
+  // Until the changed version is there, the original stands in, drawn as long as that will be.
+  const sound = changed ?? session.player.heard(clip.src)
+  const speed = changed ? 1 : speedOf(clip, song.bpm)
+  const isReady = name === clip.src ? !!sound : session.sounds.has(name)
+  const status = block ? block.status : state.missing[clip.src] || state.warpFailed.includes(name) ? 'failed' : isReady ? 'ready' : 'waiting'
   const unsaved = block && block.draft !== block.code
-  const label = { waiting: id ? '等待渲染' : '载入中', rendering: '渲染中', failed: '出错', ready: '' }[status]
+  const label = { waiting: id ? '等待渲染' : sound ? '处理中' : '载入中', rendering: '渲染中', failed: '出错', ready: '' }[status]
   const isTried = state.ai.proposal?.drafts.some((d) => d.id === id) ?? false
   const uses = id ? usesOf(song, clip.src) : []
   const width = Math.max(2, clip.bars * zoom - 1)
@@ -64,12 +70,13 @@ export function ClipView({ clip, track, song, session, state, selected, related,
             </small>
           )}
           {clip.reverse && <small>倒放</small>}
+          {!!clip.pitch && <small>{showPitch(clip.pitch)}</small>}
           {(label || unsaved || isTried) && <em>{isTried ? '草稿' : unsaved ? '未应用' : label}</em>}
         </span>
       </span>
       <Waveform
         sound={sound && clip.reverse ? reversed(sound, loopBars && loopBars * secondsPerBar(song.bpm)) : sound}
-        pixelsPerSecond={zoom / secondsPerBar(song.bpm)}
+        pixelsPerSecond={zoom / secondsPerBar(song.bpm) / speed}
         loopPixels={loopBars && loopBars * zoom}
         skipPixels={(clip.offset ?? 0) * zoom}
         width={width}
@@ -88,6 +95,8 @@ export function ClipView({ clip, track, song, session, state, selected, related,
     </button>
   )
 }
+
+export const showPitch = (pitch: number) => `${pitch > 0 ? '+' : pitch < 0 ? '−' : ''}${Number(Math.abs(pitch).toFixed(2))}`
 
 function Fade({ width, side }: { width: number; side: 'in' | 'out' }) {
   const points = Array.from({ length: 17 }, (_, i) => `${i} ${(1 - fadeShape(side === 'in' ? i / 16 : 1 - i / 16)) * 10}`)

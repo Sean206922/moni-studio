@@ -1,8 +1,10 @@
 import { blockIdOf, secondsPerBar, type Song } from '../shared/song'
+import { soundOf } from '../shared/warp'
 
 /** One WAV to start. `at` counts from the moment playback begins. */
 export interface Cue {
   track: number
+  /** Which sound to play: the source of the clip, or a changed version of it. */
   src: string
   at: number
   offset: number
@@ -34,7 +36,9 @@ export function planCues(
   const bar = secondsPerBar(song.bpm)
   const cues: Cue[] = []
   for (const [track, { clips }] of song.tracks.entries()) {
-    for (const { src, startBar, bars, offset: skipped = 0, gain = 1, fadeIn = 0, fadeOut = 0, reverse, mute } of clips) {
+    for (const clip of clips) {
+      const { startBar, bars, offset: skipped = 0, gain = 1, fadeIn = 0, fadeOut = 0, reverse, mute } = clip
+      const src = soundOf(clip, song.bpm)
       const whole = soundLength(src)
       if (whole === undefined || mute) continue
       const id = blockIdOf(src)

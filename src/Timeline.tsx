@@ -10,7 +10,7 @@ import {
   type PointerEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { audioNameOf, blockIdOf, blockSrc, HUES, secondsPerBar, songBars, type Clip, type Song, type Track } from '../shared/song'
+import { audioNameOf, blockIdOf, blockSrc, HUES, songBars, type Clip, type Song, type Track } from '../shared/song'
 import { AddHere, waysToAdd } from './AddHere'
 import { clipAt, findClip, FREE, moveClips, moveTrack, replaceClip, snap, trimEnd, trimStart, withFades } from './arrange'
 import { AutomationLane } from './AutomationLane'
@@ -487,7 +487,6 @@ function dragged(session: Session, drag: Drag, dBars: number, dTracks: number, {
     return { song: replaceClip(song, ref, withFades(clip, { ...clip, [mode]: length })), picked }
   }
   if (mode === 'start') return { song: replaceClip(song, ref, trimStart(clip, at(clip.startBar), id ? song.blocks[id]!.bars : undefined)), picked }
-  const sound = session.sounds.get(clip.src)
-  const length = id || !sound ? undefined : sound.duration / secondsPerBar(song.bpm)
+  const length = id ? undefined : session.barsOf(clip) || undefined
   return { song: replaceClip(song, ref, trimEnd(clip, at(clip.startBar + clip.bars), length)), picked }
 }

@@ -22,6 +22,7 @@ import {
 } from '../shared/song'
 import { flushSync } from 'react-dom'
 import type { Sample } from '../room/protocol'
+import { guessTempo, soundOf, speedOf, warpOf } from '../shared/warp'
 import { DRUM_RATE, DRUMS } from '../shared/drums'
 import * as api from './api'
 import * as arrange from './arrange'
@@ -37,6 +38,7 @@ import { Renderer } from './renderer'
 import { Saver, type SaveState } from './saver'
 import { encode24, peakOf } from './sound'
 import { NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
+import { warp } from './warp'
 
 const ENGINE = `superdough@${superdoughPackage.version}`
 const NEW_DRUMS = 's("bd ~ bd ~, ~ sd ~ sd, hh hh hh hh hh hh hh hh")\n'
@@ -64,6 +66,8 @@ export interface SessionState {
   audio: string[]
   /** Outside sounds that could not be loaded, by src. */
   missing: Record<string, string>
+  /** Changed versions of audio that could not be made, by name. */
+  warpFailed: string[]
   /** Ids of the selected clips. The editor and the agent work on the first one. */
   picked: string[]
   /** Whose effects the editor shows instead of a clip. */
@@ -167,7 +171,7 @@ export interface FinishedBlock {
  * changes it. Views subscribe and send intents.
  */
 export class Session {
-  /** Finished sounds by src, for code blocks and outside audio alike. */
+  /** Finished sounds by src, for code blocks and outside audio alike. Changed versions of audio stand under the name that `soundOf` gives them. */
   readonly sounds: Map<string, AudioBuffer>
   readonly ai = new Coauthor(this, (change) => this.update({ ai: { ...this.state.ai, ...change } }))
   private readonly saver = new Saver((save) => this.update({ save }))
@@ -188,6 +192,7 @@ export class Session {
   private copied: { clip: Clip; blockBars?: number; row: number }[] = []
   /** While a knob is held: the code from before, and whose code was applied then. */
   private held: { codes: Record<string, string>; clean: string[]; name: string } | null = null
+  private isWarping = false
   private taps: number[] = []
   private tapTimer?: ReturnType<typeof setTimeout>
 
@@ -213,6 +218,7 @@ export class Session {
         blocks: Object.fromEntries(Object.entries(blocks).map(([id, { code }]) => [id, newBlock(code)])),
         audio: names.audio,
         missing: {},
+        warpFailed: [],
         picked: firstTrack < 0 ? [] : [song.tracks[firstTrack]!.clips[0]!.id],
         effects: false,
         rides: {},
@@ -294,6 +300,7 @@ export class Session {
       effects: picked === undefined && (old.effects === 'master' || same >= 0) && old.effects,
       track: to ?? (same >= 0 ? same : Math.max(0, Math.min(old.track, song.tracks.length - 1))),
     })
+    void this.warpAll()
     this.followSong()
     this.update({ playing: this.player.playing })
     this.ai.songChanged()
@@ -425,12 +432,21 @@ export class Session {
 
   reversePicked() {
     const { song, picked } = this.state
-    if (picked.length > 0) this.commit(arrange.reverseClips(song, picked, (src) => this.barsOf(src)))
+    if (picked.length > 0) this.commit(arrange.reverseClips(song, picked, (clip) => this.barsOf(clip)))
   }
 
-  /** The length of a finished sound in bars. */
-  private barsOf(src: string) {
-    return (this.sounds.get(src)?.duration ?? 0) / secondsPerBar(this.state.song.bpm)
+  /** How many bars the whole sound of a clip takes. 0 while it is not there yet. */
+  barsOf(clip: Clip) {
+    const { bpm } = this.state.song
+    return (this.sounds.get(clip.src)?.duration ?? 0) / speedOf(clip, bpm) / secondsPerBar(bpm)
+  }
+
+  /** Audio stretches along with the tempo of the song, or runs at its own speed again. Without a tempo, a fitting one is taken. */
+  followPicked(isOn: boolean, tempo?: number) {
+    const { song, picked } = this.state
+    if (tempo !== undefined && !(tempo >= 20 && tempo <= 400)) return
+    const guess = (clip: Clip) => Math.min(400, Math.max(20, guessTempo(this.sounds.get(clip.src)?.duration ?? 0, song.bpm)))
+    this.commit(arrange.followTempo(song, picked, (clip) => (isOn ? (tempo ?? clip.tempo ?? guess(clip)) : undefined)))
   }
 
   /** What replaces a single clip would most likely go to the same place. */
@@ -975,9 +991,13 @@ export class Session {
 
   /** Says so if something is missing that will come soon. What is broken stays silent. */
   private isSilent(clips: Clip[]) {
-    const { blocks, missing } = this.state
-    const broken = (src: string) => src in missing || blocks[blockIdOf(src) ?? '']?.status === 'failed'
-    const isWaiting = clips.some(({ src }) => !broken(src) && (!this.sounds.has(src) || /waiting|rendering/.test(blocks[blockIdOf(src) ?? '']?.status ?? '')))
+    const { blocks, missing, warpFailed, song } = this.state
+    const isWaiting = clips.some((clip) => {
+      const { status } = blocks[blockIdOf(clip.src) ?? ''] ?? {}
+      const name = soundOf(clip, song.bpm)
+      if (clip.src in missing || status === 'failed' || warpFailed.includes(name)) return false
+      return !this.sounds.has(name) || status === 'waiting' || status === 'rendering'
+    })
     if (isWaiting) this.tell('渲染完成后再试')
     return isWaiting
   }
@@ -991,7 +1011,7 @@ export class Session {
       exportSong(song, this.sounds, name, options).then((file) => {
         if (!file) return this.tell('这一段没有声音', true)
         download(file.name, file.blob)
-        const silent = [...new Set(clips.map(({ src }) => src).filter((src) => !this.sounds.has(src)))]
+        const silent = [...new Set(clips.filter((clip) => !this.sounds.has(soundOf(clip, song.bpm))).map(({ src }) => src))]
         const notes = [
           file.turnedDown > 0 && `已导出。为避免削波，电平降低了 ${file.turnedDown.toFixed(1)} dB`,
           silent.length > 0 && `未导出的片段：${silent.join('、')}`,
@@ -1179,9 +1199,34 @@ export class Session {
     try {
       this.setSound(src, await this.decode(await api.loadAudio(audioNameOf(src)!)))
       this.update({})
+      void this.warpAll()
     } catch {
       this.update({ missing: { ...this.state.missing, [src]: `找不到 ${src}。放回工程文件夹后刷新页面` } })
     }
+  }
+
+  /** Makes the versions of outside audio that the song needs, one after the other, and forgets those it no longer needs. */
+  private async warpAll() {
+    if (this.isWarping) return
+    this.isWarping = true
+    for (;;) {
+      const { song, warpFailed } = this.state
+      const clips = song.tracks.flatMap((t) => t.clips)
+      const clip = clips.find((c) => this.sounds.has(c.src) && !this.sounds.has(soundOf(c, song.bpm)) && !warpFailed.includes(soundOf(c, song.bpm)))
+      if (!clip) break
+      const name = soundOf(clip, song.bpm)
+      try {
+        this.setSound(name, await warp(this.sounds.get(clip.src)!, warpOf(clip, song.bpm)!))
+        this.update({})
+      } catch (e) {
+        this.update({ warpFailed: [...warpFailed, name] })
+        this.tell(`变调或变速失败：${(e as Error).message}`, true)
+      }
+    }
+    const { song } = this.state
+    const needed = new Set(song.tracks.flatMap((t) => t.clips.map((c) => soundOf(c, song.bpm))))
+    for (const name of [...this.sounds.keys()]) if (name.includes('?') && !needed.has(name)) this.sounds.delete(name)
+    this.isWarping = false
   }
 
   private async useStoredSound(id: string, recipe: Recipe) {
