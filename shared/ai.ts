@@ -20,6 +20,8 @@ export interface CodeRequest {
   effort: Effort
   /** From the last reply, to go on from there. */
   conversation: string | null
+  /** Leaves that one as it is and goes on with a copy. */
+  isCopy?: boolean
 }
 
 export interface CodeReply {
@@ -45,6 +47,8 @@ export const isModel = (name: unknown): name is ModelName => MODELS.includes(nam
 /** What reaches the page while it waits for an answer, one per line. */
 export type Progress =
   | { model: string }
+  /** Known before the answer, so that a request that was stopped is remembered as well. */
+  | { conversation: string }
   | { now: 'thinking' | 'answering' | 'retrying' }
   | { now: 'calling'; tool: string }
   /** The next words of the answer. */

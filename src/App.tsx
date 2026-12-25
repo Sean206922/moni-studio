@@ -1,7 +1,7 @@
 import { Circle, Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Redo2, Repeat, SkipBack, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { secondsPerBar } from '../shared/song'
-import { copySong, newSong, renameSong } from './api'
+import { newSong } from './api'
 import { AgentPanel } from './AgentPanel'
 import { Browser } from './Browser'
 import { EditorPanel } from './EditorPanel'
@@ -125,11 +125,6 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
   const { song, loop, panels, playing, recording, tapped } = state
   const [dialog, setDialog] = useState<DialogName | null>(null)
   const close = () => setDialog(null)
-  /** The service has another song now, or the same one under another name. */
-  const goTo = async (work: Promise<unknown>) => {
-    await work
-    location.assign('/')
-  }
   return (
     <header className="top">
       <div className="views start">
@@ -142,7 +137,7 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         >
           <PanelLeft size={16} />
         </button>
-        <MenuBar session={session} state={state} onDialog={setDialog} onNew={() => void goTo(newSong()).catch((e: Error) => session.tell(e.message, true))} />
+        <MenuBar session={session} state={state} onDialog={setDialog} onNew={() => void session.goTo(newSong)} />
         <button className="icon" aria-label="撤销" data-hint={`撤销　${MOD} Z`} disabled={!session.canUndo} onClick={() => session.undo()}>
           <Undo2 size={16} />
         </button>
@@ -227,8 +222,8 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
       </div>
       {dialog === 'record' && <RecordDialog session={session} state={state} onClose={close} />}
       {dialog === 'export' && <ExportDialog session={session} state={state} onClose={close} />}
-      {dialog === 'rename' && <NameDialog title="重命名" name={state.name} action="重命名" onDone={(name) => session.whenSaved().then(() => goTo(renameSong(name)))} onClose={close} />}
-      {dialog === 'copy' && <NameDialog title="另存为" name={state.name} action="保存" onDone={(name) => session.whenSaved().then(() => goTo(copySong(name)))} onClose={close} />}
+      {dialog === 'rename' && <NameDialog title="重命名" name={state.name} action="重命名" onDone={(name) => session.rename(name)} onClose={close} />}
+      {dialog === 'copy' && <NameDialog title="另存为" name={state.name} action="保存" onDone={(name) => session.saveAs(name)} onClose={close} />}
     </header>
   )
 }

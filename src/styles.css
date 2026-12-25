@@ -454,3 +454,19 @@ button { border: 0; background: none; cursor: pointer; }
 .target { align-self: flex-start; max-width: 100%; padding: 1px 7px; border-radius: 3px; background: var(--raised); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .ai-ask textarea { width: 100%; resize: none; padding: 8px; border: 0; border-radius: 4px; background: var(--page); }
 .ai-ask textarea::placeholder { color: var(--quiet); }
+
+/* Songs and their conversations. */
+.song .row { padding-right: 24px; }
+.song .fold { position: absolute; top: 0; left: 4px; width: 18px; height: 24px; padding: 3px; color: var(--quiet); }
+.song:hover .row small, .song:focus-within .row small { visibility: hidden; }
+.row.chat { padding-left: 42px; color: var(--quiet); }
+.row.chat span { flex: 1 1 auto; min-width: 0; }
+.row.chat small { flex: none; }
+.row.chat[aria-current] { color: var(--text); }
+.chat-name { width: calc(100% - 46px); margin: 1px 4px 1px 38px; height: 22px; background: var(--line); }
+.chat-pick { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 0; }
+.chat-pick strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pick svg { flex: none; color: var(--quiet); }
+.chat-pick:disabled { cursor: default; }
+.ai-bar > .plain { flex: none; }
+.menu { max-width: 340px; }

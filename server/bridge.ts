@@ -68,6 +68,11 @@ export class Bridge {
     this.busy.get(id)?.done(answer)
   }
 
+  /** The page of this song goes on with another one, and has to ask again. */
+  release(song: string) {
+    this.waiting.get(song)?.(null)
+  }
+
   private dispatch(song: string) {
     const give = this.waiting.get(song)
     const job = give && this.queue.find((other) => other.song === song)

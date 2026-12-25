@@ -1,8 +1,10 @@
+import type { Outcome as Decision } from '../shared/chat'
 import { blockIdOf, type Song } from '../shared/song'
 import type { Measurement } from './loudness'
 import { toFile } from './treatment'
 
-export type Outcome = '接受了' | '拒绝了' | '没有接受，要求接着这份草稿改' | '还没有决定，草稿已经算在下面的内容里'
+/** Beyond what the user can decide, drafts can still be open. */
+type Outcome = Decision | '没有接受，要求接着这份草稿改' | '还没有决定，草稿已经算在下面的内容里'
 
 /** How much code goes along unasked, in characters. The rest is only listed, and can be read. */
 const MAX_CODE = 6000

@@ -54,6 +54,10 @@ const NEW_CLIP_BARS = 4
 const TAP_PAUSE = 2000
 const PANELS_KEY = 'panels'
 const INPUT_KEY = 'input'
+/** The conversation that the next song opens with. */
+const CHAT_KEY = 'chat'
+/** Instead of the id of a conversation: a new one. */
+export const NO_CHAT = 'new'
 /** A take that is shorter was stopped by mistake. In bars. */
 const SHORTEST_TAKE = 1 / 16
 
@@ -249,7 +253,7 @@ export class Session {
   }
 
   static async open(): Promise<Session> {
-    const { name, canRename = false, song, blocks, names } = await api.loadProject()
+    const { name, canRename = false, song, blocks, names, chats } = await api.loadProject()
     const sounds = new Map<string, AudioBuffer>()
     const session = new Session(
       {
@@ -278,7 +282,7 @@ export class Session {
         // Automation is a way of working on one song, not a setting.
         panels: { ...PANELS, ...JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}'), automation: false },
         message: null,
-        ai: NO_AI,
+        ai: { ...NO_AI, chats },
         save: 'saved',
       },
       await Player.create(song, sounds),
@@ -290,6 +294,10 @@ export class Session {
       else session.queue(id)
     }
     void session.ai.prepare()
+    const wanted = sessionStorage.getItem(CHAT_KEY)
+    sessionStorage.removeItem(CHAT_KEY)
+    const chat = wanted ?? chats[0]?.id
+    if (chat && chat !== NO_CHAT) void session.ai.openChat(chat)
     const sources = new Set(song.tracks.flatMap((t) => t.clips.map((c) => c.src)))
     for (const src of sources) if (audioNameOf(src)) void session.loadOutsideAudio(src)
     return session
@@ -894,6 +902,11 @@ export class Session {
     return id
   }
 
+  /** For a draft from an earlier visit. */
+  keepName(id: string) {
+    this.names.blocks.add(folded(id))
+  }
+
   setBlockBars(id: string, bars: number) {
     this.updateBlock(id, { status: 'waiting' })
     this.commit(arrange.withBlock(this.state.song, id, bars))
@@ -1400,10 +1413,47 @@ export class Session {
     }
   }
 
+  /** Until these blocks have been loaded or rendered. */
+  async whenHeard(ids: string[]) {
+    while (ids.some((id) => /waiting|rendering/.test(this.state.blocks[id]?.status ?? ''))) await new Promise((done) => setTimeout(done, 100))
+  }
+
+  /** Brings something else than the song to disk, after what waits already. */
+  save(what: string, work: () => Promise<unknown>) {
+    this.saver.put(what, work)
+  }
+
+  // The other songs
+
+  async rename(name: string) {
+    await this.whenSaved()
+    this.update(await api.renameSong(name))
+  }
+
+  /** Goes on with a copy. */
+  async saveAs(name: string) {
+    await this.whenSaved()
+    this.update(await api.copySong(name))
+    this.ai.songCopied()
+  }
+
+  /** Leaves the song. `chat` is the conversation to open in the other one. */
+  async goTo(work: () => Promise<unknown>, chat?: string) {
+    if (this.state.ai.step) return this.tell('Agent 正在工作，请先停止')
+    try {
+      await this.whenSaved()
+      await work()
+      if (chat) sessionStorage.setItem(CHAT_KEY, chat)
+      location.assign('/')
+    } catch (e) {
+      this.tell((e as Error).message, true)
+    }
+  }
+
   /** What would be lost if the page closed now. */
   get isUnsaved() {
     const { save, blocks, song, ai } = this.state
-    return save !== 'saved' || this.tape !== null || ai.proposal !== null || Object.keys(song.blocks).some((id) => blocks[id]!.draft !== blocks[id]!.code)
+    return save !== 'saved' || this.tape !== null || ai.step !== null || Object.keys(song.blocks).some((id) => blocks[id]!.draft !== blocks[id]!.code)
   }
 
   /** The song was opened in a newer page. Two pages would overwrite each other's changes. */

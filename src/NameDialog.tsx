@@ -18,10 +18,13 @@ export function NameDialog({ title, name, action, onDone, onClose }: { title: st
           if (!wanted || isBusy) return
           if (wanted === name) return box.current!.close()
           setBusy(true)
-          onDone(wanted).catch((e: Error) => {
-            setBusy(false)
-            setError(e.message)
-          })
+          onDone(wanted).then(
+            () => box.current!.close(),
+            (e: Error) => {
+              setBusy(false)
+              setError(e.message)
+            },
+          )
         }}
       >
         <h2>{title}</h2>

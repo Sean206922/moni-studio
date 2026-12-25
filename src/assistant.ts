@@ -17,9 +17,10 @@ export interface Abilities {
 
 /** The conversation with the AI. Messages are only ever added at the end, because its thinking is tied to them. */
 export class Assistant {
-  private readonly messages: Conversation = []
-
-  constructor(private readonly send: (messages: Conversation, signal: AbortSignal) => Promise<AiReply>) {}
+  constructor(
+    private readonly send: (messages: Conversation, signal: AbortSignal) => Promise<AiReply>,
+    readonly messages: Conversation = [],
+  ) {}
 
   /** Returns what the AI says to the user. After a failure the conversation is as it was before. */
   async ask(request: string, abilities: Abilities, signal: AbortSignal, blocks = 1): Promise<string> {

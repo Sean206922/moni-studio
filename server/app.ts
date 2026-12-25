@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
+import type { ChatLine } from '../shared/chat'
 import { isBlockId, parseSong } from '../shared/song'
 import { isEffort, isModel, type Progress } from '../shared/ai'
 import { OWN_AGENT } from '../shared/agent'
@@ -48,7 +49,7 @@ class HttpError extends Error {
 export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: ClaudeCode, mcpFile = '') {
   const bridge = new Bridge()
   // For the agent of the panel. Another program would have to start first, and Claude Code does not always wait for that.
-  const ownTools = createMcpHandler(() => agentTools((tool, input) => bridge.ask(library.tokenOf(library.current), { tool, input, client: OWN_AGENT })))
+  const ownTools = createMcpHandler(() => agentTools((tool, input) => bridge.ask(library.current.key, { tool, input, client: OWN_AGENT })))
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : e instanceof AiError ? 502 : 500
@@ -77,7 +78,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
         return void res.end()
       }
       const call = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
-      return send(res, 200, 'application/json', JSON.stringify(await bridge.ask(library.tokenOf(library.current), call)))
+      return send(res, 200, 'application/json', JSON.stringify(await bridge.ask(library.current.key, call)))
     }
     if (pathname.startsWith('/api/')) {
       const project = projectOf(req)
@@ -113,7 +114,9 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
       await work().catch((e: Error) => {
         throw new HttpError(400, e.message)
       })
-      return json({})
+      if (route === 'copy-song') bridge.release(project.key)
+      const { current } = library
+      return json({ token: library.tokenOf(current), name: path.basename(current.dir), canRename: library.canRename(current) })
     }
     if (req.method === 'GET' && route === 'ai-key') return json({ ready: await ai.hasKey() })
     if (req.method === 'GET' && route === 'claude-code') return json({ state: await claudeCode.state() })
@@ -138,7 +141,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     if (req.method === 'GET' && route === 'agent-call') {
       const gone = new AbortController()
       res.on('close', () => gone.abort())
-      return json(await bridge.next(library.tokenOf(project), gone.signal))
+      return json(await bridge.next(project.key, gone.signal))
     }
     if (req.method === 'POST' && route === 'agent-answer') {
       const { id, ...answer } = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
@@ -146,6 +149,17 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
       return json({})
     }
     if (id === undefined || !isBlockId(id) || route.split('/').length !== 2) throw new HttpError(404, 'not found')
+    if (kind === 'chat') {
+      if (req.method === 'GET') {
+        const text = await project.readChat(id)
+        if (text === null) throw new HttpError(404, '找不到这个对话')
+        return json({ text })
+      }
+      if (req.method === 'POST') await project.addToChat(id, badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')) as ChatLine[]))
+      else if (req.method === 'DELETE') await project.removeChat(id)
+      else throw new HttpError(405, 'method not allowed')
+      return json({})
+    }
     if (req.method === 'PUT' && kind === 'code') {
       await project.writeCode(id, (await body(req)).toString('utf8'))
       return json({})

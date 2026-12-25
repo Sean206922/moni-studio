@@ -1,12 +1,13 @@
 import { AudioLines, ChevronDown, ChevronRight, FileCode, Music, Play, Plus, Square } from 'lucide-react'
-import { useCallback, useEffect, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { SongEntry } from '../server/library'
+import type { ChatInfo } from '../shared/chat'
 import { audioNameOf, audioSrc, blockIdOf, blockSrc } from '../shared/song'
 import { listSongs, newSong, openSong } from './api'
 import { usesOf } from './arrange'
 import { clipHue } from './hue'
 import { Menu, type MenuState } from './Menu'
-import type { Session, SessionState } from './session'
+import { NO_CHAT, type Session, type SessionState } from './session'
 
 /** What a drag from here to the timeline carries: the source of the new clip. */
 export const SOURCE = 'application/x-song-source'
@@ -26,7 +27,7 @@ export function Browser({ session, state }: { session: Session; state: SessionSt
   ]
   return (
     <nav className="browser" aria-label="浏览器" hidden={!panels.browser}>
-      <Songs session={session} name={state.name} />
+      <Songs session={session} state={state} onMenu={setMenu} />
       {groups.map(({ label, items }) => items.length > 0 && <Group key={label} label={label} children={items.map(source)} />)}
       {menu && <Menu {...menu} onClose={closeMenu} />}
     </nav>
@@ -49,47 +50,167 @@ function Group({ label, action, children }: { label: string; action?: ReactNode;
   )
 }
 
-function Songs({ session, name }: { session: Session; name: string }) {
+/** How many conversations a song shows before it folds the rest away. */
+const FEW = 5
+
+/** Every song with its conversations, as projects have them in a coding tool. */
+function Songs({ session, state, onMenu }: { session: Session; state: SessionState; onMenu: (menu: MenuState) => void }) {
   const [songs, setSongs] = useState<SongEntry[]>([])
+  const [removing, setRemoving] = useState<ChatInfo | null>(null)
+  const { name } = state
   useEffect(() => {
     const load = () => void listSongs().then(setSongs, (e: Error) => session.tell(e.message, true))
     load()
     // Folders can come and go while another program is in front.
     addEventListener('focus', load)
     return () => removeEventListener('focus', load)
-  }, [session])
+  }, [session, name])
 
-  const go = async (work: Promise<unknown>) => {
-    try {
-      await work
-      location.assign('/')
-    } catch (e) {
-      session.tell((e as Error).message, true)
-    }
-  }
   return (
     <Group
       label="歌曲"
       action={
-        <button className="icon" aria-label="新建歌曲" data-hint="新建歌曲" onClick={() => void go(newSong())}>
+        <button className="icon" aria-label="新建歌曲" data-hint="新建歌曲" onClick={() => void session.goTo(newSong)}>
           <Plus size={14} />
         </button>
       }
     >
-      {songs.map(({ id, name: title, open, place, changed }) => (
-        <button
-          key={id}
-          className="row"
-          aria-current={open || undefined}
-          data-hint={place ?? title}
-          onClick={() => open || void go(openSong(id))}
-        >
+      {songs.map((song) => (
+        <SongRow key={song.id} song={song} session={session} state={state} onMenu={onMenu} onRemove={setRemoving} />
+      ))}
+      {removing && <RemoveChat chat={removing} session={session} onClose={() => setRemoving(null)} />}
+    </Group>
+  )
+}
+
+interface SongRowProps {
+  song: SongEntry
+  session: Session
+  state: SessionState
+  onMenu: (menu: MenuState) => void
+  onRemove: (chat: ChatInfo) => void
+}
+
+function SongRow({ song: { id, name: title, open, place, changed, chats: stored }, session, state, onMenu, onRemove }: SongRowProps) {
+  const [isOpen, setOpen] = useState(open)
+  const [isLong, setLong] = useState(false)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const chats = open ? state.ai.chats : stored
+  const name = open ? state.name : title
+  const go = (chat: string) => {
+    if (!open) return void session.goTo(() => openSong(id), chat)
+    session.showPanel('agent', true)
+    if (chat === NO_CHAT) session.ai.newChat()
+    else void session.ai.openChat(chat)
+  }
+  const openMenu = (e: MouseEvent, chat: ChatInfo) => {
+    e.preventDefault()
+    if (!open) return
+    onMenu({
+      x: e.clientX,
+      y: e.clientY,
+      groups: [
+        [
+          { label: '重命名', keys: 'F2', run: () => setRenaming(chat.id) },
+          { label: '删除', disabled: state.ai.step !== null && chat.id === state.ai.chat, run: () => onRemove(chat) },
+        ],
+      ],
+    })
+  }
+  return (
+    <>
+      <div className="source song">
+        <button className="fold" aria-label={`${name} 的对话`} aria-expanded={isOpen} disabled={chats.length === 0} onClick={() => setOpen(!isOpen)}>
+          {chats.length > 0 && (isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />)}
+        </button>
+        <button className="row" aria-current={open || undefined} data-hint={place ?? name} onClick={() => (open ? setOpen(!isOpen) : void session.goTo(() => openSong(id)))}>
           <Music size={14} />
-          <span>{open ? name : title}</span>
+          <span>{name}</span>
           <small>{place ? folderOf(place) : dayOf(changed)}</small>
         </button>
-      ))}
-    </Group>
+        <button className="icon" aria-label={`在 ${name} 中新建对话`} data-hint="新对话" onClick={() => go(NO_CHAT)}>
+          <Plus size={13} />
+        </button>
+      </div>
+      {isOpen &&
+        (isLong ? chats : chats.slice(0, FEW)).map((chat) =>
+          renaming === chat.id ? (
+            <ChatName
+              key={chat.id}
+              title={chat.title}
+              onDone={(wanted) => {
+                setRenaming(null)
+                if (wanted && wanted !== chat.title) session.ai.renameChat(chat.id, wanted)
+              }}
+            />
+          ) : (
+            <button
+              key={chat.id}
+              className="row chat"
+              aria-current={(open && chat.id === state.ai.chat) || undefined}
+              data-hint={chat.title}
+              onClick={() => go(chat.id)}
+              onContextMenu={(e) => openMenu(e, chat)}
+              onKeyDown={(e) => e.key === 'F2' && open && setRenaming(chat.id)}
+            >
+              <span>{chat.title}</span>
+              <small>{dayOf(chat.changed)}</small>
+            </button>
+          ),
+        )}
+      {isOpen && !isLong && chats.length > FEW && (
+        <button className="row chat" onClick={() => setLong(true)}>
+          其他 {chats.length - FEW} 个对话
+        </button>
+      )}
+    </>
+  )
+}
+
+/** Esc keeps the old name. */
+function ChatName({ title, onDone }: { title: string; onDone: (title: string | null) => void }) {
+  const isCancelled = useRef(false)
+  return (
+    <input
+      className="name chat-name"
+      aria-label="对话名称"
+      defaultValue={title}
+      maxLength={64}
+      autoFocus
+      onFocus={(e) => e.target.select()}
+      onBlur={(e) => onDone(isCancelled.current ? null : e.target.value.trim())}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        isCancelled.current = e.key === 'Escape'
+        if (e.key === 'Escape' || (e.key === 'Enter' && !e.nativeEvent.isComposing)) e.currentTarget.blur()
+      }}
+    />
+  )
+}
+
+/** The file is gone afterwards, so this asks first. */
+function RemoveChat({ chat, session, onClose }: { chat: ChatInfo; session: Session; onClose: () => void }) {
+  const box = useRef<HTMLDialogElement>(null)
+  useEffect(() => box.current!.showModal(), [])
+  return (
+    <dialog ref={box} className="dialog name-dialog" aria-label="删除对话" onClose={onClose}>
+      <h2>删除对话</h2>
+      <p>“{chat.title}”会从硬盘删除，无法撤销。歌曲不变</p>
+      <div className="dialog-buttons">
+        <button className="plain" onClick={() => box.current!.close()}>
+          取消
+        </button>
+        <button
+          className="apply"
+          onClick={() => {
+            session.ai.removeChat(chat.id)
+            box.current!.close()
+          }}
+        >
+          删除
+        </button>
+      </div>
+    </dialog>
   )
 }
 

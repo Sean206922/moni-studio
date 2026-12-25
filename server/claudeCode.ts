@@ -40,7 +40,7 @@ export class ClaudeCode {
 
   /** `address` says how the tools reach this very app, even if another one was started later. */
   async reply(
-    { prompt, conversation, model, effort }: CodeRequest,
+    { prompt, conversation, isCopy, model, effort }: CodeRequest,
     address: { port: number; token: string },
     signal: AbortSignal,
     report: (progress: Progress) => void = () => {},
@@ -60,7 +60,7 @@ export class ClaudeCode {
       ...['--allowedTools', 'mcp__music-ide'],
       ...OWN_SETTINGS,
       '--disable-slash-commands',
-      ...(conversation ? ['--resume', conversation] : []),
+      ...(conversation ? ['--resume', conversation, ...(isCopy ? ['--fork-session'] : [])] : []),
     ]
     let result: Result | undefined
     let hasTools = true
@@ -73,6 +73,7 @@ export class ClaudeCode {
         // Without them it would only talk, and use up the plan for it.
         hasTools = message.tools.includes('mcp__music-ide__draft_clip')
         if (!hasTools) attempt.abort()
+        else if (message.session_id) report({ conversation: message.session_id })
       }
       if (message?.type === 'system' && message.subtype === 'api_retry') report({ now: 'retrying' })
       const progress = message?.type === 'stream_event' && progressOf(message.event)
@@ -167,7 +168,7 @@ interface Result {
 }
 
 /** The messages that matter here. There are more. */
-type Message = Result | { type: 'system'; subtype: 'init'; model: string; tools: string[] } | { type: 'system'; subtype: 'api_retry' } | { type: 'stream_event'; event: Parameters<typeof progressOf>[0] }
+type Message = Result | { type: 'system'; subtype: 'init'; session_id?: string; model: string; tools: string[] } | { type: 'system'; subtype: 'api_retry' } | { type: 'stream_event'; event: Parameters<typeof progressOf>[0] }
 
 function parse(line: string): Message | null {
   try {

@@ -1,9 +1,10 @@
-import { Check, ChevronDown, LoaderCircle, Plug, Square, X } from 'lucide-react'
+import { Check, ChevronDown, LoaderCircle, Plug, Plus, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { agentCommand } from './api'
 import { EFFORTS, MODELS } from '../shared/ai'
 import { Menu, type MenuItem } from './Menu'
-import type { Entry, Run, Step } from './coauthor'
+import type { Entry, Run } from '../shared/chat'
+import type { Step } from './coauthor'
 import { titleOf } from './EditorPanel'
 import { mentionables, tagsOf, type Mentionable } from './mentions'
 import type { Session, SessionState } from './session'
@@ -20,15 +21,13 @@ export function AgentPanel({ session, state }: { session: Session; state: Sessio
   return (
     <aside className="ai" aria-label="Agent" hidden={!state.panels.agent}>
       <div className="ai-bar">
-        <strong>Agent</strong>
+        <ChatPick session={session} state={state} />
         <button className="plain push" aria-label="从外部连接" aria-expanded={isConnecting} data-hint="从终端里的 Claude Code 改这首歌" onClick={() => setIsConnecting(!isConnecting)}>
           <Plug size={14} />
         </button>
-        {log.length > 0 && (
-          <button className="plain" onClick={() => session.ai.startOver()}>
-            新对话
-          </button>
-        )}
+        <button className="plain" aria-label="新对话" data-hint="新对话" disabled={log.length === 0} onClick={() => session.ai.newChat()}>
+          <Plus size={15} />
+        </button>
       </div>
       {isConnecting && <Connect session={session} />}
       <div className="ai-log">
@@ -42,6 +41,33 @@ export function AgentPanel({ session, state }: { session: Session; state: Sessio
       </div>
       <Ask session={session} state={state} />
     </aside>
+  )
+}
+
+/** The conversation that is open. The others of this song are behind it. */
+function ChatPick({ session, state }: { session: Session; state: SessionState }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const close = useCallback(() => setAt(null), [])
+  const { chat, chats, title } = state.ai
+  return (
+    <>
+      <button
+        className="chat-pick"
+        aria-label={`对话：${title}`}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        disabled={chats.length === 0}
+        data-hint={title}
+        onClick={(e) => {
+          const { left, bottom } = e.currentTarget.getBoundingClientRect()
+          setAt({ x: left, y: bottom + 2 })
+        }}
+      >
+        <strong>{title}</strong>
+        {chats.length > 0 && <ChevronDown size={12} />}
+      </button>
+      {at && <Menu {...at} groups={[chats.slice(0, 12).map((one) => ({ label: one.title, checked: one.id === chat, run: () => void session.ai.openChat(one.id) }))]} onClose={close} />}
+    </>
   )
 }
 

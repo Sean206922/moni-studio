@@ -3,6 +3,7 @@ import { cp, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from 'n
 import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { isBlockId } from '../shared/song'
+import type { ChatInfo } from '../shared/chat'
 import { Project } from './project'
 
 export interface SongEntry {
@@ -13,15 +14,19 @@ export interface SongEntry {
   open: boolean
   /** When it was last changed, in milliseconds. */
   changed: number
+  chats: ChatInfo[]
 }
 
 /** The songs this computer has, and which one is open. New songs go to one folder, like in other music software. */
 export class Library {
+  /** From before a song got another name. Pages can still send something with it. */
+  private readonly former = new Map<string, Project>()
+
   private constructor(
     readonly songsDir: string,
     private readonly secret: Buffer,
     private readonly extra: Set<string>,
-    private readonly projects: Map<string, Project>,
+    private readonly projects: Set<Project>,
     public current: Project,
   ) {}
 
@@ -29,7 +34,7 @@ export class Library {
   static async open({ folder, sample, songsDir, settingsDir }: { folder?: string; sample: string; songsDir: string; settingsDir: string }) {
     const project = folder ? await Project.open(folder) : await blankIn(songsDir).catch(() => Project.open(sample))
     const extra = new Set([path.resolve(sample), project.dir])
-    return new Library(songsDir, await secretIn(settingsDir), extra, new Map([[project.dir, project]]), project)
+    return new Library(songsDir, await secretIn(settingsDir), extra, new Set([project]), project)
   }
 
   /**
@@ -41,7 +46,7 @@ export class Library {
   }
 
   byToken(isIt: (token: string) => boolean): Project | undefined {
-    return [...this.projects.values()].find((project) => isIt(this.tokenOf(project)))
+    return [...this.projects].find((project) => isIt(this.tokenOf(project))) ?? [...this.former].find(([token]) => isIt(token))?.[1]
   }
 
   /** The one that was changed last comes first. */
@@ -50,11 +55,13 @@ export class Library {
     songs.sort((a, b) => b.changed - a.changed)
     const dirs = songs.map(({ dir }) => dir)
     const names = dirs.map((dir) => path.basename(dir))
+    const chats = await Promise.all(dirs.map((dir) => new Project(dir).chats()))
     return dirs.map((dir, i) => ({
       id: idOf(dir),
       name: names[i]!,
       open: dir === this.current.dir,
       changed: songs[i]!.changed,
+      chats: chats[i]!,
       ...(names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!) && { place: path.dirname(dir) }),
     }))
   }
@@ -74,15 +81,13 @@ export class Library {
     return path.dirname(project.dir) === path.resolve(this.songsDir)
   }
 
-  /** The song that is open gets another name. */
+  /** The song that is open gets another name. The page goes on with it. */
   async rename(project: Project, wanted: string) {
     if (!this.canRename(project)) throw new Error('这首歌不在歌曲文件夹里，请用“另存为”')
     const dir = await this.freeDir(wanted)
-    await project.settled()
-    await patiently(() => rename(project.dir, dir))
-    this.projects.delete(project.dir)
+    this.former.set(this.tokenOf(project), project)
     this.extra.delete(project.dir)
-    this.use(await Project.open(dir))
+    await project.moveTo(dir, (from, to) => patiently(() => rename(from, to))).finally(() => this.extra.add(project.dir))
   }
 
   /** Goes on with a copy. The old song stays as it is. */
@@ -93,7 +98,10 @@ export class Library {
     // On Windows a copy keeps the time of the original, but the list goes by the latest change.
     const now = new Date()
     await utimes(path.join(dir, 'song.json'), now, now)
-    this.use(await Project.open(dir))
+    const copy = await Project.open(dir)
+    // Two songs cannot go on with one conversation of Claude Code.
+    for (const { id } of await copy.chats()) await copy.addToChat(id, [{ type: 'copied' }])
+    this.use(copy)
   }
 
   private async freeDir(wanted: string) {
@@ -107,8 +115,8 @@ export class Library {
   }
 
   private use(project: Project) {
-    this.current = this.projects.get(project.dir) ?? project
-    this.projects.set(project.dir, this.current)
+    this.current = [...this.projects].find(({ dir }) => dir === project.dir) ?? project
+    this.projects.add(this.current)
   }
 
   private async songs() {

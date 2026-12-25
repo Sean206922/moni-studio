@@ -1,0 +1,158 @@
+import type { Conversation } from './ai'
+
+/**
+ * A conversation with the agent is a file in the folder of its song, so it stays with the song wherever that goes.
+ * Every line is one thing that happened. Lines are only ever added, and reading them again gives the state.
+ */
+
+/** New code of a track, the master or a clip. */
+export interface Edit {
+  /** The id of a track or a clip. */
+  id: string
+  kind: 'track' | 'master' | 'clip'
+  title: string
+  before: string
+  after: string
+}
+
+/** Where a draft goes. */
+export type Spot =
+  /** The block changes wherever it is used. `clip` is the one that stays selected. */
+  | { kind: 'block'; clip?: string }
+  /** One clip gets a block of its own. */
+  | { kind: 'copy'; clip: string; src: string }
+  /** A clip that does not exist yet, on a track that is there or on a new one. */
+  | { kind: 'new'; clip: string; track: { id: string; name?: string; isNew: boolean }; startBar: number; bars: number }
+
+/** One block that a request can change, or the new clip it is for. */
+export interface Piece {
+  /** The block whose code changes or is copied. Null for a new clip. */
+  origin: string | null
+  before: string | null
+  /** The length of the block. */
+  bars: number
+  /** Set when the draft becomes a block of its own. */
+  isNew: boolean
+  spot: Spot
+}
+
+/** A finished request, to look up later. */
+export interface Run {
+  did: string[]
+  seconds: number
+  model: string | null
+}
+
+export interface Entry {
+  from: 'user' | 'ai' | 'error'
+  text: string
+  /** On a request: what it was about. */
+  title?: string
+  /** On the end of a request: how it went. */
+  run?: Run
+  /** Set once a draft was accepted, so that it can be taken back. */
+  accepted?: { codes: { id: string; before: string | null; after: string }[]; edits: Edit[]; clips: string[] }
+}
+
+export type Outcome = '接受了' | '拒绝了'
+
+export interface SavedDraft {
+  id: string
+  piece: Piece
+  code: string
+}
+
+/** `n` counts the lines of a page, because one that was sent twice may be there twice. */
+export type ChatLine = { n?: number } & (
+  | { type: 'chat'; version: 1; created: number }
+  | { type: 'title'; title: string }
+  | { type: 'entry'; entry: Entry }
+  /** The last request was not sent after all. */
+  | { type: 'unsaid' }
+  /** What Claude Code calls this conversation. */
+  | { type: 'claude'; conversation: string }
+  /** The song was copied. From here on, the two go their own ways. */
+  | { type: 'copied' }
+  /** What was said to the API and back. */
+  | { type: 'messages'; messages: Conversation }
+  | { type: 'draft'; draft: SavedDraft }
+  | { type: 'edit'; edit: Edit }
+  /** Out of the decision. */
+  | { type: 'dropped'; ids: string[] }
+  /** All drafts are done with. Null when they no longer fitted. */
+  | { type: 'decided'; outcome: Outcome | null }
+)
+
+export interface ChatInfo {
+  id: string
+  title: string
+  /** When something was last said, in milliseconds. */
+  changed: number
+}
+
+export interface Chat {
+  title: string
+  log: Entry[]
+  conversation: string | null
+  /** Claude Code has to go on with a copy of the conversation. */
+  isCopy: boolean
+  messages: Conversation
+  drafts: SavedDraft[]
+  edits: Edit[]
+  /** What the agent has not heard of yet. */
+  outcome: Outcome | null
+  /** The number of the last line. */
+  n: number
+}
+
+const MAX_TITLE = 40
+export const NEW_CHAT = '新对话'
+
+export function readChat(text: string): Chat {
+  const chat: Chat = { title: '', log: [], conversation: null, isCopy: false, messages: [], drafts: [], edits: [], outcome: null, n: 0 }
+  for (const row of text.split('\n')) {
+    const line = parse(row)
+    if (!line || (line.n !== undefined && line.n <= chat.n)) continue
+    chat.n = line.n ?? chat.n
+    apply(chat, line)
+  }
+  chat.title ||= titleFrom(chat.log)
+  return chat
+}
+
+/** The first request says what it is about. */
+export function titleFrom(log: Entry[]): string {
+  const text = log.find(({ from }) => from === 'user')?.text.trim().replace(/\s+/g, ' ') ?? NEW_CHAT
+  return text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE)}…` : text
+}
+
+function apply(chat: Chat, line: ChatLine) {
+  const put = <T extends { id: string }>(list: T[], one: T) => {
+    const at = list.findIndex(({ id }) => id === one.id)
+    list.splice(at < 0 ? list.length : at, 1, one)
+  }
+  if (line.type === 'title') chat.title = line.title
+  else if (line.type === 'entry') {
+    chat.log.push(line.entry)
+    if (line.entry.from === 'ai' && line.entry.run) chat.outcome = null
+  } else if (line.type === 'unsaid') chat.log.pop()
+  else if (line.type === 'claude') Object.assign(chat, { conversation: line.conversation, isCopy: false })
+  else if (line.type === 'copied') chat.isCopy = chat.conversation !== null
+  else if (line.type === 'messages') chat.messages.push(...line.messages)
+  else if (line.type === 'draft') put(chat.drafts, line.draft)
+  else if (line.type === 'edit') put(chat.edits, line.edit)
+  else if (line.type === 'dropped') {
+    chat.drafts = chat.drafts.filter(({ id }) => !line.ids.includes(id))
+    chat.edits = chat.edits.filter(({ id }) => !line.ids.includes(id))
+  } else if (line.type === 'decided') Object.assign(chat, { drafts: [], edits: [], outcome: line.outcome })
+}
+
+/** The last line is cut off if the computer went down while it was written. */
+function parse(row: string): ChatLine | null {
+  if (!row.trim()) return null
+  try {
+    return JSON.parse(row)
+  } catch {
+    return null
+  }
+}

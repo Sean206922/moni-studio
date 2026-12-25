@@ -1,3 +1,4 @@
+import type { Edit } from '../shared/chat'
 import { blockIdOf, MAX_GAIN, MAX_PITCH, NO_MASTER, type Automation, type Clip, type Master, type Point, type Song, type Track } from '../shared/song'
 import { followTempo, reverseClips, changeClips, withFades } from './arrange'
 import { MASTER_RIDES, TRACK_RIDES, type Ride } from './automation'
@@ -167,15 +168,7 @@ export function withClipCode(song: Song, ids: string[], code: string, lengthOf: 
 
 // Drafts
 
-/** New code for a track, the master or a clip. */
-export interface Edit {
-  /** The id of a track or a clip. */
-  id: string
-  kind: 'track' | 'master' | 'clip'
-  title: string
-  before: string
-  after: string
-}
+export type { Edit }
 
 /** The code of what an edit is about, as it is now. Null if that is gone. */
 export function codeOf(song: Song, { kind, id }: Pick<Edit, 'kind' | 'id'>): string | null {

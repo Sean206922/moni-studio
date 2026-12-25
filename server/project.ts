@@ -1,7 +1,9 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { readRecipe, type Recipe } from '../shared/blockWav'
+import { readChat, type ChatInfo, type ChatLine } from '../shared/chat'
 import { isBlockId, newId, parseSong, type Song } from '../shared/song'
 
 export interface ProjectSnapshot {
@@ -12,13 +14,20 @@ export interface ProjectSnapshot {
   canRename?: boolean
   /** Every name on disk, used by the song or not, so that new files never replace old ones. */
   names: { blocks: string[]; audio: string[] }
+  chats: ChatInfo[]
 }
+
+/** What the list needs of a conversation, as long as the file stays the same. */
+const known = new Map<string, { mark: string; title: string }>()
 
 /** One song folder on disk. Nothing outside the folder is ever touched. */
 export class Project {
+  /** The same as long as the service runs, whatever the song is called. */
+  readonly key = randomUUID()
   private readonly writing = new Map<string, Promise<void>>()
+  private moving: Promise<void> = Promise.resolve()
 
-  constructor(readonly dir: string) {}
+  constructor(public dir: string) {}
 
   /** Opens a folder, or turns an empty one into a new song. */
   static async open(dir: string): Promise<Project> {
@@ -54,7 +63,41 @@ export class Project {
       blocks[id] = { code, recipe: wav && readRecipe(wav) }
     }
     const names = { blocks: await this.namesIn('blocks', '.js'), audio: await this.namesIn('audio', '.wav') }
-    return { name: path.basename(this.dir), song, blocks, names }
+    return { name: path.basename(this.dir), song, blocks, names, chats: await this.chats() }
+  }
+
+  /** The conversations with the agent. The one that was used last comes first. */
+  async chats(): Promise<ChatInfo[]> {
+    const chats = await Promise.all(
+      (await this.namesIn('chats', '.jsonl')).filter(isBlockId).map(async (id) => {
+        const file = this.chatFile(id)
+        const about = await stat(file).catch(() => null)
+        if (!about) return []
+        const mark = `${about.mtimeMs} ${about.size}`
+        let last = known.get(file)
+        if (last?.mark !== mark) known.set(file, (last = { mark, title: readChat(await readFile(file, 'utf8')).title }))
+        return [{ id, title: last.title, changed: about.mtimeMs }]
+      }),
+    )
+    return chats.flat().sort((a, b) => b.changed - a.changed)
+  }
+
+  async readChat(id: string) {
+    return (await readOrNull(this.chatFile(id)))?.toString('utf8') ?? null
+  }
+
+  /** What is there already is never touched. */
+  addToChat(id: string, lines: ChatLine[]) {
+    const name = path.join('chats', `${checked(id)}.jsonl`)
+    return this.inOrder(name, async () => {
+      const file = this.file(name)
+      await mkdir(path.dirname(file), { recursive: true })
+      await appendFile(file, `${(await isCutOff(file)) ? '\n' : ''}${lines.map((line) => `${JSON.stringify(line)}\n`).join('')}`)
+    })
+  }
+
+  removeChat(id: string) {
+    return this.inOrder(path.join('chats', `${checked(id)}.jsonl`), () => rm(this.chatFile(id), { force: true }))
   }
 
   readRender(id: string) {
@@ -66,15 +109,15 @@ export class Project {
   }
 
   writeSong(song: Song) {
-    return this.write(this.file('song.json'), JSON.stringify(song, null, 2) + '\n')
+    return this.write('song.json', JSON.stringify(song, null, 2) + '\n')
   }
 
   writeCode(id: string, code: string) {
-    return this.write(this.codeFile(id), code)
+    return this.write(path.join('blocks', `${checked(id)}.js`), code)
   }
 
   writeRender(id: string, wav: Uint8Array) {
-    return this.write(this.renderFile(id), wav)
+    return this.write(path.join('renders', `${checked(id)}.wav`), wav)
   }
 
   /** Sounds from outside are never changed, so an existing name is refused. */
@@ -104,23 +147,39 @@ export class Project {
     return this.file('renders', `${checked(id)}.wav`)
   }
 
+  private chatFile(id: string) {
+    return this.file('chats', `${checked(id)}.jsonl`)
+  }
+
   private audioFile(name: string) {
     return this.file('audio', `${checked(name)}.wav`)
   }
 
   /** One write at a time for each file, so that the newest content always wins. */
-  private write(target: string, data: string | Uint8Array): Promise<void> {
-    const before = this.writing.get(target) ?? Promise.resolve()
-    const write = before.catch(() => {}).then(() => replaceFile(target, data))
-    this.writing.set(target, write)
+  private write(name: string, data: string | Uint8Array): Promise<void> {
+    return this.inOrder(name, () => replaceFile(this.file(name), data))
+  }
+
+  private inOrder(name: string, work: () => Promise<void>): Promise<void> {
+    const before = Promise.allSettled([this.writing.get(name), this.moving])
+    const write = before.then(work)
+    this.writing.set(name, write)
     return write
+  }
+
+  /** Gives the folder another name. What is to be written meanwhile waits, and goes to the new one. */
+  async moveTo(dir: string, move: (from: string, to: string) => Promise<void>) {
+    const before = this.settled()
+    const done = before.then(() => move(this.dir, dir)).then(() => void (this.dir = dir))
+    this.moving = done.catch(() => {})
+    return done
   }
 
   /** Whether nobody has done anything with it since it was made. */
   async isBlank(): Promise<boolean> {
-    const { song, names } = await this.read()
+    const { song, names, chats } = await this.read()
     const withoutIds = (s: Song) => JSON.stringify(s, (key, value) => (key === 'id' ? undefined : value))
-    return names.blocks.length + names.audio.length === 0 && withoutIds(song) === withoutIds(parseSong(starter()))
+    return names.blocks.length + names.audio.length + chats.length === 0 && withoutIds(song) === withoutIds(parseSong(starter()))
   }
 
   /** Until everything that is being written has arrived. */
@@ -161,6 +220,19 @@ async function replaceFile(target: string, data: string | Uint8Array) {
       if (!isInUse) throw e
       throw new Error(`没有保存 ${path.basename(target)}：文件被其他程序占用。请勿关闭页面`)
     }
+  }
+}
+
+async function isCutOff(file: string): Promise<boolean> {
+  const handle = await open(file, 'r').catch(() => null)
+  if (!handle) return false
+  try {
+    const { size } = await handle.stat()
+    if (size === 0) return false
+    const { buffer } = await handle.read(Buffer.alloc(1), 0, 1, size - 1)
+    return buffer[0] !== 10
+  } finally {
+    await handle.close()
   }
 }
 

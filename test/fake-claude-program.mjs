@@ -39,7 +39,7 @@ export default async function program(dir) {
   const { tools } = steps.noTools ? { tools: [] } : await send('tools/list', {})
   const say = (message) => console.log(JSON.stringify(message))
   const event = (event) => say({ type: 'stream_event', event })
-  say({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-6', tools: tools.map(({ name }) => `mcp__music-ide__${name}`) })
+  say({ type: 'system', subtype: 'init', session_id: 'session-1', model: 'claude-sonnet-5-6', tools: tools.map(({ name }) => `mcp__music-ide__${name}`) })
   if (steps.noTools) return wait(10_000)
   const answer = steps.pop()
   let isAnswering = false

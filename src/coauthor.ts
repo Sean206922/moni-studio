@@ -1,31 +1,17 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
+import { NEW_CHAT, readChat, titleFrom, type Chat, type ChatInfo, type ChatLine, type Entry, type Outcome, type Piece, type Run, type SavedDraft } from '../shared/chat'
 import { OWN_AGENT, type AgentCall } from '../shared/agent'
-import { isEffort, isModel, MODELS, type Effort, type ModelName, type Needs, type Progress } from '../shared/ai'
-import { askAi, askClaudeCode, claudeCodeState, hasAiKey, NotReady, saveAiKey, signInToClaudeCode } from './api'
+import { isEffort, isModel, MODELS, type Effort, type ModelName, type Conversation, type Needs, type Progress } from '../shared/ai'
+import { addToChat, askAi, askClaudeCode, claudeCodeState, hasAiKey, loadChat, NotReady, removeChat, saveAiKey, signInToClaudeCode } from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
 import { Assistant } from './assistant'
-import { brief, report, type Lines, type Outcome } from './brief'
+import { brief, report, type Lines } from './brief'
 import { lufsOf, measured } from './measuring'
 import type { StandIn } from './player'
 import { Renderer } from './renderer'
 import { blockBarsFor, type FinishedBlock, type Session } from './session'
 import { codeOf, nameOf, trackCalled, withEdits, type Edit } from './treatment'
-
-/** Puts a finished draft into the song. Null when its place is gone. */
-type Placing = (song: Song, id: string) => { song: Song; ref: ClipRef } | null
-
-/** One block that a request can change, or the new clip it is for. */
-interface Piece {
-  /** The block whose code changes or is copied. Null for a new clip. */
-  origin: string | null
-  before: string | null
-  /** The length of the block. */
-  bars: number
-  /** Set when the draft becomes a block of its own. */
-  isNew: boolean
-  place: Placing
-}
 
 /** What a request is about, fixed when it is sent. */
 interface Task {
@@ -63,6 +49,11 @@ export interface Proposal {
 }
 
 export interface AiState {
+  /** The conversation that is open. Null for a new one, which gets its file with the first request. */
+  chat: string | null
+  title: string
+  /** All of this song. The one that was used last comes first. */
+  chats: ChatInfo[]
   log: Entry[]
   /** What the AI is doing right now, and to what. */
   step: Step | null
@@ -91,13 +82,6 @@ export interface Step {
   model: string | null
 }
 
-/** A finished request, to look up later. */
-export interface Run {
-  did: string[]
-  seconds: number
-  model: string | null
-}
-
 export type Source = 'claude-code' | 'key'
 const SOURCE_KEY = 'music-ide:agent'
 const MODEL_KEY = 'music-ide:model'
@@ -122,19 +106,10 @@ const CALLS: Record<string, string> = {
 }
 /** How long the page waits for somebody to sign in in the browser. */
 const SIGN_IN_LIMIT = 10 * 60_000
+/** How much of an earlier conversation is told again, in characters. */
+const MAX_RECAP = 20_000
 
-export const NO_AI: AiState = { log: [], step: null, source: 'claude-code', model: MODELS[0], effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
-
-export interface Entry {
-  from: 'user' | 'ai' | 'error'
-  text: string
-  /** On a request: what it was about. */
-  title?: string
-  /** On the end of a request: how it went. */
-  run?: Run
-  /** Set once a draft was accepted, so that it can be taken back. */
-  accepted?: { codes: { id: string; before: string | null; after: string }[]; edits: Edit[]; clips: string[] }
-}
+export const NO_AI: AiState = { chat: null, title: NEW_CHAT, chats: [], log: [], step: null, source: 'claude-code', model: MODELS[0], effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
 
 interface Request {
   text: string
@@ -150,13 +125,17 @@ export class Coauthor {
   private readonly renderer = new Renderer()
   private running: AbortController | null = null
   private matched: Record<Proposal['hearing'], StandIn[]> | null = null
-  private lastOutcome: Outcome | null = null
-  /** The same for the agent outside. */
-  private outsideOutcome: Outcome | null = null
+  /** The last decision, as long as the agent has not heard of it. */
+  private outcome: Outcome | null = null
   private unsent: Request | null = null
   /** What Claude Code is working on for the panel, and the conversation it remembers. */
   private own: { request: Request; title: string; only: Piece | null } | null = null
   private conversation: string | null = null
+  /** It belongs to the song that this one was copied from. */
+  private isCopy = false
+  /** What is still to be written into the file of the open chat, and the number of the last line. */
+  private lines: ChatLine[] = []
+  private n = 0
 
   constructor(
     private readonly session: Session,
@@ -165,6 +144,133 @@ export class Coauthor {
 
   private get state() {
     return this.session.state.ai
+  }
+
+  // Conversations
+
+  /** Adds a line to the file of the conversation. */
+  private note(line: ChatLine) {
+    const { chat, chats, log, title } = this.state
+    const id = chat ?? newId()
+    const now = Date.now()
+    if (chat === null) {
+      this.lines = []
+      this.n = 0
+      this.queue({ type: 'chat', version: 1, created: now })
+    }
+    this.queue(line)
+    const name = title === NEW_CHAT ? titleFrom(log) : title
+    this.update({ chat: id, title: name, chats: [{ id, title: name, changed: now }, ...chats.filter((other) => other.id !== id)] })
+    const { lines } = this
+    this.session.save(`chat ${id}`, async () => {
+      const sent = lines.slice()
+      if (sent.length > 0) await addToChat(id, sent)
+      lines.splice(0, sent.length)
+    })
+  }
+
+  private queue(line: ChatLine) {
+    this.lines.push({ n: ++this.n, ...line })
+  }
+
+  /** Whether the open conversation can be left. Drafts stay in it. */
+  private leave() {
+    if (this.running || this.state.step) {
+      this.session.tell('Agent 正在工作，请先停止')
+      return false
+    }
+    this.matched = null
+    this.unsent = null
+    this.update({ proposal: null, unsent: false, lines: null })
+    this.session.player.setStandIns([])
+    this.session.followSong()
+    return true
+  }
+
+  newChat() {
+    if (!this.leave()) return
+    this.goOn(readChat(''))
+    this.update({ chat: null, title: NEW_CHAT })
+  }
+
+  async openChat(id: string) {
+    if (id === this.state.chat || !this.leave()) return
+    try {
+      await this.session.whenSaved()
+      const chat = readChat(await loadChat(id))
+      this.goOn(chat)
+      this.update({ chat: id, title: chat.title })
+      // The page was closed in the middle of it.
+      if (chat.log.at(-1)?.from === 'user') this.say({ from: 'error', text: '请求已中断' })
+      if (chat.drafts.length + chat.edits.length > 0) await this.restore(chat)
+    } catch (e) {
+      this.session.tell((e as Error).message, true)
+    }
+  }
+
+  private goOn({ log, messages, conversation, isCopy, outcome, n }: Chat) {
+    this.assistant = this.newAssistant(messages)
+    Object.assign(this, { conversation, isCopy, outcome, n, lines: [] })
+    this.update({ log })
+  }
+
+  /** The drafts that wait for a decision are only there as code. */
+  private async restore({ title, drafts: saved, edits }: Chat) {
+    const running = (this.running = new AbortController())
+    running.signal.addEventListener('abort', () => this.renderer.cancel())
+    this.begin(title)
+    try {
+      await this.session.whenHeard(saved.flatMap(({ piece }) => piece.origin ?? []))
+      const drafts: Draft[] = []
+      for (const { id, piece, code } of saved) {
+        const { block } = await this.shown(id, this.tryOut(code, piece.bars))
+        if (running.signal.aborted) return
+        drafts.push({ id, piece, block: { ...block, id } })
+        this.session.keepName(id)
+      }
+      await this.measureOld(saved.map(({ piece }) => piece))
+      if (running.signal.aborted) return
+      const task: Task = { title, isOutside: true, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
+      if (this.fits(task, drafts, edits)) this.show(task, drafts, edits, 'after')
+      else {
+        this.note({ type: 'decided', outcome: null })
+        this.say({ from: 'error', text: '草稿已失效：歌曲内容已更改' })
+      }
+    } catch (e) {
+      if (!running.signal.aborted) this.say({ from: 'error', text: `草稿没有恢复：${(e as Error).message}` })
+    } finally {
+      if (this.running === running) {
+        this.running = null
+        this.update({ step: null })
+      }
+    }
+  }
+
+  renameChat(id: string, title: string) {
+    if (id === this.state.chat) {
+      this.update({ title })
+      return this.note({ type: 'title', title })
+    }
+    this.update({ chats: this.state.chats.map((chat) => (chat.id === id ? { ...chat, title } : chat)) })
+    this.session.save(`title ${id}`, () => addToChat(id, [{ type: 'title', title }]))
+  }
+
+  removeChat(id: string) {
+    if (id === this.state.chat) this.newChat()
+    if (id === this.state.chat) return
+    this.update({ chats: this.state.chats.filter((chat) => chat.id !== id) })
+    this.session.save(`chat ${id}`, () => removeChat(id))
+  }
+
+  /** The song is a copy now, together with its conversations. */
+  songCopied() {
+    this.isCopy = this.conversation !== null
+  }
+
+  /** What was said, for an agent that does not remember it. */
+  private get recap(): string | null {
+    const said = this.state.log.filter(({ from }) => from !== 'error').map(({ from, text }) => `${from === 'user' ? '用户' : '你'}：${text}`)
+    return said.length > 0 ? `<earlier>\n${said.join('\n').slice(-MAX_RECAP)}\n</earlier>` : null
   }
 
   async ask(request: Request) {
@@ -181,6 +287,9 @@ export class Coauthor {
     })
     const running = (this.running = new AbortController())
     running.signal.addEventListener('abort', () => this.renderer.cancel())
+    const { assistant } = this
+    const said = assistant.messages.length
+    const recap = said === 0 ? this.recap : null
     this.say({ from: 'user', text: request.text, title })
     this.begin(title)
     this.update({ needs: null, unsent: false, lines: null })
@@ -192,8 +301,8 @@ export class Coauthor {
     try {
       const heard = await this.measureSong(given.flatMap(({ sound, piece }) => (sound ? { sound, bars: piece.bars } : [])))
       if (running.signal.aborted) return
-      const reply = await this.assistant.ask(
-        brief({
+      const reply = await assistant.ask(
+        `${recap ? `${recap}\n\n` : ''}${brief({
           song: withEdits(song, edits, this.lengthOf),
           audio: this.session.state.audio,
           isSong,
@@ -215,9 +324,9 @@ export class Coauthor {
           ),
           codeOf: (other) => blocks[other]!.code,
           loudnessOf: this.loudnessOf,
-          lastOutcome: proposal ? '没有接受，要求接着这份草稿改' : this.lastOutcome,
+          lastOutcome: proposal ? '没有接受，要求接着这份草稿改' : this.outcome,
           request: request.onlyAnswer ? `${request.text}\n（只回答，不要写草稿）` : request.text,
-        }),
+        })}`,
         {
           readBlock: (other) => {
             const block = this.session.state.blocks[other]
@@ -249,7 +358,7 @@ export class Coauthor {
               let piece = [...names].find(([, name]) => name === wantedName)?.[0]
               if (!piece) {
                 // Together with what this request has made so far, so that two clips can share a new track.
-                const now = [...finished.keys()].reduce((so, p) => p.place(so, names.get(p) ?? p.origin!)?.song ?? so, this.withDraft(this.session.state.song))
+                const now = [...finished.keys()].reduce((so, p) => placed(so, names.get(p) ?? p.origin!, p)?.song ?? so, this.withDraft(this.session.state.song))
                 piece = this.newPieceFor({ name: wantedName, ...where }, now)
                 names.set(piece, wantedName)
               }
@@ -272,7 +381,8 @@ export class Coauthor {
       )
       await this.measureOld([...finished.keys()])
       if (running.signal.aborted) return
-      this.lastOutcome = null
+      this.outcome = null
+      this.note({ type: 'messages', messages: assistant.messages.slice(said) })
       if (reply) this.say({ from: 'ai', text: reply, run: this.run })
       if (finished.size > 0 || isTreated) this.propose(task, finished, edits.filter(({ before, after }) => before !== after), names)
     } catch (e) {
@@ -290,6 +400,7 @@ export class Coauthor {
   private hold(request: Request, reason: string, what: Needs, lines: AiState['lines']) {
     this.unsent = request
     this.update({ needs: { what, reason }, unsent: true, lines, log: this.state.log.slice(0, -1) })
+    this.note({ type: 'unsaid' })
   }
 
   /** The same through the Claude Code of the user. It works with the tools for agents outside, so its drafts come in through `serve`. */
@@ -301,12 +412,14 @@ export class Coauthor {
     const situation = this.situation()
     const running = (this.running = new AbortController())
     running.signal.addEventListener('abort', () => this.renderer.cancel())
+    const { recap } = this
     this.own = { request, title, only: request.onlyThis ? task.pieces[0]! : null }
     this.say({ from: 'user', text: request.text, title })
     this.begin(title)
     this.update({ needs: null, unsent: false, lines: null })
     const send = async () => {
       const prompt = [
+        this.conversation === null && recap,
         await this.songForOutside(situation),
         request.onlyThis && '用户只想改选中的这一个片段，别的片段不变。照常用 draft_block 交，软件会另存一份代码。',
         `<request>\n${request.text}${request.onlyAnswer ? '\n（只回答，不要写草稿）' : ''}\n</request>`,
@@ -314,10 +427,10 @@ export class Coauthor {
         .filter(Boolean)
         .join('\n\n')
       if (running.signal.aborted) return
-      const { text, conversation } = await askClaudeCode({ prompt, model: this.state.model, effort: this.state.effort, conversation: this.conversation }, running.signal, this.follow)
+      const { text, conversation } = await askClaudeCode({ prompt, model: this.state.model, effort: this.state.effort, conversation: this.conversation, isCopy: this.isCopy }, running.signal, this.follow)
       if (running.signal.aborted) return
-      this.conversation = conversation
-      this.outsideOutcome = null
+      this.remember(conversation)
+      this.outcome = null
       if (text) this.say({ from: 'ai', text, run: this.run })
     }
     try {
@@ -339,8 +452,15 @@ export class Coauthor {
     }
   }
 
-  private newAssistant() {
-    return new Assistant((messages, signal) => askAi({ messages, model: this.state.model, effort: this.state.effort }, signal, this.follow))
+  private newAssistant(messages: Conversation = []) {
+    return new Assistant((all, signal) => askAi({ messages: all, model: this.state.model, effort: this.state.effort }, signal, this.follow), messages)
+  }
+
+  private remember(conversation: string) {
+    if (conversation === this.conversation) return
+    this.conversation = conversation
+    this.isCopy = false
+    this.note({ type: 'claude', conversation })
   }
 
   // What the user sees of a request that is on its way
@@ -360,6 +480,7 @@ export class Coauthor {
 
   private follow = (progress: Progress) => {
     if (!this.running || this.running.signal.aborted) return
+    if ('conversation' in progress) return this.remember(progress.conversation)
     if ('model' in progress) return this.now({ model: progress.model })
     if ('text' in progress) return this.now({ answer: (this.state.step?.answer ?? '') + progress.text })
     if (progress.now === 'calling') this.now({ text: CALLS[progress.tool] ?? '思考中', answer: '' })
@@ -444,7 +565,7 @@ export class Coauthor {
       const bars = blockBarsFor(clipBars)
       return {
         title,
-        pieces: [newPiece(track, startBar, bars, undefined, clipBars)],
+        pieces: [newPiece(track, startBar, bars, clipBars)],
         startBar,
         bars,
         track: track?.name ?? null,
@@ -468,18 +589,7 @@ export class Coauthor {
       title: isNew ? `${origin} · 第 ${Math.floor(clip.startBar)} 小节` : origin,
       pieces: [
         isNew
-          ? {
-              origin,
-              before: blocks[origin]!.code,
-              bars,
-              isNew,
-              place: (now, id) => {
-                const ref = arrange.findClip(now, clip.id)
-                const old = ref && arrange.clipAt(now, ref)!
-                if (old?.src !== clip.src) return null
-                return { song: arrange.replaceClip(arrange.withBlock(now, id, bars), ref!, { ...old, src: blockSrc(id) }), ref: ref! }
-              },
-            }
+          ? { origin, before: blocks[origin]!.code, bars, isNew, spot: { kind: 'copy', clip: clip.id, src: clip.src } }
           : this.pieceOf(origin, clip.id),
       ],
       startBar: clip.startBar,
@@ -490,26 +600,16 @@ export class Coauthor {
   /** A block that changes wherever it is used. `clip` is the one that stays selected. */
   private pieceOf(id: string, clip?: string): Piece {
     const { song, blocks } = this.session.state
-    return {
-      origin: id,
-      before: blocks[id]!.code,
-      bars: song.blocks[id]!.bars,
-      isNew: false,
-      place: (now) => {
-        const uses = now.tracks.flatMap((t) => t.clips).filter((c) => c.src === blockSrc(id))
-        const use = uses.find((c) => c.id === clip) ?? uses[0]
-        return use ? { song: now, ref: arrange.findClip(now, use.id)! } : null
-      },
-    }
+    return { origin: id, before: blocks[id]!.code, bars: song.blocks[id]!.bars, isNew: false, spot: { kind: 'block', clip } }
   }
 
   // An agent outside of the app
 
   /** Does what an agent outside asks for, and tells it about the last decision of the user. */
   async serve({ tool, input, client }: AgentCall): Promise<string> {
-    const outcome = this.outsideOutcome
+    const outcome = this.outcome
     const text = await this.answer(tool, input, client)
-    if (this.outsideOutcome === outcome) this.outsideOutcome = null
+    if (this.outcome === outcome) this.outcome = null
     return outcome && tool !== 'get_song' ? `${text}\n（上一份草稿，用户${outcome}。）` : text
   }
 
@@ -576,7 +676,7 @@ export class Coauthor {
     const inTheWay = track?.clips.find((c) => c.startBar < startBar + bars - 1e-9 && startBar < c.startBar + c.bars - 1e-9)
     if (inTheWay) throw new Error(`“${trackName}”从第 ${inTheWay.startBar} 小节起已有 ${inTheWay.bars} 小节的片段。换个位置，或者用一条新轨道`)
     const isThere = track && this.session.state.song.tracks.some((t) => t.id === track.id)
-    return newPiece(isThere ? track : null, startBar, bars, track ?? { id: newId(), name: trackName })
+    return newPiece(isThere ? track : null, startBar, bars, bars, track ?? { id: newId(), name: trackName })
   }
 
   /** So that the drafts can be compared at the same level. */
@@ -604,6 +704,8 @@ export class Coauthor {
     const task: Task = { title, isOutside: true, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
     if (!this.fits(task, drafts, edits)) throw new Error('渲染期间用户改了歌的速度或内容。用 get_song 重新读，再试一次')
     if (!proposal && !this.own) this.say({ from: 'ai', text: `${client} 提交了草稿` })
+    if (draft) this.note({ type: 'draft', draft: saved(draft) })
+    if (edit) this.note({ type: 'edit', edit })
     this.show(task, drafts, edits, 'after')
     this.session.showPanel('editor', true)
   }
@@ -635,7 +737,7 @@ export class Coauthor {
       }),
       codeOf: (id: string) => proposal?.drafts.find((d) => d.id === id)?.block.recipe.code ?? blocks[id]!.code,
       loudnessOf: this.loudnessOf,
-      lastOutcome: proposal ? ('还没有决定，草稿已经算在下面的内容里' as const) : this.outsideOutcome,
+      lastOutcome: proposal ? ('还没有决定，草稿已经算在下面的内容里' as const) : this.outcome,
     }
   }
 
@@ -652,15 +754,6 @@ export class Coauthor {
     this.running.abort()
     this.say({ from: 'ai', text: '已停止', run: this.run })
     this.update({ step: null })
-  }
-
-  startOver() {
-    this.running?.abort()
-    this.reject()
-    this.assistant = this.newAssistant()
-    this.lastOutcome = null
-    this.conversation = null
-    this.update({ log: [], step: null })
   }
 
   /** Finds out in advance what is missing, so that nobody writes a request first and then hears of it. */
@@ -744,6 +837,8 @@ export class Coauthor {
     })
     if (drafts.length + edits.length === 0) return this.close(null)
     if (!this.fits(task, drafts, edits)) return this.say({ from: 'error', text: `草稿已失效：${task.title} 已被修改或删除` })
+    for (const draft of drafts) if (finished.has(draft.piece)) this.note({ type: 'draft', draft: saved(draft) })
+    for (const edit of edits) this.note({ type: 'edit', edit })
     this.show(task, drafts, edits, 'after')
     // The drafts are heard from now on, so the way to decide must be in sight.
     this.session.showPanel('editor', true)
@@ -787,6 +882,7 @@ export class Coauthor {
     const drafts = proposal.drafts.filter((d) => d.id !== id)
     const edits = proposal.edits.filter((e) => e.id !== id)
     if (drafts.length + edits.length === 0) return this.reject()
+    this.note({ type: 'dropped', ids: [id] })
     this.show(proposal.task, drafts, edits, proposal.hearing)
   }
 
@@ -795,7 +891,7 @@ export class Coauthor {
     const { proposal } = this.state
     if (!proposal) return song
     const { drafts, edits } = proposal
-    return withEdits(drafts.reduce((now, { id, piece }) => piece.place(now, id)?.song ?? now, song), edits, this.lengthOf)
+    return withEdits(drafts.reduce((now, { id, piece }) => placed(now, id, piece)?.song ?? now, song), edits, this.lengthOf)
   }
 
   accept() {
@@ -806,14 +902,14 @@ export class Coauthor {
     let ref: ClipRef | null = null
     const clips: string[] = []
     for (const { id, piece } of drafts) {
-      const placed = piece.place(song, id)
-      if (!placed) return
-      ;({ song, ref } = placed)
+      const there = placed(song, id, piece)
+      if (!there) return
+      ;({ song, ref } = there)
       if (piece.origin === null) clips.push(arrange.clipAt(song, ref)!.id)
     }
     const left = drafts.length > 0 && !task.isSong ? task.pieces.length - drafts.length : 0
     const next = withEdits(song, edits, this.lengthOf)
-    this.decided(task, '接受了')
+    this.decided('接受了')
     this.matched = null
     this.update({ proposal: null })
     if (ref) this.session.take(drafts.map((d) => d.block), { song: next, ref })
@@ -837,9 +933,9 @@ export class Coauthor {
     this.session.applyCodes(Object.fromEntries(old), arrange.removeClips(before, clips))
   }
 
-  private decided(task: Task, outcome: Outcome | null) {
-    if (task.isOutside) this.outsideOutcome = outcome
-    else this.lastOutcome = outcome
+  private decided(outcome: Outcome | null) {
+    this.outcome = outcome
+    this.note({ type: 'decided', outcome })
   }
 
   /** The tempo or the length can change while a draft waits. It would no longer fit into the song. */
@@ -856,16 +952,15 @@ export class Coauthor {
     // Of a whole song, only what is drafted has to stay as it was.
     const pieces = isSong ? drafts.map((d) => d.piece) : all
     return (
-      drafts.every(({ id, piece, block }) => song.bpm === block.recipe.bpm && piece.place(song, id) !== null) &&
+      drafts.every(({ id, piece, block }) => song.bpm === block.recipe.bpm && placed(song, id, piece) !== null) &&
       edits.every((edit) => codeOf(song, edit) === edit.before) &&
       pieces.every(({ origin, before, bars }) => origin === null || (song.blocks[origin]?.bars === bars && blocks[origin]!.code === before))
     )
   }
 
   private close(outcome: Outcome | null) {
-    const { proposal } = this.state
-    if (!proposal) return
-    this.decided(proposal.task, outcome)
+    if (!this.state.proposal) return
+    this.decided(outcome)
     this.matched = null
     this.update({ proposal: null })
     this.session.player.setStandIns([])
@@ -874,27 +969,39 @@ export class Coauthor {
 
   private say(entry: Entry) {
     this.update({ log: [...this.state.log, entry] })
+    this.note({ type: 'entry', entry })
   }
 }
 
 /** A clip that does not exist yet, on a track that is there or on a new one. */
-function newPiece(track: { id: string } | null, startBar: number, bars: number, newTrack: { id: string; name?: string } = { id: newId() }, clipBars = bars): Piece {
-  const clip = newId()
-  return {
-    origin: null,
-    before: null,
-    bars,
-    isNew: true,
-    place: (song, id) => {
-      let index = song.tracks.findIndex((t) => t.id === (track ?? newTrack).id)
-      if (track && index < 0) return null
-      if (index < 0) {
-        ;({ song, track: index } = arrange.addTrack(song, newTrack.name ?? id))
-        song = arrange.withTrack(song, index, (t) => ({ ...t, id: newTrack.id }))
-      }
-      return arrange.addClip(arrange.withBlock(song, id, bars), index, { id: clip, src: blockSrc(id), startBar, bars: clipBars })
-    },
-  }
+function newPiece(track: { id: string } | null, startBar: number, bars: number, clipBars = bars, newTrack: { id: string; name?: string } = { id: newId() }): Piece {
+  const { id, name } = track ? { id: track.id } : newTrack
+  return { origin: null, before: null, bars, isNew: true, spot: { kind: 'new', clip: newId(), track: { id, name, isNew: !track }, startBar, bars: clipBars } }
 }
+
+/** The song with a finished draft in it. Null when the place of the draft is gone. */
+function placed(song: Song, id: string, { origin, bars, spot }: Piece): { song: Song; ref: ClipRef } | null {
+  if (spot.kind === 'block') {
+    const uses = song.tracks.flatMap((t) => t.clips).filter((c) => c.src === blockSrc(origin!))
+    const use = uses.find((c) => c.id === spot.clip) ?? uses[0]
+    return use ? { song, ref: arrange.findClip(song, use.id)! } : null
+  }
+  if (spot.kind === 'copy') {
+    const ref = arrange.findClip(song, spot.clip)
+    const old = ref && arrange.clipAt(song, ref)!
+    if (old?.src !== spot.src) return null
+    return { song: arrange.replaceClip(arrange.withBlock(song, id, bars), ref!, { ...old, src: blockSrc(id) }), ref: ref! }
+  }
+  const { track } = spot
+  let index = song.tracks.findIndex((t) => t.id === track.id)
+  if (!track.isNew && index < 0) return null
+  if (index < 0) {
+    ;({ song, track: index } = arrange.addTrack(song, track.name ?? id))
+    song = arrange.withTrack(song, index, (t) => ({ ...t, id: track.id }))
+  }
+  return arrange.addClip(arrange.withBlock(song, id, bars), index, { id: spot.clip, src: blockSrc(id), startBar: spot.startBar, bars: spot.bars })
+}
+
+const saved = ({ id, piece, block }: Draft): SavedDraft => ({ id, piece, code: block.recipe.code })
 
 const gainOf = (decibels: number) => 10 ** (decibels / 20)

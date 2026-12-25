@@ -2,11 +2,29 @@ import type { AgentAnswer, AgentCall } from '../shared/agent'
 import type { SongEntry } from '../server/library'
 import type { ProjectSnapshot } from '../server/project'
 import type { AiReply, AiRequest, CodeReply, CodeRequest, CodeState, Needs, Progress } from '../shared/ai'
+import type { ChatLine } from '../shared/chat'
 import type { Song } from '../shared/song'
 import { fromFile, toFile } from './treatment'
 
 /** Differs from song to song. */
-export const token = document.querySelector<HTMLMetaElement>('meta[name=session-token]')?.content ?? ''
+let token = document.querySelector<HTMLMetaElement>('meta[name=session-token]')?.content ?? ''
+
+/** Calls back with the song that this page works on, now and whenever it goes on under another name or with a copy. */
+export function onSong(tell: (token: string) => void) {
+  tell(token)
+  followers.push(tell)
+}
+const followers: ((token: string) => void)[] = []
+let moved = new AbortController()
+
+async function goOnWith(answer: Promise<Response>): Promise<{ name: string; canRename: boolean }> {
+  const { token: next, ...song } = await (await answer).json()
+  token = next
+  moved.abort()
+  moved = new AbortController()
+  for (const tell of followers) tell(token)
+  return song
+}
 
 /** A request cannot work before the person has done something. */
 export class NotReady extends Error {
@@ -18,7 +36,7 @@ export class NotReady extends Error {
   }
 }
 
-async function call(method: 'GET' | 'PUT' | 'POST', route: string, body?: BodyInit, signal?: AbortSignal) {
+async function call(method: 'GET' | 'PUT' | 'POST' | 'DELETE', route: string, body?: BodyInit, signal?: AbortSignal) {
   let res: Response
   try {
     res = await fetch(`/api/${route}`, { method, body, signal, headers: { 'x-session-token': token } })
@@ -50,8 +68,11 @@ export const saveRender = (id: string, wav: Uint8Array<ArrayBuffer>) =>
   call('PUT', `render/${encodeURIComponent(id)}`, wav)
 export const listSongs = async (): Promise<SongEntry[]> => (await call('GET', 'songs')).json()
 export const newSong = () => call('POST', 'new-song')
-export const renameSong = (name: string) => call('POST', 'rename-song', name)
-export const copySong = (name: string) => call('POST', 'copy-song', name)
+export const renameSong = (name: string) => goOnWith(call('POST', 'rename-song', name))
+export const copySong = (name: string) => goOnWith(call('POST', 'copy-song', name))
+export const loadChat = async (id: string): Promise<string> => (await (await call('GET', `chat/${id}`)).json()).text
+export const addToChat = (id: string, lines: ChatLine[]) => call('POST', `chat/${id}`, JSON.stringify(lines))
+export const removeChat = (id: string) => call('DELETE', `chat/${id}`)
 export const openSong = (id: string) => call('POST', 'open-song', id)
 export const hasAiKey = async (): Promise<boolean> => (await (await call('GET', 'ai-key')).json()).ready
 export const saveAiKey = (key: string) => call('PUT', 'ai-key', key)
@@ -82,5 +103,13 @@ async function ask<T>(route: string, request: object, signal: AbortSignal, onPro
 }
 export const agentCommand = async (): Promise<string> => (await (await call('GET', 'agent-command')).json()).command
 /** Waits a while for something to do. */
-export const nextAgentCall = async (signal: AbortSignal): Promise<(AgentCall & { id: string }) | null> => (await call('GET', 'agent-call', undefined, signal)).json()
+export async function nextAgentCall(signal: AbortSignal): Promise<(AgentCall & { id: string }) | null> {
+  const { signal: away } = moved
+  try {
+    return await (await call('GET', 'agent-call', undefined, AbortSignal.any([signal, away]))).json()
+  } catch (e) {
+    if (away.aborted) return null
+    throw e
+  }
+}
 export const answerAgent = (id: string, answer: AgentAnswer) => call('POST', 'agent-answer', JSON.stringify({ id, ...answer }))

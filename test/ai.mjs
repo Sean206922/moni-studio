@@ -27,7 +27,7 @@ const step = (name) => console.log(`ok  ${name}`)
 
 /** One fingerprint for every file name and every byte in the song folder. */
 const fingerprint = async () => {
-  const names = (await readdir(song, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)).sort()
+  const names = (await readdir(song, { recursive: true, withFileTypes: true })).filter((f) => f.isFile() && !f.parentPath.endsWith('chats')).map((f) => path.join(f.parentPath, f.name)).sort()
   const hash = createHash('sha256')
   for (const name of names) hash.update(name).update(await readFile(name))
   return hash.digest('hex')
