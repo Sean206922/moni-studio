@@ -113,6 +113,7 @@ const CALLS: Record<string, string> = {
   try_draft: '编写代码',
   draft_block: '编写代码',
   draft_clip: '编写代码',
+  set_tempo: '修改速度',
   change_track: '编写效果',
   change_clip: '编写片段处理',
   get_song: '读取歌曲',
@@ -239,6 +240,10 @@ export class Coauthor {
             isTreated = true
             this.did(`修改 ${edit.title}`)
             return `已加入草稿：${after}`
+          },
+          setTempo: (to) => {
+            if (request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要改动')
+            return this.setTempo(to, finished.size > 0)
           },
           tryDraft: async (text, { name: wantedName, block: which, ...where }) => {
             if (request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
@@ -385,6 +390,17 @@ export class Coauthor {
     return { block, heard: `渲染成功。${report(result)}` }
   }
 
+  /** The one thing that does not wait for a decision: every render depends on it. One undo takes it back. */
+  private setTempo(to: number, hasDrafts = false): string {
+    const { bpm } = this.session.state.song
+    if (!(to >= 20 && to <= 400)) throw new Error('bpm 是 20 到 400 的数字')
+    if (hasDrafts || this.state.proposal) throw new Error('草稿是按现在的速度渲染的。等用户决定以后再改速度')
+    if (to === bpm) return `速度已经是 ${bpm} BPM`
+    this.session.setTempo(to)
+    this.did(`速度 ${bpm} → ${to}`)
+    return `速度已改为 ${to} BPM`
+  }
+
   private lengthOf = (clip: Clip) => this.session.barsOf(clip)
 
   /** Finds what the AI means by the name of a track and the bar of a clip. */
@@ -499,6 +515,7 @@ export class Coauthor {
     if (!own && (this.running || this.state.step)) throw new Error('软件里的 Agent 正在工作，请稍后再试')
     if (!own && proposal && !proposal.task.isOutside) throw new Error('软件里有一份 Agent 的草稿还没有决定。请用户先接受或拒绝')
     if (this.session.state.recording !== null) throw new Error('用户正在录音，请稍后再试')
+    if (tool === 'set_tempo') return this.setTempo(Number(input.bpm))
     const code = String(input.code)
     if (tool === 'change_track' || tool === 'change_clip') {
       const edit = this.editOf(song, code, String(input.track), tool === 'change_clip' ? Number(input.startBar) : undefined)

@@ -11,6 +11,8 @@ export interface Abilities {
   tryDraft(code: string, about: { name?: string; block?: string; track?: string; startBar?: number; bars?: number }): Promise<string>
   /** Drafts new effects and automation of a track or the master, or a new treatment of the clip that begins at a bar. */
   treat(code: string, track: string, startBar?: number): string
+  /** Changes the tempo of the song at once. */
+  setTempo(bpm: number): string
 }
 
 /** The conversation with the AI. Messages are only ever added at the end, because its thinking is tied to them. */
@@ -26,6 +28,7 @@ export class Assistant {
     const run = async (name: string, input: unknown) => {
       const { id, code, name: wanted, block, track, startBar, bars } = input as Record<string, unknown>
       if (name === 'read_block' && typeof id === 'string') return abilities.readBlock(id)
+      if (name === 'set_tempo' && typeof input === 'object') return abilities.setTempo(Number((input as { bpm: unknown }).bpm))
       if (name === 'change_track' && typeof code === 'string' && typeof track === 'string') return abilities.treat(code, track)
       if (name === 'change_clip' && typeof code === 'string' && typeof track === 'string' && typeof startBar === 'number') return abilities.treat(code, track, startBar)
       if (name !== 'try_draft' || typeof code !== 'string') throw new Error('没有这个工具，或者参数不对')

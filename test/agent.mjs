@@ -83,6 +83,15 @@ try {
   assert.deepEqual((await run.locator('div').allInnerTexts()).map((t) => t.trim()), ['pluck 报错，重写', '渲染 pluck', '渲染 pluck-2', '修改 旋律 · 轨道效果'])
   step('it goes on with the conversation, mends its mistakes, and can change one clip alone')
 
+  await code.plan([['set_tempo', { bpm: 132 }], ['draft_clip', { name: 'kick', track: '底鼓', startBar: 1, bars: 1, code: 's("bd*4")' }], ['set_tempo', { bpm: 90 }], '132 BPM，四拍底鼓。'])
+  await ask('快一点，加底鼓')
+  await page.getByText('132 BPM，四拍底鼓。').waitFor()
+  assert.deepEqual((await code.runs())[2].answers.map((a) => Boolean(a.isError)), [false, false, true])
+  await page.getByRole('button', { name: /接受/ }).first().click()
+  await saved()
+  assert.equal((await read()).bpm, 132)
+  step('it can change the tempo first and then write to it')
+
   await pick(page, '模式', 'Ask')
   await code.plan([['change_track', { track: '旋律', code: 'track.room(0.9)' }], '混响来自轨道效果。'])
   await ask('混响在哪')
@@ -115,7 +124,10 @@ try {
   await code.plan({ error: "You've hit your session limit · resets 3pm" })
   await ask('再来')
   await page.getByText(/Claude 套餐额度已用完：.*3pm/).waitFor()
-  assert.equal((await code.runs()).length, 5)
+  assert.equal((await code.runs()).length, 6)
+  await code.plan({ noTools: true })
+  await ask('写鼓')
+  await page.getByText('Claude Code 没有连上软件，请重试').waitFor()
   step('a request can be stopped, and a used-up plan says when it goes on')
 
   await pick(page, '模型', 'Sonnet 5.6')

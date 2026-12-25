@@ -60,6 +60,11 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     },
   },
   {
+    name: 'set_tempo',
+    description: '把整首歌的速度改成另一个 BPM，立刻生效，用户可以撤销。只在用户要求某个速度，或者要的风格明显需要时用，并且先改速度，再写草稿。有草稿待决定时不能改。',
+    input_schema: { type: 'object', properties: { bpm: { type: 'number', description: '20 到 400' } }, required: ['bpm'], additionalProperties: false },
+  },
+  {
     name: 'change_track',
     description: '起草一条轨道或主输出的效果、侧链和自动化。写错会报错。改动和其他草稿一起交给用户试听。',
     input_schema: {

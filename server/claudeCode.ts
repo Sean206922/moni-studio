@@ -41,7 +41,6 @@ export class ClaudeCode {
   /** `address` says how the tools reach this very app, even if another one was started later. */
   async reply(
     { prompt, conversation, model, effort }: CodeRequest,
-    mcpFile: string,
     address: { port: number; token: string },
     signal: AbortSignal,
     report: (progress: Progress) => void = () => {},
@@ -49,7 +48,7 @@ export class ClaudeCode {
     await mkdir(this.dir, { recursive: true, mode: 0o700 })
     const tools = path.join(this.dir, `mcp-${address.port}.json`)
     // A file, because everybody on the computer can read the arguments of a program.
-    await writeFile(tools, JSON.stringify({ mcpServers: { 'music-ide': { command: process.execPath, args: [mcpFile], env: { MUSIC_IDE_APP: JSON.stringify(address) } } } }), { mode: 0o600 })
+    await writeFile(tools, JSON.stringify({ mcpServers: { 'music-ide': { type: 'http', url: `http://127.0.0.1:${address.port}/agent/mcp`, headers: { 'x-agent-token': address.token }, timeout: 120_000 } } }), { mode: 0o600 })
     const args = [
       '-p',
       ...['--output-format', 'stream-json', '--verbose', '--include-partial-messages'],
@@ -64,13 +63,22 @@ export class ClaudeCode {
       ...(conversation ? ['--resume', conversation] : []),
     ]
     let result: Result | undefined
-    const { out, err } = await this.run(args, prompt, signal, (line) => {
+    let hasTools = true
+    const attempt = new AbortController()
+    const { out, err } = await this.run(args, prompt, AbortSignal.any([signal, attempt.signal]), (line) => {
       const message = parse(line)
       if (message?.type === 'result') result = message
-      if (message?.type === 'system' && message.subtype === 'init') report({ model: message.model })
+      if (message?.type === 'system' && message.subtype === 'init') {
+        report({ model: message.model })
+        // Without them it would only talk, and use up the plan for it.
+        hasTools = message.tools.includes('mcp__music-ide__draft_clip')
+        if (!hasTools) attempt.abort()
+      }
       if (message?.type === 'system' && message.subtype === 'api_retry') report({ now: 'retrying' })
       const progress = message?.type === 'stream_event' && progressOf(message.event)
       if (progress) report(progress)
+    }).catch((e) => {
+      throw hasTools ? e : new AiError('Claude Code 没有连上软件，请重试')
     })
     if (!result) throw explain(err || out)
     if (result.is_error || typeof result.result !== 'string') throw explain([result.result, ...(result.errors ?? [])].filter(Boolean).join('\n') || err)
@@ -119,7 +127,14 @@ export class ClaudeCode {
    */
   private cleanEnv() {
     const isInside = this.env.CLAUDECODE !== undefined
-    return Object.fromEntries(Object.entries(this.env).filter(([name]) => !/^ANTHROPIC_(API_KEY|AUTH_TOKEN)$/i.test(name) && !(isInside && /^(CLAUDE|ANTHROPIC_)/i.test(name))))
+    const env = Object.fromEntries(Object.entries(this.env).filter(([name]) => !/^ANTHROPIC_(API_KEY|AUTH_TOKEN)$/i.test(name) && !(isInside && /^(CLAUDE|ANTHROPIC_)/i.test(name))))
+    return {
+      ...env,
+      // All tools are in sight from the start. There are only a few.
+      ENABLE_TOOL_SEARCH: 'false',
+      // The way to this app must not lead through a proxy.
+      NO_PROXY: [env.NO_PROXY ?? env.no_proxy, '127.0.0.1'].filter(Boolean).join(','),
+    }
   }
 
   /** Windows starts .cmd files only through a shell, which would take the arguments apart. So this looks behind them. */
@@ -152,7 +167,7 @@ interface Result {
 }
 
 /** The messages that matter here. There are more. */
-type Message = Result | { type: 'system'; subtype: 'init'; model: string } | { type: 'system'; subtype: 'api_retry' } | { type: 'stream_event'; event: Parameters<typeof progressOf>[0] }
+type Message = Result | { type: 'system'; subtype: 'init'; model: string; tools: string[] } | { type: 'system'; subtype: 'api_retry' } | { type: 'stream_event'; event: Parameters<typeof progressOf>[0] }
 
 function parse(line: string): Message | null {
   try {

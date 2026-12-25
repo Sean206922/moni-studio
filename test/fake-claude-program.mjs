@@ -1,6 +1,4 @@
-import { spawn } from 'node:child_process'
 import { appendFile, readFile, writeFile } from 'node:fs/promises'
-import { createInterface } from 'node:readline'
 
 /** What the stand-in for `claude` does. `dir` holds its plan and its log. */
 export default async function program(dir) {
@@ -26,24 +24,23 @@ export default async function program(dir) {
   await writeFile(`${dir}/runs.json`, JSON.stringify(rest))
   if (steps.error) return log().then(() => finish({ is_error: true, result: steps.error }))
 
-  const { command, args: rest2, env } = JSON.parse(await readFile(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers['music-ide']
-  const server = spawn(command, rest2, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
-  const open = new Map()
-  createInterface(server.stdout).on('line', (line) => {
-    const message = JSON.parse(line)
-    open.get(message.id)?.(message.result)
-  })
+  const { url, headers } = JSON.parse(await readFile(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers['music-ide']
   let id = 0
-  const send = (method, params) =>
-    new Promise((done) => {
-      open.set(++id, done)
-      server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+  const send = async (method, params) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }),
     })
+    const text = await res.text()
+    return JSON.parse(/^data: (.+)$/m.exec(text)?.[1] ?? text).result
+  }
   await send('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } })
-  server.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+  const { tools } = steps.noTools ? { tools: [] } : await send('tools/list', {})
   const say = (message) => console.log(JSON.stringify(message))
   const event = (event) => say({ type: 'stream_event', event })
-  say({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-6' })
+  say({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-6', tools: tools.map(({ name }) => `mcp__music-ide__${name}`) })
+  if (steps.noTools) return wait(10_000)
   const answer = steps.pop()
   let isAnswering = false
   for (const step of steps) {

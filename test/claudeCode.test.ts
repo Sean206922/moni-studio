@@ -40,13 +40,13 @@ test.skipIf(process.platform === 'win32')('says what is wrong in the terms of th
   ] as const
   for (const [result, error] of cases) {
     const claudeCode = await printing({ is_error: true, result })
-    await expect(claudeCode.reply({ prompt: 'x', conversation: null, model: 'claude-opus-5-6', effort: 'medium' }, 'mcp.js', address, signal)).rejects.toMatchObject(error)
+    await expect(claudeCode.reply({ prompt: 'x', conversation: null, model: 'claude-opus-5-6', effort: 'medium' }, address, signal)).rejects.toMatchObject(error)
   }
 })
 
 test.skipIf(process.platform === 'win32')('the token goes into a file that only the user can read', async () => {
   const claudeCode = await printing({ is_error: false, result: ' 好 ' })
-  expect(await claudeCode.reply({ prompt: 'x', conversation: null, model: 'claude-opus-5-6', effort: 'medium' }, 'mcp.js', address, signal)).toEqual({ text: '好', conversation: 's' })
+  expect(await claudeCode.reply({ prompt: 'x', conversation: null, model: 'claude-opus-5-6', effort: 'medium' }, address, signal)).toEqual({ text: '好', conversation: 's' })
   const file = path.join(dir, 'agent', 'mcp-4999.json')
   expect(await readFile(file, 'utf8')).toContain('secret')
   expect((await stat(file)).mode & 0o077).toBe(0)

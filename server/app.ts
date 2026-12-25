@@ -1,3 +1,4 @@
+import { createMcpHandler } from '@modelcontextprotocol/server'
 import { timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -5,6 +6,8 @@ import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
 import { isBlockId, parseSong } from '../shared/song'
 import { isEffort, isModel, type Progress } from '../shared/ai'
+import { OWN_AGENT } from '../shared/agent'
+import { agentTools } from './agentTools'
 import { AiError, type Ai } from './ai'
 import { Bridge } from './bridge'
 import type { ClaudeCode } from './claudeCode'
@@ -44,6 +47,8 @@ class HttpError extends Error {
  */
 export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: ClaudeCode, mcpFile = '') {
   const bridge = new Bridge()
+  // For the agent of the panel. Another program would have to start first, and Claude Code does not always wait for that.
+  const ownTools = createMcpHandler(() => agentTools((tool, input) => bridge.ask(library.tokenOf(library.current), { tool, input, client: OWN_AGENT })))
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : e instanceof AiError ? 502 : 500
@@ -61,9 +66,16 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     const isRoom = ROOM_HOST.exec(host)?.[1] === String(port)
     if (isRoom ? !/^\/(room\.html|assets\/.+)$/.test(pathname) : host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)
       throw new HttpError(403, 'forbidden')
-    if (pathname === '/agent') {
+    if (pathname === '/agent' || pathname === '/agent/mcp') {
       // Programs send no Origin. Pages always do, and none of them has any business here.
       if (req.method !== 'POST' || req.headers.origin !== undefined || !isSame(req.headers['x-agent-token'], bridge.token)) throw new HttpError(403, 'forbidden')
+      if (pathname === '/agent/mcp') {
+        const headers = Object.entries(req.headers).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+        const answer = await ownTools.fetch(new Request(`http://${host}${pathname}`, { method: 'POST', headers, body: new Uint8Array(await body(req)) }))
+        res.writeHead(answer.status, Object.fromEntries(answer.headers))
+        if (answer.body) for await (const part of answer.body) res.write(part)
+        return void res.end()
+      }
       const call = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
       return send(res, 200, 'application/json', JSON.stringify(await bridge.ask(library.tokenOf(library.current), call)))
     }
@@ -112,7 +124,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     if (req.method === 'POST' && route === 'claude-code') {
       const request = badRequest(await body(req), (b) => withModel(JSON.parse(b.toString('utf8'))))
       const address = { port: (server.address() as { port: number }).port, token: bridge.token }
-      return live(res, (signal, report) => claudeCode.reply(request, mcpFile, address, signal, report))
+      return live(res, (signal, report) => claudeCode.reply(request, address, signal, report))
     }
     if (req.method === 'PUT' && route === 'ai-key') {
       await ai.setKey((await body(req)).toString('utf8'))

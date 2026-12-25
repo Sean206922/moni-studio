@@ -45,7 +45,7 @@ try {
   assert.equal(serverInfo.name, 'music-ide')
   assert.match(instructions, /read_guide/)
   const { tools } = await request('tools/list', {})
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['change_clip', 'change_track', 'draft_block', 'draft_clip', 'get_song', 'read_block', 'read_guide'])
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['change_clip', 'change_track', 'draft_block', 'draft_clip', 'get_song', 'read_block', 'read_guide', 'set_tempo'])
   assert.match((await use('read_guide')).text, /1 个 cycle 就是 1 小节/)
   const closed = await use('get_song')
   assert.ok(closed.isError && closed.text.includes('没有打开'), closed.text)

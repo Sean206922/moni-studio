@@ -30,6 +30,7 @@ const abilities = () => ({
     return '渲染成功'
   }),
   treat: vi.fn(() => '已加入草稿'),
+  setTempo: vi.fn(() => '速度已改为 132 BPM'),
 })
 
 describe('conversation', () => {
