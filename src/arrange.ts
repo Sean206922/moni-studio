@@ -1,4 +1,5 @@
 import { blockIdOf, blockSrc, HUES, newId, songBars, type Clip, type Marker, type Song, type Track } from '../shared/song'
+import { deleteRides, duplicateRides, insertRides } from './automation'
 import type { Range } from './player'
 
 /** Pure edits of the arrangement. Each returns a new song and leaves the old one alone, which makes undo free. */
@@ -213,17 +214,19 @@ function splitAll(song: Song, bar: number): Song {
 }
 
 /** Moves everything from `startBar` on to the right and leaves the bars empty. */
-export function insertTime(song: Song, { startBar, bars }: Range): Song {
-  const cut = splitAll(song, startBar)
+export function insertTime(song: Song, range: Range, rides = insertRides): Song {
+  const { startBar, bars } = range
+  const cut = splitAll(rides(song, range), startBar)
   return withMarkers({ ...cut, tracks: cut.tracks.map((t) => ({ ...t, clips: shifted(t.clips, startBar, bars) })) }, (m) =>
     m.bar >= startBar ? { ...m, bar: m.bar + bars } : m,
   )
 }
 
 /** Takes the bars out, and what comes after them moves up. */
-export function deleteTime(song: Song, { startBar, bars }: Range): Song {
+export function deleteTime(song: Song, range: Range): Song {
+  const { startBar, bars } = range
   const end = startBar + bars
-  const cut = splitAll(splitAll(song, startBar), end)
+  const cut = splitAll(splitAll(deleteRides(song, range), startBar), end)
   const isInside = (bar: number) => bar >= startBar - 1e-9 && bar < end - 1e-9
   return withMarkers(
     { ...cut, tracks: cut.tracks.map((t) => ({ ...t, clips: shifted(t.clips.filter((c) => !isInside(c.startBar)), end, -bars) })) },
@@ -236,7 +239,7 @@ export function duplicateTime(song: Song, range: Range): Song {
   const { startBar, bars } = range
   const end = startBar + bars
   const whole = splitAll(splitAll(song, startBar), end)
-  const wide = insertTime(whole, { startBar: end, bars })
+  const wide = insertTime(whole, { startBar: end, bars }, () => duplicateRides(whole, range))
   return {
     ...wide,
     tracks: wide.tracks.map((t) => {

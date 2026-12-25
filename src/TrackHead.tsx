@@ -1,5 +1,6 @@
 import type { MouseEvent, PointerEvent } from 'react'
-import { HUES, NO_MASTER, type Song } from '../shared/song'
+import { HUES, NO_MASTER, type Automation, type Song } from '../shared/song'
+import { isRidden, labelOf, MASTER_RIDES, TRACK_RIDES, type Ride } from './automation'
 import { MOD } from './keys'
 import { inSides } from './level'
 import type { MenuState } from './Menu'
@@ -88,7 +89,10 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
           FX
         </button>
       </div>
-      <Fader volume={track.volume} onChange={(volume) => session.changeTrack(index, { volume })} />
+      <Fader volume={track.volume} isRidden={isRidden(track.automation, 'volume')} onChange={(volume) => session.changeTrack(index, { volume })} />
+      {session.state.panels.automation ? (
+        <RidePicker session={session} id={track.id} rides={TRACK_RIDES} automation={track.automation} />
+      ) : (
       <Slider
         label="声像"
         hint="声像　双击复位"
@@ -97,7 +101,9 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
         readout={inSides(track.pan)}
         onChange={(pan) => session.changeTrack(index, { pan })}
         onReset={() => session.changeTrack(index, { pan: 0 })}
+        isRidden={isRidden(track.automation, 'pan')}
       />
+      )}
       <Meter session={session} track={track.id} />
     </div>
   )
@@ -105,7 +111,7 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
 
 /** The end of the line: everything goes through here. */
 export function MasterHead({ session, song }: { session: Session; song: Song }) {
-  const { volume, fx } = song.master ?? NO_MASTER
+  const { volume, fx, automation } = song.master ?? NO_MASTER
   const isOpen = session.state.effects === 'master'
   return (
     <div className="head">
@@ -122,8 +128,25 @@ export function MasterHead({ session, song }: { session: Session; song: Song }) 
           FX
         </button>
       </div>
-      <Fader volume={volume} onChange={(value) => session.changeMaster({ volume: value })} />
+      <Fader volume={volume} isRidden={isRidden(automation, 'volume')} onChange={(value) => session.changeMaster({ volume: value })} />
+      {session.state.panels.automation && <RidePicker session={session} id="master" rides={MASTER_RIDES} automation={automation} />}
       <Meter session={session} />
     </div>
+  )
+}
+
+/** What the lane beside it shows. A dot marks what has points. */
+function RidePicker({ session, id, rides, automation }: { session: Session; id: string; rides: Ride[]; automation?: Automation }) {
+  return (
+    <label className="ride-picker" data-hint="自动化参数">
+      自动化
+      <select value={session.state.rides[id] ?? 'volume'} onChange={(e) => session.showRide(id, e.target.value as Ride)}>
+        {rides.map((ride) => (
+          <option key={ride} value={ride}>
+            {isRidden(automation, ride) ? `${labelOf(ride)} •` : labelOf(ride)}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }

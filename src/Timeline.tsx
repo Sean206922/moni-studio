@@ -1,4 +1,4 @@
-import { ArrowRightToLine, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowRightToLine, Spline, ZoomIn, ZoomOut } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -10,9 +10,11 @@ import {
   type PointerEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { audioNameOf, blockIdOf, blockSrc, HUES, secondsPerBar, songBars, type Clip, type Song } from '../shared/song'
+import { audioNameOf, blockIdOf, blockSrc, HUES, secondsPerBar, songBars, type Clip, type Song, type Track } from '../shared/song'
 import { AddHere, waysToAdd } from './AddHere'
 import { clipAt, findClip, FREE, moveClips, moveTrack, replaceClip, snap, trimEnd, trimStart, withFades } from './arrange'
+import { AutomationLane } from './AutomationLane'
+import { pointsOf, restOf } from './automation'
 import { SOURCE } from './Browser'
 import { ClipView } from './ClipView'
 import { trackHue } from './hue'
@@ -21,10 +23,12 @@ import { Menu, type MenuState } from './Menu'
 import { Ruler } from './Ruler'
 import type { Session, SessionState } from './session'
 import { MasterHead, TrackHead } from './TrackHead'
+import { effectsIn, NO_EFFECTS, NO_MASTER_EFFECTS } from './trackEffects'
 
 const HEADS = 230
 const AXIS = 56
 const ROW = 77
+const MASTER_ROW = 74
 const EDGE = 7
 const ZOOM_STEP = 1.4
 
@@ -285,11 +289,30 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
     })
   }
 
+  const lane = (track: Track | null, index: number | null) => {
+    const ride = state.rides[track?.id ?? 'master'] ?? 'volume'
+    const owner = track ?? song.master
+    return (
+      <AutomationLane
+        key={ride}
+        session={session}
+        ride={ride}
+        points={pointsOf(owner?.automation, ride)}
+        rest={restOf(owner, ride, effectsIn(owner?.fx, track ? NO_EFFECTS : NO_MASTER_EFFECTS))}
+        zoom={zoom}
+        width={width}
+        height={track ? ROW - 1 : MASTER_ROW}
+        onChange={(points) => session.changePoints(index, ride, points)}
+        onMenu={setMenu}
+      />
+    )
+  }
+
   const step = session.grid * zoom
   return (
     <main
       ref={scroller}
-      className={dropping ? 'timeline dropping' : 'timeline'}
+      className={`timeline${dropping ? ' dropping' : ''}${state.panels.automation ? ' automating' : ''}`}
       style={{ '--bar': `${zoom < 12 ? 4 * zoom : zoom}px`, '--step': `${step}px`, '--heads': `${HEADS}px` } as CSSProperties}
       onDragOver={(e) => {
         e.preventDefault()
@@ -318,6 +341,15 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
           </button>
           <button
             className="icon push"
+            aria-label="自动化"
+            aria-pressed={state.panels.automation}
+            data-hint="自动化　A"
+            onClick={() => session.setPanels({ automation: !state.panels.automation })}
+          >
+            <Spline size={16} />
+          </button>
+          <button
+            className="icon"
             aria-label="自动滚屏"
             aria-pressed={state.panels.follow}
             data-hint="自动滚屏"
@@ -381,6 +413,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
                     />
                   ),
               )}
+              {state.panels.automation && lane(track, i)}
             </div>
           </div>
         ))}
@@ -392,6 +425,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
         </div>
         <div className="track master">
           <MasterHead session={session} song={song} />
+          {state.panels.automation && <div style={{ width }}>{lane(null, null)}</div>}
         </div>
         <div className="playhead-area">
           <div ref={playhead} className="playhead">

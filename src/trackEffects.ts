@@ -99,7 +99,7 @@ export class EffectChain {
   }
 
   /** `sidechain` is what the compressor listens to in place of the track. */
-  set(effects: Effects, bpm: number, sidechain: AudioNode | null = null) {
+  set(effects: Effects, bpm: number, sidechain: AudioNode | null = null, isRidden: (knob: KnobName) => boolean = () => false) {
     const { low, mid, high, compressor, limit } = effects
     // Everything is only rebuilt when an effect comes or goes. A knob that turns must not click.
     const key = [
@@ -114,20 +114,9 @@ export class EffectChain {
     ].join()
     if (key !== this.key) this.build(effects, bpm)
     this.key = key
-    const { lpf, hpf, eq, distort, room, delay, echo, feedback, postgain, limiter } = this.parts
-    const to = (param: AudioParam | undefined, value: number) => param?.setTargetAtTime(value, this.context.currentTime, 0.01)
-    const set = (param: AudioParam | undefined, knob: KnobName) => to(param, valueOf(effects, knob))
-    set(lpf?.frequency, 'lpf')
-    set(lpf?.Q, 'lpq')
-    set(hpf?.frequency, 'hpf')
-    set(eq?.low.gain, 'low')
-    set(eq?.mid.gain, 'mid')
-    set(eq?.mid.frequency, 'midf')
-    set(eq?.high.gain, 'high')
-    set(postgain?.gain, 'postgain')
-    set(room?.gain, 'room')
-    set(delay?.gain, 'delay')
-    set(feedback?.gain, 'delayfeedback')
+    const { echo, distort, limiter } = this.parts
+    for (const [knob, param] of this.params)
+      if (!isRidden(knob)) param.setTargetAtTime(valueOf(effects, knob), this.context.currentTime, 0.01)
     if (echo) echo.delayTime.value = echoSeconds(effects, bpm)
     this.setDynamics(effects)
     limiter?.to('ceiling', limit!)
@@ -141,6 +130,25 @@ export class EffectChain {
       this.sidechain = sidechain
       this.listenTo(sidechain)
     }
+  }
+
+  /** What can turn without a click, as far as it is there. */
+  get params(): Map<KnobName, AudioParam> {
+    const { lpf, hpf, eq, room, delay, feedback, postgain } = this.parts
+    const all: [KnobName, AudioParam | undefined][] = [
+      ['lpf', lpf?.frequency],
+      ['lpq', lpf?.Q],
+      ['hpf', hpf?.frequency],
+      ['low', eq?.low.gain],
+      ['mid', eq?.mid.gain],
+      ['midf', eq?.mid.frequency],
+      ['high', eq?.high.gain],
+      ['postgain', postgain?.gain],
+      ['room', room?.gain],
+      ['delay', delay?.gain],
+      ['delayfeedback', feedback?.gain],
+    ]
+    return new Map(all.filter((entry): entry is [KnobName, AudioParam] => entry[1] !== undefined))
   }
 
   /** Takes the chain out of the mix for good. */

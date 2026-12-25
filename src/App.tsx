@@ -71,6 +71,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
     s: () => current && session.changeTrack(track, { solo: !current.solo }),
     e: () => session.showPanel('editor', !panels.editor),
     n: () => session.setPanels({ editor: true, notes: !panels.notes }),
+    a: () => session.setPanels({ automation: !panels.automation }),
     b: () => session.showPanel('knobs', !panels.knobs),
     r: () => session.reversePicked(),
     0: () => session.mutePicked(),

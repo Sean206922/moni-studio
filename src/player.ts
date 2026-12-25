@@ -80,6 +80,7 @@ export class Player {
     }
     this.song = song
     this.mixer.set(song)
+    this.ride()
     const clipsOf = ({ tracks }: Song, id: string) => tracks.find((t) => t.id === id)?.clips
     if (song !== old) this.recue(({ track }) => clipsOf(song, track) !== clipsOf(old, track))
   }
@@ -99,6 +100,7 @@ export class Player {
     this.playing = false
     clearInterval(this.timer)
     this.silence(() => true)
+    this.mixer.letGo(this.context.currentTime + FADE)
     this.metronome.silence()
   }
 
@@ -188,8 +190,19 @@ export class Player {
     for (const pass of this.passes) this.cue(pass, which, at)
   }
 
+  /** The mixer has new settings: the automation goes on from where the song is. */
+  private ride() {
+    if (!this.playing) return
+    const now = this.context.currentTime + LOOK_AHEAD
+    for (const { at, from, until } of this.passes) {
+      const late = Math.max(0, now - at)
+      if (from + late < until) this.mixer.automate(this.song, { at: at + late, from: from + late, until })
+    }
+  }
+
   private startAt(position: number, at = this.context.currentTime + LOOK_AHEAD) {
     this.passes = []
+    this.mixer.letGo(at)
     this.addPass(at, position, 0)
     this.lineUp()
   }
@@ -203,6 +216,7 @@ export class Player {
     const end = this.loopSeconds?.end ?? Infinity
     const pass = { at, from, since, until: from < end - 1e-3 ? end : Infinity }
     this.passes.push(pass)
+    this.mixer.automate(this.song, pass)
     this.cue(pass)
   }
 

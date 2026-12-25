@@ -70,8 +70,8 @@ export function planCues(
   return cues
 }
 
-/** Solo wins over everything else, as on a mixing desk. */
+/** Solo wins over everything else, as on a mixing desk. Where the volume is automated, the fader has no say. */
 export function trackGains(song: Song): number[] {
   const anySolo = song.tracks.some((t) => t.solo)
-  return song.tracks.map((t) => (t.mute || (anySolo && !t.solo) ? 0 : t.volume))
+  return song.tracks.map((t) => (t.mute || (anySolo && !t.solo) ? 0 : t.automation?.volume ? 1 : t.volume))
 }

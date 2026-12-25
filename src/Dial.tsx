@@ -19,10 +19,12 @@ interface Props {
   onTurn: (by: number) => void
   onLetGo?: () => void
   onReset: () => void
+  /** For the right button. */
+  onMenu?: () => void
 }
 
 /** A knob: the mouse drags it up and down, the arrow keys turn it, a double click resets it. */
-export function Dial({ label, hint, readout, place, lit, isUnset, onHold, onTurn, onLetGo, onReset }: Props) {
+export function Dial({ label, hint, readout, place, lit, isUnset, onHold, onTurn, onLetGo, onReset, onMenu }: Props) {
   const from = useRef<{ y: number; by: number } | null>(null)
   const letGo = () => {
     if (from.current) onLetGo?.()
@@ -67,6 +69,10 @@ export function Dial({ label, hint, readout, place, lit, isUnset, onHold, onTurn
         onPointerUp={letGo}
         onPointerCancel={letGo}
         onDoubleClick={onReset}
+        onContextMenu={(e) => {
+          if (onMenu) e.preventDefault()
+          onMenu?.()
+        }}
         onKeyDown={onKeyDown}
       >
         <Cap place={place} lit={lit} />

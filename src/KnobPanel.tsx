@@ -4,6 +4,8 @@ import { Cap, Dial } from './Dial'
 import { BLOCK_GROUPS, GROUPS, KNOBS, placeOf, voicesOf, type KnobName, type Part, type Span, type Voice } from './knobs'
 import { CompressorView, EnvelopeView, EqualizerView, FilterView } from './KnobViews'
 import type { Session } from './session'
+import type { Automation } from '../shared/song'
+import { isRidden, type Ride } from './automation'
 
 const VIEWS: Record<string, (props: { voices: Pick<Voice, 'settings'>[] }) => ReactNode> = {
   包络: EnvelopeView,
@@ -19,6 +21,8 @@ interface Props {
   /** The devices to show, and which of their knobs make sense here. */
   groups?: string[]
   only?: KnobName[]
+  /** The automation of the track, or of the master. */
+  automation?: { owner: string; rides: Ride[]; lanes?: Automation }
   /** More for a device, by its name. */
   extras?: Record<string, ReactNode>
   /** The sound that the cursor is in, if there is just one code. */
@@ -47,7 +51,7 @@ export function KnobPanel(props: Props) {
 }
 
 /** The usual controls of a synth, for code. They stand beside it and always say what it says. */
-function Rack({ session, ids, groups: wanted = BLOCK_GROUPS, only, extras, voice = null, onVoice, onShow }: Props) {
+function Rack({ session, ids, groups: wanted = BLOCK_GROUPS, only, automation, extras, voice = null, onVoice, onShow }: Props) {
   const [name, setName] = useState<string | null>(null)
   const isOne = ids.length === 1
   const read = ids.map((id) => ({ id, voices: voicesOf(session.codeAt(id)) }))
@@ -103,7 +107,7 @@ function Rack({ session, ids, groups: wanted = BLOCK_GROUPS, only, extras, voice
                 {isOpen && (
                   <div className="device-knobs">
                     {knobs.map((knob) => (
-                      <KnobView key={knob} session={session} knob={knob} sounds={shown} onShow={onShow} />
+                      <KnobView key={knob} session={session} knob={knob} sounds={shown} onShow={onShow} automation={automation} />
                     ))}
                   </div>
                 )}
@@ -122,8 +126,19 @@ const numbered = (sounds: Sound[], sound: Sound) => {
   return same.length > 1 ? `${sound.name} ${same.indexOf(sound) + 1}` : sound.name
 }
 
-function KnobView({ session, knob, sounds, onShow }: { session: Session; knob: KnobName; sounds: Sound[]; onShow?: (at: Span) => void }) {
+function KnobView({ session, knob, sounds, onShow, automation }: { session: Session; knob: KnobName; sounds: Sound[] } & Pick<Props, 'onShow' | 'automation'>) {
   const { label, hint, show, otherwise } = KNOBS[knob]
+  const showRide = automation?.rides.includes(knob) ? () => session.showRide(automation.owner, knob) : undefined
+  if (isRidden(automation?.lanes, knob))
+    return (
+      <div className="knob off">
+        <button className="dial" aria-label={`${label}：自动化`} data-hint={`${label}由自动化控制　点击显示`} onClick={showRide}>
+          <Cap place={null} />
+        </button>
+        <span>{label}</span>
+        <output>自动</output>
+      </div>
+    )
   const settings = sounds.map((s) => s.settings[knob])
   const values = settings.flatMap((s) => (s.kind === 'set' || s.kind === 'unset' ? [s.value] : []))
   const byCode = settings.filter((s) => s.kind === 'code')
@@ -157,7 +172,8 @@ function KnobView({ session, knob, sounds, onShow }: { session: Session; knob: K
   return (
     <Dial
       label={label}
-      hint={`${hint}　Shift 微调　双击复位${kept}`}
+      hint={`${hint}　Shift 微调　双击复位${showRide ? '　右键 自动化' : ''}${kept}`}
+      onMenu={showRide}
       readout={readout}
       place={middle}
       lit={low === high ? ordered(placeOf(knob, isWay(knob) ? otherwise : KNOBS[knob].min), places[1]) : [...places]}

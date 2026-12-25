@@ -123,6 +123,19 @@ button { border: 0; background: none; cursor: pointer; }
 .head-top { display: flex; align-items: center; gap: 4px; }
 .master { position: sticky; bottom: 0; z-index: 4; height: 54px; border-top: 1px solid var(--line); border-bottom: 0; background: var(--panel); --hue: #8d8e91; }
 .master strong { flex: 1; }
+.automating .master { height: 75px; }
+.automating .clip { opacity: 0.4; pointer-events: none; }
+.automation { position: absolute; top: 0; left: 0; z-index: 2; cursor: crosshair; touch-action: none; }
+.master .automation { position: static; display: block; }
+.automation .ride { fill: none; stroke: color-mix(in srgb, var(--hue) 40%, white); stroke-width: 1.5; }
+.automation .rest { stroke-dasharray: 4 4; opacity: 0.6; }
+.automation circle { fill: var(--page); stroke: color-mix(in srgb, var(--hue) 40%, white); stroke-width: 1.5; cursor: grab; }
+.automation circle.shown { fill: #fff; }
+.automation text { fill: var(--text); font-size: 11px; paint-order: stroke; stroke: var(--page); stroke-width: 3px; pointer-events: none; }
+.ride-picker { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 4px; height: 20px; color: var(--quiet); font-size: 11px; }
+.ride-picker select { min-width: 0; height: 18px; padding: 0 2px; border: 0; border-radius: 3px; background: #17181a; color: var(--text); font: inherit; }
+.ridden input { opacity: 0.35; }
+.slider.ridden output { color: var(--loop); }
 .meter { position: absolute; top: 5px; bottom: 5px; right: 8px; display: flex; gap: 2px; }
 .meter span { width: 5px; height: 100%; border-radius: 1px; background: #141517; }
 /* -54 to +6 dB: green to -12, yellow to 0, red above. */

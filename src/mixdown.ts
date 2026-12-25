@@ -26,7 +26,7 @@ export async function mixdown(song: Song, sounds: Sounds, { range, track, isRaw 
   if (track !== undefined) {
     const { tracks, master: _, ...rest } = song
     gains = tracks.map((t, i) => (t.id !== track ? 0 : isRaw ? 1 : gains[i]!))
-    song = { ...rest, tracks: isRaw ? tracks.map(({ fx: _fx, sidechain: _key, ...t }) => ({ ...t, pan: 0 })) : tracks }
+    song = { ...rest, tracks: isRaw ? tracks.map(({ fx: _fx, sidechain: _key, automation: _rides, ...t }) => ({ ...t, pan: 0 })) : tracks }
   }
   // Other tracks can still be needed: a compressor may listen to them.
   const keys = new Set(song.tracks.filter((_, i) => gains[i]! > 0).map((t) => t.sidechain))
@@ -44,6 +44,7 @@ export async function mixdown(song: Song, sounds: Sounds, { range, track, isRaw 
   await prepare(context)
   const mixer = new Mixer(context)
   mixer.set(song, gains)
+  mixer.automate(song, { at: 0, from, until: from + length / SAMPLE_RATE })
   for (const cue of cues) {
     const id = song.tracks[cue.track]!.id
     startVoice(context, cue, sounds.get(cue.src)!, id, mixer.input(id), 0)

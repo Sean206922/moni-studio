@@ -16,6 +16,7 @@ import {
   type Clip,
   type Marker,
   type Master,
+  type Point,
   type Song,
   type Track,
 } from '../shared/song'
@@ -24,6 +25,7 @@ import type { Sample } from '../room/protocol'
 import { DRUM_RATE, DRUMS } from '../shared/drums'
 import * as api from './api'
 import * as arrange from './arrange'
+import { withPoints, type Ride } from './automation'
 import { Coauthor, NO_AI, type AiState } from './coauthor'
 import { exportSong, type ExportOptions } from './exporter'
 import { clearAll, turnAll, type KnobName, type Part } from './knobs'
@@ -66,6 +68,8 @@ export interface SessionState {
   picked: string[]
   /** Whose effects the editor shows instead of a clip. */
   effects: 'track' | 'master' | false
+  /** Which automation the lanes show, by the id of the track, or `master`. Without an entry it is the volume. */
+  rides: Record<string, Ride>
   /** The track that keys and pasted clips go to. */
   track: number
   /** Where on that track the next new clip goes. */
@@ -105,6 +109,8 @@ export interface Panels {
   /** Height of the editor, in pixels. */
   height: number
   metronome: boolean
+  /** Whether the timeline shows the automation over the clips. */
+  automation: boolean
   /** Whether the timeline turns the page while the song plays. */
   follow: boolean
   /** Steps in bars, or chosen by the zoom. */
@@ -121,6 +127,7 @@ const PANELS: Panels = {
   folded: [],
   height: 320,
   metronome: false,
+  automation: false,
   follow: true,
   grid: 'auto',
   triplets: false,
@@ -208,6 +215,7 @@ export class Session {
         missing: {},
         picked: firstTrack < 0 ? [] : [song.tracks[firstTrack]!.clips[0]!.id],
         effects: false,
+        rides: {},
         track: Math.max(0, firstTrack),
         spot: { startBar: 1, bars: NEW_CLIP_BARS },
         zoom: ZOOM.start,
@@ -529,6 +537,19 @@ export class Session {
   changeMaster(change: Partial<Master>) {
     const { song } = this.state
     this.commit({ ...song, master: { ...(song.master ?? NO_MASTER), ...change } }, { merge: `master ${Object.keys(change)}` })
+  }
+
+  /** Without a track, of the master. */
+  changePoints(index: number | null, ride: Ride, points: Point[]) {
+    const { song } = this.state
+    if (index === null) this.commit({ ...song, master: withPoints(song.master ?? NO_MASTER, ride, points) })
+    else this.commit(arrange.withTrack(song, index, (track) => withPoints(track, ride, points)))
+  }
+
+  /** Shows a lane, for example from the menu of its knob. */
+  showRide(id: string, ride: Ride) {
+    this.update({ rides: { ...this.state.rides, [id]: ride } })
+    this.setPanels({ automation: true })
   }
 
   /** This track alone, or all of them again. */

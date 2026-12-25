@@ -6,6 +6,7 @@ import { EditorView, lineNumbers } from '@codemirror/view'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { audioNameOf, blockIdOf, MAX_BLOCK_BARS, NO_MASTER, secondsPerBar, type Track } from '../shared/song'
 import { AddHere } from './AddHere'
+import { MASTER_RIDES, TRACK_RIDES } from './automation'
 import { ClipPanel } from './ClipPanel'
 import { CodeEditor } from './CodeEditor'
 import type { Proposal } from './coauthor'
@@ -259,6 +260,7 @@ function EffectsEditor({ track, session, state }: { track: Track | null; session
           ids={[track ? effectsOf(track) : MASTER_EFFECTS]}
           groups={track ? TRACK_GROUPS : MASTER_GROUPS}
           only={track ? TRACK_KNOBS : MASTER_KNOBS}
+          automation={{ owner: track?.id ?? 'master', rides: track ? TRACK_RIDES : MASTER_RIDES, lanes: (track ?? master).automation }}
           extras={{
             压缩: (
               <>

@@ -11,8 +11,18 @@ export interface Song {
   markers?: Marker[]
 }
 
+/** A point of a line that a value follows while the song plays. Between two points it goes straight. */
+export interface Point {
+  bar: number
+  value: number
+}
+
+/** By what it moves: `volume`, `pan`, or an effect such as `lpf`. Points are in the order of time. */
+export type Automation = Record<string, Point[]>
+
 export interface Master {
   volume: number
+  automation?: Automation
   /** `master.hpf(30).limit(-1)` */
   fx?: string
 }
@@ -37,6 +47,7 @@ export interface Track {
   fx?: string
   /** The id of the track that the compressor listens to instead of this one. */
   sidechain?: string
+  automation?: Automation
   clips: Clip[]
 }
 
@@ -141,6 +152,7 @@ export function parseSong(data: unknown): Song {
       ...(t.color !== undefined && { color: number(t.color, `${at}.color`, 0, HUES - 1) }),
       ...(t.fx !== undefined && { fx: string(t.fx, `${at}.fx`) }),
       ...(t.sidechain !== undefined && { sidechain: string(t.sidechain, `${at}.sidechain`) }),
+      ...(t.automation !== undefined && { automation: automation(t.automation, `${at}.automation`) }),
       clips: array(t.clips, `${at}.clips`).map((clipValue, j): Clip => {
         const where = `${at}.clips[${j}]`
         const c = object(clipValue, where)
@@ -174,7 +186,11 @@ export function parseSong(data: unknown): Song {
     blocks,
     tracks,
     ...(master && {
-      master: { volume: number(master.volume ?? 1, 'master.volume', 0, 2), ...(master.fx !== undefined && { fx: string(master.fx, 'master.fx') }) },
+      master: {
+        volume: number(master.volume ?? 1, 'master.volume', 0, 2),
+        ...(master.fx !== undefined && { fx: string(master.fx, 'master.fx') }),
+        ...(master.automation !== undefined && { automation: automation(master.automation, 'master.automation') }),
+      },
     }),
     ...(markers && {
       markers: markers.map((value, i): Marker => {
@@ -183,6 +199,18 @@ export function parseSong(data: unknown): Song {
       }),
     }),
   }
+}
+
+function automation(value: unknown, at: string): Automation {
+  const lanes = Object.entries(object(value, at)).map(([ride, points]): [string, Point[]] => {
+    const all = array(points, `${at}.${ride}`).map((point, i): Point => {
+      const where = `${at}.${ride}[${i}]`
+      const p = object(point, where)
+      return { bar: number(p.bar, `${where}.bar`, 1, 10_000), value: number(p.value, `${where}.value`, -100, 20_000) }
+    })
+    return [ride, all.toSorted((a, b) => a.bar - b.bar)]
+  })
+  return Object.fromEntries(lanes.filter(([, points]) => points.length > 0))
 }
 
 function object(v: unknown, at: string): Obj {
