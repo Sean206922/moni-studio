@@ -7,6 +7,9 @@ export interface MenuItem {
   disabled?: boolean
   /** Shows a field of this color instead of the label. */
   swatch?: string
+  hint?: string
+  /** On the first one of a group: puts the group in one line, behind this title. */
+  title?: string
   /** For a choice: whether this is the current one. */
   checked?: boolean
   run: () => void
@@ -16,19 +19,21 @@ export interface MenuState {
   x: number
   y: number
   groups: MenuItem[][]
+  /** Opens upwards from y. */
+  isAbove?: boolean
 }
 
 /** The menu of a right click. Closes on any click outside, on Esc and on scrolling. */
-export function Menu({ x, y, groups, onClose, onSide }: MenuState & { onClose: () => void; /** In a menu bar, left and right go to the menus beside it. */ onSide?: (by: number) => void }) {
+export function Menu({ x, y, groups, isAbove = false, onClose, onSide }: MenuState & { onClose: () => void; /** In a menu bar, left and right go to the menus beside it. */ onSide?: (by: number) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const cameFrom = useRef(document.activeElement as HTMLElement | null)
 
   useLayoutEffect(() => {
     const { style, offsetWidth, offsetHeight } = box.current!
     style.left = `${Math.max(4, Math.min(x, innerWidth - offsetWidth - 4))}px`
-    style.top = `${Math.max(4, Math.min(y, innerHeight - offsetHeight - 4))}px`
-    box.current!.querySelector<HTMLElement>('button:enabled')?.focus()
-  }, [x, y])
+    style.top = `${Math.max(4, Math.min(isAbove ? y - offsetHeight : y, innerHeight - offsetHeight - 4))}px`
+    box.current!.querySelector<HTMLElement>(isAbove ? '[aria-checked=true]' : 'button:enabled')?.focus()
+  }, [x, y, isAbove])
 
   useEffect(() => {
     const outside = (e: Event) => box.current!.contains(e.target as Node) || onClose()
@@ -65,14 +70,16 @@ export function Menu({ x, y, groups, onClose, onSide }: MenuState & { onClose: (
   return (
     <div ref={box} className="menu" role="menu" onKeyDown={onKey} onContextMenu={(e) => e.preventDefault()}>
       {groups.map((items, i) => (
-        <div key={i} role="group" className={items[0]?.swatch ? 'swatches' : undefined}>
-          {items.map(({ label, keys, disabled, swatch, checked, run }) => (
+        <div key={i} role="group" className={items[0]?.swatch ? 'swatches' : items[0]?.title ? 'in-line' : undefined} aria-label={items[0]?.title}>
+          {items[0]?.title && <span>{items[0].title}</span>}
+          {items.map(({ label, keys, disabled, swatch, hint, checked, run }) => (
             <button
               key={`${label} ${keys}`}
               role={checked === undefined ? 'menuitem' : 'menuitemradio'}
               aria-checked={checked}
               className={swatch ?? (items.some((item) => item.checked !== undefined) ? 'choice' : undefined)}
               aria-label={swatch && label}
+              data-hint={hint}
               disabled={disabled}
               onClick={() => {
                 leave()

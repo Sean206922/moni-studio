@@ -1,6 +1,6 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
 import { OWN_AGENT, type AgentCall } from '../shared/agent'
-import { isModel, type ModelName, type Needs, type Progress } from '../shared/ai'
+import { isEffort, isModel, MODELS, type Effort, type ModelName, type Needs, type Progress } from '../shared/ai'
 import { askAi, askClaudeCode, claudeCodeState, hasAiKey, NotReady, saveAiKey, signInToClaudeCode } from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
@@ -68,8 +68,8 @@ export interface AiState {
   step: Step | null
   /** Who answers: the user's own Claude Code, or the API with a key. */
   source: Source
-  /** Null for the one that the user has set in Claude Code. */
-  model: ModelName | null
+  model: ModelName
+  effort: Effort
   /** What the user has to do first, or null. */
   needs: { what: Needs; reason: string; isSigningIn?: boolean } | null
   /** Whether a request waits for that. */
@@ -101,6 +101,7 @@ export interface Run {
 export type Source = 'claude-code' | 'key'
 const SOURCE_KEY = 'music-ide:agent'
 const MODEL_KEY = 'music-ide:model'
+const EFFORT_KEY = 'music-ide:effort'
 const NO_KEY = { what: 'key', reason: '未设置 Claude API 密钥' } as const
 const CODE_NEEDS = {
   ready: null,
@@ -121,7 +122,7 @@ const CALLS: Record<string, string> = {
 /** How long the page waits for somebody to sign in in the browser. */
 const SIGN_IN_LIMIT = 10 * 60_000
 
-export const NO_AI: AiState = { log: [], step: null, source: 'claude-code', model: null, needs: null, unsent: false, lines: null, proposal: null }
+export const NO_AI: AiState = { log: [], step: null, source: 'claude-code', model: MODELS[0], effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
 
 export interface Entry {
   from: 'user' | 'ai' | 'error'
@@ -305,7 +306,7 @@ export class Coauthor {
     this.begin(title)
     this.update({ needs: null, unsent: false, lines: null })
     const send = async () => {
-      const { text, conversation } = await askClaudeCode({ prompt, model: this.state.model, conversation: this.conversation }, running.signal, this.follow)
+      const { text, conversation } = await askClaudeCode({ prompt, model: this.state.model, effort: this.state.effort, conversation: this.conversation }, running.signal, this.follow)
       if (running.signal.aborted) return
       this.conversation = conversation
       this.outsideOutcome = null
@@ -331,7 +332,7 @@ export class Coauthor {
   }
 
   private newAssistant() {
-    return new Assistant((messages, signal) => askAi({ messages, model: this.state.model ?? 'opus' }, signal, this.follow))
+    return new Assistant((messages, signal) => askAi({ messages, model: this.state.model, effort: this.state.effort }, signal, this.follow))
   }
 
   // What the user sees of a request that is on its way
@@ -619,16 +620,22 @@ export class Coauthor {
     const [hasKey, code] = await Promise.all([hasAiKey(), claudeCodeState()]).catch(() => [false, 'missing'] as const)
     const chosen = localStorage.getItem(SOURCE_KEY)
     const source: Source = chosen === 'key' || chosen === 'claude-code' ? chosen : code !== 'missing' || !hasKey ? 'claude-code' : 'key'
-    const model = localStorage.getItem(MODEL_KEY)
-    if (!this.running && !this.state.unsent) this.update({ source, model: isModel(model) ? model : null, needs: source === 'key' ? (hasKey ? null : NO_KEY) : CODE_NEEDS[code] })
+    const [model, effort] = [localStorage.getItem(MODEL_KEY), localStorage.getItem(EFFORT_KEY)]
+    if (!this.running && !this.state.unsent) this.update({ source, model: isModel(model) ? model : MODELS[0], effort: isEffort(effort) ? effort : 'medium', needs: source === 'key' ? (hasKey ? null : NO_KEY) : CODE_NEEDS[code] })
   }
 
-  /** From the next request on. What was waiting goes to the new one. */
-  async choose(source: Source, model = this.state.model) {
+  /** From the next request on. */
+  chooseModel(model: ModelName, effort: Effort) {
+    localStorage.setItem(MODEL_KEY, model)
+    localStorage.setItem(EFFORT_KEY, effort)
+    this.update({ model, effort })
+  }
+
+  /** Who pays: the plan, or a key. What was waiting goes to the new one. */
+  async choose(source: Source) {
     if (this.running) return
     localStorage.setItem(SOURCE_KEY, source)
-    localStorage.setItem(MODEL_KEY, model ?? '')
-    this.update({ source, model, needs: null })
+    this.update({ source, needs: null })
     const needs = source === 'key' ? ((await hasAiKey()) ? null : NO_KEY) : CODE_NEEDS[await claudeCodeState()]
     if (this.state.source !== source) return
     if (needs) this.update({ needs })

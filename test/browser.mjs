@@ -114,3 +114,9 @@ function recordPlayback() {
     return connect.call(this, to, ...rest)
   }
 }
+
+/** Chooses from one of the lists under the request. */
+export async function pick(page, label, choice) {
+  await page.getByRole('button', { name: `${label}：` }).click()
+  await page.getByRole('menuitemradio', { name: choice, exact: true }).click()
+}

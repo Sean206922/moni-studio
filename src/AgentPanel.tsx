@@ -1,8 +1,9 @@
-import { Check, LoaderCircle, Plug, Square, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, LoaderCircle, Plug, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { agentCommand } from './api'
-import { MODELS, type ModelName } from '../shared/ai'
-import type { Entry, Run, Source, Step } from './coauthor'
+import { EFFORTS, MODELS } from '../shared/ai'
+import { Menu, type MenuItem } from './Menu'
+import type { Entry, Run, Step } from './coauthor'
 import { titleOf } from './EditorPanel'
 import { mentionables, tagsOf, type Mentionable } from './mentions'
 import type { Session, SessionState } from './session'
@@ -87,9 +88,8 @@ function RunLine({ run: { did, seconds, model } }: { run: Run }) {
 /** `claude-sonnet-5-6` as people say it. */
 function modelName(id: string) {
   const [, family = '', version = ''] = /^claude-([a-z]+)-(\d+(?:-\d)?)(?!\d)/.exec(id) ?? []
-  return family ? `${capital(family)} ${version.replace('-', '.')}` : id
+  return family ? `${family[0]!.toUpperCase()}${family.slice(1)} ${version.replace('-', '.')}` : id
 }
-const capital = (word: string) => word[0]!.toUpperCase() + word.slice(1)
 
 /** For people who would rather use the agent that they have already. */
 function Connect({ session }: { session: Session }) {
@@ -265,41 +265,12 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
         }}
       />
       <div className="ai-buttons">
-        <select
-          aria-label="模式"
-          data-hint="Agent 编写和修改　Ask 只回答"
-          value={mode}
-          onChange={(e) => setMode(e.target.value as typeof mode)}
-        >
-          <option value="agent">Agent</option>
-          <option value="ask">Ask</option>
-        </select>
-        <select
-          aria-label="模型"
-          data-hint="套餐额度通过 Claude Code 使用　API 密钥按用量计费　Fable 可能在套餐外计费"
-          value={`${state.ai.source}/${state.ai.source === 'key' ? (state.ai.model ?? 'opus') : (state.ai.model ?? '')}`}
-          disabled={step !== null}
-          onChange={(e) => {
-            const [source, model] = e.target.value.split('/')
-            void session.ai.choose(source as Source, (model || null) as ModelName | null)
-          }}
-        >
-          <optgroup label="Claude 套餐">
-            <option value="claude-code/">默认模型</option>
-            {MODELS.map((model) => (
-              <option key={model} value={`claude-code/${model}`}>
-                {capital(model)}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="API 密钥">
-            {MODELS.map((model) => (
-              <option key={model} value={`key/${model}`}>
-                {capital(model)} · API
-              </option>
-            ))}
-          </optgroup>
-        </select>
+        <Pick
+          label="模式"
+          value={MODES[mode]}
+          groups={[(['agent', 'ask'] as const).map((one) => ({ label: MODES[one], hint: one === 'agent' ? '编写和修改' : '只回答', checked: mode === one, run: () => setMode(one) }))]}
+        />
+        <ModelPick session={session} state={state} />
         <small>{text.trim() && obstacle}</small>
         {step ? (
           <button className="plain" data-hint="停止这次请求" onClick={() => session.ai.cancel()}>
@@ -312,6 +283,59 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
         )}
       </div>
     </div>
+  )
+}
+
+const MODES = { agent: 'Agent', ask: 'Ask' }
+const EFFORT_NAMES = { low: '低', medium: '中', high: '高' }
+
+/** One list for everything about the model. The models themselves come first, one click away. */
+function ModelPick({ session, state }: { session: Session; state: SessionState }) {
+  const { source, model, effort, step } = state.ai
+  const usesKey = source === 'key'
+  return (
+    <Pick
+      label="模型"
+      value={modelName(model)}
+      detail={EFFORT_NAMES[effort]}
+      disabled={step !== null}
+      groups={[
+        MODELS.map((one) => ({
+          label: modelName(one),
+          hint: one.includes('fable') && !usesKey ? '可能在套餐外计费' : undefined,
+          checked: one === model,
+          run: () => session.ai.chooseModel(one, effort),
+        })),
+        EFFORTS.map((one, i) => ({ label: EFFORT_NAMES[one], title: i === 0 ? '思考' : undefined, hint: '思考程度　越高越慢，用量越多', checked: one === effort, run: () => session.ai.chooseModel(model, one) })),
+        [{ label: '使用 API 密钥', hint: '按用量计费　关闭时使用 Claude 套餐', checked: usesKey, run: () => void session.ai.choose(usesKey ? 'claude-code' : 'key') }],
+      ]}
+    />
+  )
+}
+
+/** A quiet button that shows the choice and opens the list above it. */
+function Pick({ label, value, detail, disabled, groups }: { label: string; value: string; detail?: string; disabled?: boolean; groups: MenuItem[][] }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const close = useCallback(() => setAt(null), [])
+  return (
+    <>
+      <button
+        type="button"
+        className="pick"
+        aria-label={`${label}：${value}${detail ? ` ${detail}` : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        disabled={disabled}
+        onClick={(e) => {
+          const { left, top } = e.currentTarget.getBoundingClientRect()
+          setAt({ x: left, y: top - 4 })
+        }}
+      >
+        {value} {detail && <small>{detail}</small>}
+        <ChevronDown size={12} />
+      </button>
+      {at && <Menu {...at} isAbove groups={groups} onClose={close} />}
+    </>
   )
 }
 
@@ -364,7 +388,7 @@ function KeyForm({ reason, unsent, onSave, onOther }: { reason: string; unsent: 
           设置密钥
         </button>
         <button className="plain" data-hint="使用套餐额度，不需要密钥" onClick={onOther}>
-          改用 Claude Code
+          改用 Claude 套餐
         </button>
       </div>
     )
@@ -387,7 +411,7 @@ function KeyForm({ reason, unsent, onSave, onOther }: { reason: string; unsent: 
         {unsent ? '保存并发送' : '保存'}
       </button>
       <button type="button" className="plain" data-hint="使用套餐额度，不需要密钥" onClick={onOther}>
-        改用 Claude Code
+        改用 Claude 套餐
       </button>
     </form>
   )

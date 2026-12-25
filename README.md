@@ -177,12 +177,12 @@
 
 几个片段共用代码时，可以选“仅此片段”。代码报错时，按“用 Agent 修复”。只想问问题，把 Agent 切到 Ask。
 
-输入框下面可以选模型，分两组：Claude 套餐和 API 密钥。每组都有 Opus、Sonnet、Haiku 和 Fable，套餐里的“默认模型”是你在 Claude Code 里设的那个。套餐能用哪些模型以你的账号为准，Fable 可能在套餐外计费。
+输入框下面可以选模型：Opus 5.6（默认）、Sonnet 5.6、Haiku 5.5 或 Fable 5.2。同一个菜单里还有思考程度（低、中、高），以及“使用 API 密钥”。套餐能用哪些模型以你的账号为准，Fable 可能在套餐外计费。
 
 工作时面板显示正在做什么、用了多久，回答边写边出现，“发送”变成“停止”。完成后，回答下面有一行模型、用时和步骤，点开看每一步。
 
 - **Claude 套餐**（默认）：软件在后台运行你电脑上的 [Claude Code](https://code.claude.com/docs/en/overview)，用你的 Claude 套餐额度，不用填密钥。没有登录时，面板上有“登录”，会打开浏览器，由 Claude Code 自己完成，本软件不经手也不保存登录信息。它在这里只有改歌的工具，不能读写文件，也不能运行命令。
-- **API 密钥**：在 [platform.claude.com](https://platform.claude.com) 创建，按用量付费。密钥存在用户文件夹的 `.music-ide/claude-key`，不进工程文件夹。如果设过环境变量 `ANTHROPIC_API_KEY`，或者用 `ant auth login` 登录过（[ant 的安装方法](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)），就不用填。
+- **API 密钥**：在模型菜单里勾选“使用 API 密钥”，密钥在 [platform.claude.com](https://platform.claude.com) 创建，按用量付费。密钥存在用户文件夹的 `.music-ide/claude-key`，不进工程文件夹。如果设过环境变量 `ANTHROPIC_API_KEY`，或者用 `ant auth login` 登录过（[ant 的安装方法](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)），就不用填。
 
 每次请求会把你说的话、`song.json`、选中的代码块和同一时段其他代码块的代码发给 Anthropic，Agent 需要时还会读别的代码块。声音文件不会发出去。API 密钥这一组里，有的模型（例如 Claude Opus 5.6）要求账号允许保留数据 30 天。
 

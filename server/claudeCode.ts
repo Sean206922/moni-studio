@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { AiError } from './ai'
 import { GUIDE } from './guide'
 import { progressOf } from './progress'
-import { isModel, type CodeReply, type CodeRequest, type CodeState, type Progress } from '../shared/ai'
+import type { CodeReply, CodeRequest, CodeState, Progress } from '../shared/ai'
 
 const SYSTEM = `你是 music-ide 里的 Agent。用户在软件右边的面板里对你说话，你的回答显示在那里。
 
@@ -40,7 +40,7 @@ export class ClaudeCode {
 
   /** `address` says how the tools reach this very app, even if another one was started later. */
   async reply(
-    { prompt, conversation, model }: CodeRequest,
+    { prompt, conversation, model, effort }: CodeRequest,
     mcpFile: string,
     address: { port: number; token: string },
     signal: AbortSignal,
@@ -53,7 +53,7 @@ export class ClaudeCode {
     const args = [
       '-p',
       ...['--output-format', 'stream-json', '--verbose', '--include-partial-messages'],
-      ...(isModel(model) ? ['--model', model] : []),
+      ...['--model', model, '--effort', effort],
       ...['--system-prompt', SYSTEM],
       // Songs only: no files, no commands, and nothing of what the user has set up for programming.
       ...['--tools', ''],

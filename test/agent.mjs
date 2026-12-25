@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDemo, parseFile } from './browser.mjs'
+import { openDemo, parseFile, pick } from './browser.mjs'
 import { fakeClaudeCode } from './fake-claude-code.mjs'
 
 /** The panel works with the user's own Claude Code, without a key. */
@@ -44,7 +44,7 @@ try {
   const [first] = await code.runs()
   assert.match(first.prompt, /<whole_song \/>[\s\S]*<request>\n加一轨踩镲\n<\/request>/)
   assert.equal(first.args[first.args.indexOf('--tools') + 1], '')
-  assert.ok(!first.args.includes('--model'))
+  assert.equal(first.args[first.args.indexOf('--model') + 1], 'claude-opus-5-6')
   assert.ok(first.args.includes('--strict-mcp-config') && !first.args.includes('--resume'))
   assert.ok(!first.args.join(' ').includes('token'))
   assert.deepEqual(first.names.filter((n) => /^(CLAUDE|ANTHROPIC)/.test(n)), [])
@@ -83,15 +83,15 @@ try {
   assert.deepEqual((await run.locator('div').allInnerTexts()).map((t) => t.trim()), ['pluck 报错，重写', '渲染 pluck', '渲染 pluck-2', '修改 旋律 · 轨道效果'])
   step('it goes on with the conversation, mends its mistakes, and can change one clip alone')
 
-  await page.getByLabel('模式').selectOption('ask')
+  await pick(page, '模式', 'Ask')
   await code.plan([['change_track', { track: '旋律', code: 'track.room(0.9)' }], '混响来自轨道效果。'])
   await ask('混响在哪')
   await page.getByText('混响来自轨道效果。').waitFor()
   assert.equal(await page.getByRole('button', { name: /接受/ }).count(), 0)
-  await page.getByLabel('模式').selectOption('agent')
+  await pick(page, '模式', 'Agent')
   step('Ask never makes a draft')
 
-  await page.getByLabel('模型').selectOption('claude-code/haiku')
+  await pick(page, '模型', 'Haiku 5.5')
   await code.plan([1500, 'hats 在', -700, '第 1 小节。', -1500, 'hats 在第 1 小节。'])
   await ask('踩镲在哪')
   const status = page.locator('.ai-step [role=status]')
@@ -99,10 +99,11 @@ try {
   await page.locator('.ai-answer', { hasText: 'hats 在第 1 小节。' }).waitFor()
   await status.getByText('回复中').waitFor()
   await status.getByText('3 秒').waitFor()
-  assert.ok(await page.getByLabel('模型').isDisabled())
+  assert.ok(await page.getByRole('button', { name: '模型：Haiku 5.5 中' }).isDisabled())
   await page.locator('.ai-ai', { hasText: 'hats 在第 1 小节。' }).waitFor()
   const third = (await code.runs()).at(-1)
-  assert.equal(third.args[third.args.indexOf('--model') + 1], 'haiku')
+  assert.equal(third.args[third.args.indexOf('--model') + 1], 'claude-haiku-5-5')
+  assert.equal(third.args[third.args.indexOf('--effort') + 1], 'medium')
   step('the model can be chosen, and the panel shows what happens while it works')
 
   await code.plan([5000, ['change_track', { track: '旋律', code: 'track.room(0.9)' }], '太晚了。'])
@@ -117,12 +118,14 @@ try {
   assert.equal((await code.runs()).length, 5)
   step('a request can be stopped, and a used-up plan says when it goes on')
 
-  await page.getByLabel('模型').selectOption('key/sonnet')
+  await pick(page, '模型', 'Sonnet 5.6')
+  await pick(page, '模型', '低')
+  await pick(page, '模型', '使用 API 密钥')
   await page.getByText('未设置 Claude API 密钥').waitFor()
   await page.reload()
   await page.getByText('未设置 Claude API 密钥').waitFor()
-  assert.equal(await page.getByLabel('模型').inputValue(), 'key/sonnet')
-  await button('改用 Claude Code').click()
+  await page.getByRole('button', { name: '模型：Sonnet 5.6 低' }).waitFor()
+  await button('改用 Claude 套餐').click()
   await page.locator('.ai-setup').waitFor({ state: 'detached' })
   step('who answers is a choice that stays')
 

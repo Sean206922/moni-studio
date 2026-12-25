@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDemo } from './browser.mjs'
+import { openDemo, pick } from './browser.mjs'
 import { fakeClaude } from './fake-claude.mjs'
 
 /** The whole way from a request to a decision, with a stand-in for Claude. */
@@ -197,14 +197,14 @@ try {
   await page.locator('.cm-line').first().click({ clickCount: 3 })
   await page.keyboard.press('ControlOrMeta+l')
   await page.getByText(/^第 1 到 [12] 行/).waitFor()
-  await page.getByLabel('模式').selectOption('ask')
+  await pick(page, '模式', 'Ask')
   script = [() => draft(LOUD), () => [{ type: 'text', text: '因为很密。' }]]
   await ask('为什么挤')
   await page.getByText('因为很密。').waitFor()
   assert.match(said(last()), /用户选了 Ask/)
   assert.match(said(claude.requests.at(-2).body.messages.at(-1)), /用户指着第 1 到/)
   assert.equal(await button('接受').count(), 0)
-  await page.getByLabel('模式').selectOption('agent')
+  await pick(page, '模式', 'Agent')
   step('selected lines go along with a request, and Ask never makes a draft')
 
   await page.locator('.cm-content').click()

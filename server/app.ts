@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
 import { isBlockId, parseSong } from '../shared/song'
-import { isModel, type Progress } from '../shared/ai'
+import { isEffort, isModel, type Progress } from '../shared/ai'
 import { AiError, type Ai } from './ai'
 import { Bridge } from './bridge'
 import type { ClaudeCode } from './claudeCode'
@@ -110,7 +110,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
       return json({})
     }
     if (req.method === 'POST' && route === 'claude-code') {
-      const request = badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')))
+      const request = badRequest(await body(req), (b) => withModel(JSON.parse(b.toString('utf8'))))
       const address = { port: (server.address() as { port: number }).port, token: bridge.token }
       return live(res, (signal, report) => claudeCode.reply(request, mcpFile, address, signal, report))
     }
@@ -119,11 +119,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
       return json({})
     }
     if (req.method === 'POST' && route === 'ai') {
-      const request = badRequest(await body(req), (b) => {
-        const { messages, model } = JSON.parse(b.toString('utf8'))
-        if (!isModel(model)) throw new Error('unknown model')
-        return { messages, model }
-      })
+      const request = badRequest(await body(req), (b) => withModel(JSON.parse(b.toString('utf8'))))
       return live(res, (signal, report) => ai.reply(request, signal, report))
     }
     if (req.method === 'GET' && route === 'agent-command') return json({ command: `claude mcp add --scope user music-ide -- node "${mcpFile}"` })
@@ -217,6 +213,12 @@ function badRequest<T>(data: Buffer, parse: (data: Buffer) => T): T {
   } catch (e) {
     throw new HttpError(400, (e as Error).message)
   }
+}
+
+function withModel<T extends { model: unknown; effort: unknown }>(request: T) {
+  const { model, effort } = request
+  if (!isModel(model) || !isEffort(effort)) throw new Error('unknown model')
+  return { ...request, model, effort }
 }
 
 /** Tells the page line by line how the answer comes along. The last line is the answer, or what went wrong. */

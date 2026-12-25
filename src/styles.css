@@ -229,13 +229,18 @@ button { border: 0; background: none; cursor: pointer; }
 
 .menu { position: fixed; z-index: 10; min-width: 190px; padding: 4px; border-radius: 6px; background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 8px 24px #0008; max-height: calc(100vh - 8px); overflow: auto; }
 .menu [role='group'] + [role='group']:not(:empty) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.menu .in-line { display: flex; align-items: center; gap: 2px; }
+.menu .in-line > span { margin: 0 auto 0 10px; padding-right: 16px; color: var(--quiet); }
+.menu .in-line button { width: auto; min-width: 34px; justify-content: center; padding: 4px 9px; }
+.menu .in-line svg { display: none; }
+.menu .in-line [aria-checked='true'] { background: #55565d; }
 .menu .swatches { display: flex; gap: 2px; }
 .menu .swatches button { width: 24px; height: 24px; padding: 4px; }
 .menu .swatches button::before { content: ''; width: 16px; height: 16px; border-radius: 3px; background: var(--hue); }
 .menu .swatches .own { margin-left: auto; }
 .menu .swatches .own::before { border-radius: 50%; }
 .menu button { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; padding: 5px 10px; border-radius: 4px; text-align: left; }
-.menu button.choice { position: relative; padding-left: 28px; }
+.menu button.choice:not(.in-line > *) { position: relative; padding-left: 28px; }
 .menu button.choice svg { position: absolute; left: 9px; }
 .menu button:focus, .menu button:enabled:hover { background: #4b4c53; outline: none; }
 .menu button:disabled { color: #7b7c7f; cursor: default; }
@@ -441,6 +446,10 @@ button { border: 0; background: none; cursor: pointer; }
 .name-dialog input { height: 30px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--line); }
 .name-dialog p { margin: 0; color: var(--bad); }
 .ai-about .target button { padding: 0 0 0 4px; vertical-align: -2px; }
+.pick { display: flex; align-items: center; gap: 4px; padding: 3px 5px; border-radius: 4px; color: var(--quiet); font-size: 12px; white-space: nowrap; }
+.pick:enabled:hover, .pick[aria-expanded='true'] { background: var(--raised); color: var(--text); }
+.pick:disabled { cursor: default; opacity: 0.6; }
+.ai-buttons .pick small { margin: 0; }
 .ai select { padding: 2px 4px; border: 0; border-radius: 4px; background: var(--raised); color: var(--text); font: inherit; font-size: 12px; }
 .target { align-self: flex-start; max-width: 100%; padding: 1px 7px; border-radius: 3px; background: var(--raised); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .ai-ask textarea { width: 100%; resize: none; padding: 8px; border: 0; border-radius: 4px; background: var(--page); }
