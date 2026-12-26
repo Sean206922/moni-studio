@@ -30,7 +30,7 @@ async function printing(result: object) {
 }
 
 test('knows whether Claude Code is there and signed in', async () => {
-  expect(await new ClaudeCode(path.join(dir, 'agent'), { ...nowhere, PATH: dir }).info()).toMatchObject({ name: 'Claude Code', state: 'missing', models: [] })
+  expect(await new ClaudeCode(path.join(dir, 'agent'), { ...nowhere, PATH: dir }).info()).toMatchObject({ state: 'missing', models: [] })
   expect(await withProgram((await fakeClaudeCode({ signedIn: false })).dir).info()).toMatchObject({ state: 'signed-out' })
   expect(await withProgram((await fakeClaudeCode()).dir).info()).toMatchObject({ state: 'ready', models: [{ id: 'claude-opus-5-6', name: 'Opus 5.6' }, {}, {}, {}] })
 })
@@ -90,7 +90,7 @@ unix('Codex says who is signed in and which models there are', async () => {
   const { env } = await program('codex', { login: 'Logged in using ChatGPT', debug: CODEX_MODELS })
   expect(await new Codex(dir, env).info()).toEqual({
     id: 'codex',
-    name: 'Codex',
+   
     state: 'ready',
     models: [
       { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
