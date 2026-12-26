@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -30,7 +30,7 @@ beforeEach(async () => {
   await writeFile(path.join(web, 'room.html'), 'room')
   await writeFile(path.join(web, 'app.js'), 'app')
   library = await openLibrary(dir)
-  app = { ...createApp(library, web, new Ai(path.join(base, 'key')), new ClaudeCode(path.join(base, 'agent'))), token: library.tokenOf(library.current) }
+  app = { ...createApp(library, web, new Ai(path.join(base, 'key')), [new ClaudeCode(path.join(base, 'agent'))]), token: library.tokenOf(library.current) }
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
 })
 afterEach(() => void app.server.close())
@@ -160,4 +160,50 @@ it('starts blank, gives songs names, and opens old ones', async () => {
   // The same after a restart, so an open page can go on.
   expect(third.tokenOf(third.current)).toBe(app.token)
   await expect(third.select('nothing')).rejects.toThrow('找不到这首歌')
+})
+
+const json = async (method: string, url: string, body?: unknown) => {
+  const answer = await call(method, url, { body: body === undefined ? undefined : JSON.stringify(body) })
+  return { status: answer.status, body: JSON.parse(answer.body.toString()) }
+}
+
+it('a new song goes where the person wants it, and stays on the list', async () => {
+  const other = path.join(base, 'other place')
+  await mkdir(other)
+  expect(await json('POST', '/api/new-song', { name: 'My Song', folder: other })).toMatchObject({ status: 200, body: { name: 'My Song', canRename: true, place: path.join(other, 'My Song') } })
+  app.token = library.tokenOf(library.current)
+  expect((await json('GET', '/api/settings')).body.folder).toBe(other)
+  // The name is taken now, and the inside of a song is no place for another.
+  expect((await json('POST', '/api/new-song', { name: 'My Song', folder: other })).body.error).toBe('“My Song”已存在')
+  expect((await json('POST', '/api/new-song', { name: 'x', folder: path.join(base, 'nowhere') })).body.error).toBe('找不到这个文件夹')
+  await writeFile(path.join(other, 'My Song', 'song.json'), '{}')
+  expect((await json('POST', '/api/new-song', { name: 'x', folder: path.join(other, 'My Song') })).body.error).toBe('这个文件夹是一首歌，请选上一级')
+})
+
+it('a song that was moved away is shown as missing until the person takes it off the list', async () => {
+  const other = path.join(base, 'other')
+  await mkdir(other)
+  await json('POST', '/api/new-song', { name: 'Gone', folder: other })
+  await writeFile(path.join(other, 'Gone', 'song.json'), JSON.stringify({ version: 1, bpm: 120, blocks: {}, tracks: [] }))
+  library = await openLibrary(dir)
+  expect(await library.list()).toContainEqual(expect.objectContaining({ name: 'Gone' }))
+  await rm(path.join(other, 'Gone'), { recursive: true })
+  const gone = (await library.list()).find(({ name }) => name === 'Gone')!
+  expect(gone).toMatchObject({ isMissing: true, place: other })
+  library.forget(gone.id)
+  expect((await library.list()).some(({ name }) => name === 'Gone')).toBe(false)
+})
+
+it('keeps the choices of the person in a file, and nothing that makes no sense', async () => {
+  const { body } = await json('PUT', '/api/settings', { language: 'en', wishes: ' no hats ', isWelcomed: true, songs: ['/etc'] })
+  expect(body).toMatchObject({ language: 'en', wishes: 'no hats', isWelcomed: true, canPick: false })
+  expect(JSON.parse(await readFile(path.join(base, 'settings', 'settings.json'), 'utf8'))).toEqual({ language: 'en', wishes: 'no hats', isWelcomed: true })
+  expect((await json('PUT', '/api/settings', { folder: 'not/absolute' })).status).toBe(400)
+  expect((await json('PUT', '/api/settings', { language: 'zh' })).body.language).toBe('zh')
+})
+
+it('says how each agent adds the tools', async () => {
+  const { body } = await json('GET', '/api/agent-commands')
+  expect(body['claude-code']).toMatch(/^claude mcp add --scope user music-ide -- node "/)
+  expect(body.codex).toMatch(/^codex mcp add music-ide -- node "/)
 })

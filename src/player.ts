@@ -78,6 +78,11 @@ export class Player {
     return new Player(context, song, sounds)
   }
 
+  /** Empty for the one that the system uses. */
+  async setOutput(id: string) {
+    await (this.context as AudioContext & { setSinkId: (id: string) => Promise<void> }).setSinkId(id)
+  }
+
   /** Seconds into the song. */
   get position() {
     return this.playing ? this.positionAt(this.context.currentTime) : this.paused

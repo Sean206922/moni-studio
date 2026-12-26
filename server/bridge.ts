@@ -29,7 +29,7 @@ export class Bridge {
       const timers = [
         setTimeout(() => {
           const isPageThere = this.waiting.has(song) || [...this.busy.values()].some((other) => other.song === song)
-          if (!isPageThere) finish({ text: '软件没有打开。请用户运行 start.bat，并在浏览器里打开 music-ide', isError: true })
+          if (!isPageThere) finish({ text: '软件没有打开。请用户打开 music-ide', isError: true })
         }, NO_PAGE),
         setTimeout(() => finish({ text: '软件页面没有响应。请用户切换到 music-ide 的窗口，再试一次', isError: true }), TIME_LIMIT),
       ]

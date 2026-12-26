@@ -74,7 +74,7 @@ export class Library {
       changed: songs[i]!.changed,
       chats: chats[i]!,
       ...(songs[i]!.isMissing && { isMissing: true }),
-      ...(names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!) && { place: path.dirname(dir) }),
+      ...((songs[i]!.isMissing || names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!)) && { place: path.dirname(dir) }),
     }))
   }
 

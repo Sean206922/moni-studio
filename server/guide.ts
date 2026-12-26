@@ -40,3 +40,6 @@ ${CODE}
 
 ${TREATMENT}
 - 还没有接受的新轨道和新片段不在歌里，等用户接受以后再处理它们。`
+
+/** With what the person always wants, in their own words. */
+export const withWishes = (system: string, wishes = '') => (wishes ? `${system}\n\n用户对每次请求的要求：\n<wishes>\n${wishes}\n</wishes>` : system)

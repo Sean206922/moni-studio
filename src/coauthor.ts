@@ -1,8 +1,8 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
 import { newChat, readChat, titleFrom, type Chat, type ChatInfo, type ChatLine, type Entry, outcomeOf, type Piece, type Run, type SavedDraft, type Verdict } from '../shared/chat'
 import { OWN_AGENT, type AgentCall } from '../shared/agent'
-import { isEffort, isModel, MODELS, type Effort, type ModelName, type Conversation, type Needs, type Progress } from '../shared/ai'
-import { addToChat, askAi, askClaudeCode, claudeCodeState, hasAiKey, loadChat, NotReady, removeChat, saveAiKey, signInToClaudeCode } from './api'
+import { AGENTS, isAgent, isEffort, isModel, MODELS, nameOfClaude, type AgentId, type AgentInfo, type Conversation, type Effort, type ModelInfo, type Needs, type Progress } from '../shared/ai'
+import { addToChat, agentInfo, askAgent, askAi, hasAiKey, listAgents, loadChat, NotReady, removeChat, saveAiKey, signInTo } from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
 import { Assistant } from './assistant'
@@ -67,12 +67,18 @@ export interface AiState {
   log: Entry[]
   /** What the AI is doing right now, and to what. */
   step: Step | null
-  /** Who answers: the user's own Claude Code, or the API with a key. */
+  /** Who answers: a coding agent of the user, or the Claude API with a key. */
   source: Source
-  model: ModelName
+  /** Those that were looked for on this computer. */
+  agents: AgentInfo[]
+  hasKey: boolean
+  /** The one whose sign-in is open in the browser. */
+  signingIn: AgentId | null
+  /** Empty as long as nobody can say which there are. */
+  model: string
   effort: Effort
   /** What the user has to do first, or null. */
-  needs: { what: Needs; reason: string; isSigningIn?: boolean } | null
+  needs: { what: Needs; reason: string } | null
   /** Whether a request waits for that. */
   unsent: boolean
   /** Lines of the open code that go along with the next request. */
@@ -92,16 +98,16 @@ export interface Step {
   model: string | null
 }
 
-export type Source = 'claude-code' | 'key'
+export type Source = AgentId | 'key'
+const KEY_MODELS: ModelInfo[] = MODELS.map((id) => ({ id, name: nameOfClaude(id) }))
 const SOURCE_KEY = 'music-ide:agent'
 const MODEL_KEY = 'music-ide:model'
 const EFFORT_KEY = 'music-ide:effort'
+/** The first two share a list of models. */
+const modelKey = (source: Source) => (source === 'key' || source === 'claude-code' ? MODEL_KEY : `${MODEL_KEY}:${source}`)
 const NO_KEY = { what: 'key', reason: t('未设置 Claude API 密钥') } as const
-const CODE_NEEDS = {
-  ready: null,
-  'signed-out': { what: 'signed-out', reason: t('Claude Code 未登录') },
-  missing: { what: 'missing', reason: t('没有找到 Claude Code') },
-} as const
+const needsOf = ({ name, state }: AgentInfo): AiState['needs'] =>
+  state === 'ready' ? null : { what: state, reason: state === 'missing' ? t('没有找到 {0}', name) : t('{0} 未登录', name) }
 /** By the names of the tools, while their input is being written. */
 const CALLS: Record<string, string> = {
   try_draft: t('编写代码'),
@@ -119,7 +125,7 @@ const SIGN_IN_LIMIT = 10 * 60_000
 /** How much of an earlier conversation is told again, in characters. */
 const MAX_RECAP = 20_000
 
-export const NO_AI: AiState = { chat: null, title: newChat(), chats: [], log: [], step: null, source: 'claude-code', model: MODELS[0], effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
+export const NO_AI: AiState = { chat: null, title: newChat(), chats: [], log: [], step: null, source: 'claude-code', agents: [], hasKey: false, signingIn: null, model: '', effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
 
 interface Request {
   text: string
@@ -140,8 +146,9 @@ export class Coauthor {
   /** From before the user listened to a section. */
   private loop: SessionState['loop'] | null = null
   private unsent: Request | null = null
-  /** What Claude Code is working on for the panel, and the conversation it remembers. */
+  /** What the coding agent is working on for the panel, and the conversation it remembers. */
   private own: { request: Request; title: string; only: Piece | null } | null = null
+  private agent: AgentId | null = null
   private conversation: string | null = null
   /** It belongs to the song that this one was copied from. */
   private isCopy = false
@@ -221,9 +228,9 @@ export class Coauthor {
     }
   }
 
-  private goOn({ log, messages, conversation, isCopy, outcome, n }: Chat) {
+  private goOn({ log, messages, agent, conversation, isCopy, outcome, n }: Chat) {
     this.assistant = this.newAssistant(messages)
-    Object.assign(this, { conversation, isCopy, outcome, n, lines: [] })
+    Object.assign(this, { agent, conversation, isCopy, outcome, n, lines: [] })
     this.update({ log })
   }
 
@@ -288,7 +295,7 @@ export class Coauthor {
 
   async ask(request: Request) {
     if (this.running) return
-    if (this.state.source === 'claude-code') return this.askClaudeCode(request)
+    if (this.state.source !== 'key') return this.askAgent(request, this.state.source)
     const { song, blocks } = this.session.state
     const { proposal, lines } = this.state
     const task = proposal?.task ?? this.taskFor(request.onlyThis ?? false)
@@ -411,8 +418,8 @@ export class Coauthor {
     this.note({ type: 'unsaid' })
   }
 
-  /** The same through the Claude Code of the user. It works with the tools for agents outside, so its drafts come in through `serve`. */
-  private async askClaudeCode(request: Request) {
+  /** The same through a coding agent of the user. It works with the tools for agents outside, so its drafts come in through `serve`. */
+  private async askAgent(request: Request, agent: AgentId) {
     const { proposal, lines } = this.state
     const task = this.taskFor(request.onlyThis ?? false)
     const title = proposal?.task.title ?? task.title
@@ -421,6 +428,8 @@ export class Coauthor {
     const running = (this.running = new AbortController())
     running.signal.addEventListener('abort', () => this.renderer.cancel())
     const { recap } = this
+    // What another agent remembers is of no use to this one. It is told again instead.
+    if (this.agent !== agent) Object.assign(this, { agent, conversation: null, isCopy: false })
     this.own = { request, title, only: request.onlyThis ? task.pieces[0]! : null }
     this.say({ from: 'user', text: request.text, title })
     this.begin(title)
@@ -435,7 +444,7 @@ export class Coauthor {
         .filter(Boolean)
         .join('\n\n')
       if (running.signal.aborted) return
-      const { text, conversation } = await askClaudeCode({ prompt, model: this.state.model, effort: this.state.effort, conversation: this.conversation, isCopy: this.isCopy }, running.signal, this.follow)
+      const { text, conversation } = await askAgent({ agent, prompt, model: this.state.model, effort: this.state.effort, conversation: this.conversation, isCopy: this.isCopy }, running.signal, this.follow)
       if (running.signal.aborted) return
       this.remember(conversation)
       this.outcome = null
@@ -461,14 +470,14 @@ export class Coauthor {
   }
 
   private newAssistant(messages: Conversation = []) {
-    return new Assistant((all, signal) => askAi({ messages: all, model: this.state.model, effort: this.state.effort }, signal, this.follow), messages)
+    return new Assistant((all, signal) => askAi({ messages: all, model: isModel(this.state.model) ? this.state.model : MODELS[0], effort: this.state.effort }, signal, this.follow), messages)
   }
 
   private remember(conversation: string) {
     if (conversation === this.conversation) return
     this.conversation = conversation
     this.isCopy = false
-    this.note({ type: 'claude', conversation })
+    this.note({ type: 'agent', agent: this.agent!, conversation })
   }
 
   // What the user sees of a request that is on its way
@@ -492,7 +501,7 @@ export class Coauthor {
     if ('model' in progress) return this.now({ model: progress.model })
     if ('text' in progress) return this.now({ answer: (this.state.step?.answer ?? '') + progress.text })
     if (progress.now === 'calling') this.now({ text: CALLS[progress.tool] ?? t('思考中'), answer: '' })
-    else if (progress.now !== null) this.now({ text: { thinking: t('思考中'), answering: t('回复中'), retrying: t('Claude 繁忙，重试中') }[progress.now], answer: '' })
+    else if (progress.now !== null) this.now({ text: { thinking: t('思考中'), answering: t('回复中'), retrying: t('繁忙，重试中') }[progress.now], answer: '' })
   }
 
   /** Shows that a draft is being rendered, and whether it worked. */
@@ -765,49 +774,80 @@ export class Coauthor {
 
   /** Finds out in advance what is missing, so that nobody writes a request first and then hears of it. */
   async prepare() {
-    const [hasKey, code] = await Promise.all([hasAiKey(), claudeCodeState()]).catch(() => [false, 'missing'] as const)
+    const [hasKey, agents] = await Promise.all([hasAiKey(), listAgents()]).catch((): [boolean, AgentInfo[]] => [false, []])
     const chosen = localStorage.getItem(SOURCE_KEY)
-    const source: Source = chosen === 'key' || chosen === 'claude-code' ? chosen : code !== 'missing' || !hasKey ? 'claude-code' : 'key'
-    const [model, effort] = [localStorage.getItem(MODEL_KEY), localStorage.getItem(EFFORT_KEY)]
-    if (!this.running && !this.state.unsent) this.update({ source, model: isModel(model) ? model : MODELS[0], effort: isEffort(effort) ? effort : 'medium', needs: source === 'key' ? (hasKey ? null : NO_KEY) : CODE_NEEDS[code] })
+    const best = agents.find(({ state }) => state === 'ready') ?? (hasKey ? null : agents.find(({ state }) => state !== 'missing'))
+    const source: Source = chosen === 'key' || isAgent(chosen) ? chosen : (best?.id ?? (hasKey ? 'key' : AGENTS[0]))
+    const effort = localStorage.getItem(EFFORT_KEY)
+    this.update({ agents, hasKey, effort: isEffort(effort) ? effort : 'medium' })
+    if (!this.running && !this.state.unsent) this.use(source)
+  }
+
+  /** The models of the one who answers. */
+  get models(): ModelInfo[] {
+    const { source, agents } = this.state
+    return source === 'key' ? KEY_MODELS : (agents.find(({ id }) => id === source)?.models ?? [])
+  }
+
+  private use(source: Source) {
+    const { agents, hasKey } = this.state
+    const agent = agents.find(({ id }) => id === source)
+    this.update({ source, needs: source === 'key' ? (hasKey ? null : NO_KEY) : agent ? needsOf(agent) : null })
+    const last = localStorage.getItem(modelKey(source))
+    this.update({ model: (this.models.find(({ id }) => id === last) ?? this.models[0])?.id ?? '' })
   }
 
   /** From the next request on. */
-  chooseModel(model: ModelName, effort: Effort) {
-    localStorage.setItem(MODEL_KEY, model)
+  chooseModel(model: string, effort: Effort) {
+    localStorage.setItem(modelKey(this.state.source), model)
     localStorage.setItem(EFFORT_KEY, effort)
     this.update({ model, effort })
   }
 
-  /** Who pays: the plan, or a key. What was waiting goes to the new one. */
+  /** Looks again, because a program can come and go while the page is open. */
+  private async lookFor(id: AgentId): Promise<AgentInfo> {
+    const info = await agentInfo(id)
+    const { agents, source } = this.state
+    this.update({ agents: agents.some((agent) => agent.id === id) ? agents.map((agent) => (agent.id === id ? info : agent)) : [...agents, info] })
+    if (source === id) this.use(id)
+    return info
+  }
+
+  /** Who answers. What was waiting goes to the new one. */
   async choose(source: Source) {
     if (this.running) return
     localStorage.setItem(SOURCE_KEY, source)
-    this.update({ source, needs: null })
-    const needs = source === 'key' ? ((await hasAiKey()) ? null : NO_KEY) : CODE_NEEDS[await claudeCodeState()]
+    this.use(source)
+    try {
+      if (source === 'key') this.update({ hasKey: await hasAiKey() })
+      else await this.lookFor(source)
+    } catch (e) {
+      this.session.tell((e as Error).message, true)
+    }
     if (this.state.source !== source) return
-    if (needs) this.update({ needs })
-    else await this.sendWaiting()
+    this.use(source)
+    if (!this.state.needs) await this.sendWaiting()
   }
 
-  /** Claude Code opens the browser and does the rest. This only waits until it is done. */
-  async signIn() {
-    const { needs } = this.state
-    if (!needs) return
-    const waiting = { ...needs, isSigningIn: true }
-    this.update({ needs: waiting })
+  /** The agent opens the browser and does the rest. This only waits until it is done. */
+  async signIn(id: AgentId) {
+    this.update({ signingIn: id })
     try {
-      await signInToClaudeCode()
+      await signInTo(id)
       for (const start = Date.now(); Date.now() < start + SIGN_IN_LIMIT; ) {
         await new Promise((r) => setTimeout(r, 2000))
-        // Something else was chosen in the meantime.
-        if (this.state.needs !== waiting) return
-        if ((await claudeCodeState()) === 'ready') return await this.sendWaiting()
+        // Another one was chosen in the meantime.
+        if (this.state.signingIn !== id) return
+        if ((await this.lookFor(id)).state !== 'ready') continue
+        this.update({ signingIn: null })
+        if (this.state.source === id) await this.sendWaiting()
+        return
       }
       throw new Error(t('登录没有完成，请重试'))
     } catch (e) {
-      this.say({ from: 'error', text: (e as Error).message })
-      if (this.state.needs === waiting) this.update({ needs })
+      this.session.tell((e as Error).message, true)
+    } finally {
+      if (this.state.signingIn === id) this.update({ signingIn: null })
     }
   }
 
@@ -822,9 +862,10 @@ export class Coauthor {
   async setKey(key: string) {
     try {
       await saveAiKey(key)
-      await this.sendWaiting()
+      this.update({ hasKey: true })
+      if (this.state.source === 'key') await this.sendWaiting()
     } catch (e) {
-      this.say({ from: 'error', text: (e as Error).message })
+      this.session.tell((e as Error).message, true)
     }
   }
 

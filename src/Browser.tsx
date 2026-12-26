@@ -1,10 +1,11 @@
-import { AudioLines, ChevronDown, ChevronRight, FileCode, Music, Play, Plus, Square } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
+import { AudioLines, ChevronDown, ChevronRight, FileCode, Music, Play, Plus, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { SongEntry } from '../server/library'
 import type { ChatInfo } from '../shared/chat'
 import { audioNameOf, audioSrc, blockIdOf, blockSrc } from '../shared/song'
-import { listSongs, newSong, openSong } from './api'
+import { forgetSong, listSongs, openSong } from './api'
 import { usesOf } from './arrange'
+import { ChatName, dayOf, RemoveChat } from './ChatEdit'
 import { clipHue } from './hue'
 import { Menu, type MenuState } from './Menu'
 import { NO_CHAT, type Session, type SessionState } from './session'
@@ -59,28 +60,49 @@ function Songs({ session, state, onMenu }: { session: Session; state: SessionSta
   const [songs, setSongs] = useState<SongEntry[]>([])
   const [removing, setRemoving] = useState<ChatInfo | null>(null)
   const { name } = state
+  const load = useCallback(() => void listSongs().then(setSongs, (e: Error) => session.tell(e.message, true)), [session])
   useEffect(() => {
-    const load = () => void listSongs().then(setSongs, (e: Error) => session.tell(e.message, true))
     load()
     // Folders can come and go while another program is in front.
     addEventListener('focus', load)
     return () => removeEventListener('focus', load)
-  }, [session, name])
+  }, [load, name])
 
   return (
     <Group
       label={t('歌曲')}
       action={
-        <button className="icon" aria-label={t('新建歌曲')} data-hint={t('新建歌曲')} onClick={() => void session.goTo(newSong)}>
+        <button className="icon" aria-label={t('新建歌曲')} data-hint={t('新建歌曲')} onClick={() => session.openDialog('new')}>
           <Plus size={14} />
         </button>
       }
     >
-      {songs.map((song) => (
-        <SongRow key={song.id} song={song} session={session} state={state} onMenu={onMenu} onRemove={setRemoving} />
-      ))}
+      {songs.map((song) =>
+        song.isMissing ? (
+          <LostSong key={song.id} song={song} onForget={() => void forgetSong(song.id).then(load, (e: Error) => session.tell(e.message, true))} />
+        ) : (
+          <SongRow key={song.id} song={song} session={session} state={state} onMenu={onMenu} onRemove={setRemoving} />
+        ),
+      )}
       {removing && <RemoveChat chat={removing} session={session} onClose={() => setRemoving(null)} />}
     </Group>
+  )
+}
+
+/** Not gone without a word: the disk may only be unplugged. */
+function LostSong({ song: { name, place }, onForget }: { song: SongEntry; onForget: () => void }) {
+  return (
+    <div className="source song">
+      <span className="fold" />
+      <span className="row lost" data-hint={place}>
+        <Music size={14} />
+        <span>{name}</span>
+        <small>{t('找不到')}</small>
+      </span>
+      <button className="icon" aria-label={t('从列表移除 {0}', name)} data-hint={t('从列表移除，不删除文件')} onClick={onForget}>
+        <X size={13} />
+      </button>
+    </div>
   )
 }
 
@@ -168,53 +190,6 @@ function SongRow({ song: { id, name: title, open, place, changed, chats: stored 
   )
 }
 
-/** Esc keeps the old name. */
-function ChatName({ title, onDone }: { title: string; onDone: (title: string | null) => void }) {
-  const isCancelled = useRef(false)
-  return (
-    <input
-      className="name chat-name"
-      aria-label={t('对话名称')}
-      defaultValue={title}
-      maxLength={64}
-      autoFocus
-      onFocus={(e) => e.target.select()}
-      onBlur={(e) => onDone(isCancelled.current ? null : e.target.value.trim())}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        isCancelled.current = e.key === 'Escape'
-        if (e.key === 'Escape' || (e.key === 'Enter' && !e.nativeEvent.isComposing)) e.currentTarget.blur()
-      }}
-    />
-  )
-}
-
-/** The file is gone afterwards, so this asks first. */
-function RemoveChat({ chat, session, onClose }: { chat: ChatInfo; session: Session; onClose: () => void }) {
-  const box = useRef<HTMLDialogElement>(null)
-  useEffect(() => box.current!.showModal(), [])
-  return (
-    <dialog ref={box} className="dialog name-dialog" aria-label={t('删除对话')} onClose={onClose}>
-      <h2>{t('删除对话')}</h2>
-      <p>{t('“{0}”会从硬盘删除，无法撤销。歌曲不变', chat.title)}</p>
-      <div className="dialog-buttons">
-        <button className="plain" onClick={() => box.current!.close()}>
-          {t('取消')}
-        </button>
-        <button
-          className="apply"
-          onClick={() => {
-            session.ai.removeChat(chat.id)
-            box.current!.close()
-          }}
-        >
-          {t('删除')}
-        </button>
-      </div>
-    </dialog>
-  )
-}
-
 /** Something that clips play. A click finds its clips, a double click or a drag makes a new one. */
 function Source({ src, session, state, onMenu }: { src: string; session: Session; state: SessionState; onMenu: (menu: MenuState) => void }) {
   const { song } = state
@@ -270,12 +245,3 @@ function Source({ src, session, state, onMenu }: { src: string; session: Session
 
 const nameOf = (src: string) => blockIdOf(src) ?? audioNameOf(src)!
 const folderOf = (place: string) => place.split(/[\\/]/).at(-1)
-
-/** Short, the way file lists have it. */
-function dayOf(time: number): string {
-  const [then, now] = [new Date(time), new Date()]
-  const days = Math.round((now.setHours(0, 0, 0, 0) - new Date(time).setHours(0, 0, 0, 0)) / 86_400_000)
-  if (days <= 0) return t('今天')
-  if (days === 1) return t('昨天')
-  return then.getFullYear() === new Date().getFullYear() ? `${then.getMonth() + 1}/${then.getDate()}` : String(then.getFullYear())
-}

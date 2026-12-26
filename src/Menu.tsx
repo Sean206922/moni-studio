@@ -10,6 +10,8 @@ export interface MenuItem {
   hint?: string
   /** On the first one of a group: puts the group in one line, behind this title. */
   title?: string
+  /** It takes something away for good. */
+  isBad?: boolean
   /** For a choice: whether this is the current one. */
   checked?: boolean
   run: () => void
@@ -72,12 +74,12 @@ export function Menu({ x, y, groups, isAbove = false, onClose, onSide }: MenuSta
       {groups.map((items, i) => (
         <div key={i} role="group" className={items[0]?.swatch ? 'swatches' : items[0]?.title ? 'in-line' : undefined} aria-label={items[0]?.title}>
           {items[0]?.title && <span>{items[0].title}</span>}
-          {items.map(({ label, keys, disabled, swatch, hint, checked, run }) => (
+          {items.map(({ label, keys, disabled, swatch, hint, checked, isBad, run }) => (
             <button
               key={`${label} ${keys}`}
               role={checked === undefined ? 'menuitem' : 'menuitemradio'}
               aria-checked={checked}
-              className={swatch ?? (items.some((item) => item.checked !== undefined) ? 'choice' : undefined)}
+              className={swatch ?? (isBad ? 'bad' : items.some((item) => item.checked !== undefined) ? 'choice' : undefined)}
               aria-label={swatch && label}
               data-hint={hint}
               disabled={disabled}

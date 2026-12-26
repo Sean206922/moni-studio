@@ -15,12 +15,13 @@ export interface Settings {
 }
 
 /** The part that the page can change. */
-export type Choices = Pick<Settings, 'language' | 'isWelcomed' | 'wishes'>
+export type Choices = Pick<Settings, 'language' | 'isWelcomed' | 'wishes' | 'folder'>
 
 /** The settings as the page needs them. */
 export interface PageSettings extends Choices {
   /** Where a new song goes unless the person says otherwise. */
   folder: string
+  version: string
   /** Whether the window of the system for choosing a folder can be shown. */
   canPick: boolean
 }

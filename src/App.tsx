@@ -1,16 +1,17 @@
 import { AudioLines, Circle, Metronome, PanelBottom, PanelLeft, PanelRight, Pause, Play, Redo2, Repeat, SkipBack, Undo2, X } from 'lucide-react'
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react'
 import { secondsPerBar } from '../shared/song'
-import { newSong } from './api'
 import { AgentPanel } from './AgentPanel'
 import { Browser } from './Browser'
 import { EditorPanel } from './EditorPanel'
 import { ExportDialog } from './ExportDialog'
-import { MenuBar, type DialogName } from './MenuBar'
+import { MenuBar } from './MenuBar'
 import { NameDialog } from './NameDialog'
-import { RecordDialog } from './RecordDialog'
+import { NewSongDialog } from './NewSongDialog'
+import { SettingsDialog } from './SettingsDialog'
+import { Welcome } from './Welcome'
 import { isTyping, MOD, nameOf } from './keys'
-import type { Session, SessionState } from './session'
+import type { Session, SessionState, SettingsPage } from './session'
 import { Stage } from './Stage'
 import { StatusBar } from './StatusBar'
 import { Timeline } from './Timeline'
@@ -65,6 +66,7 @@ export function App({ session }: { session: Session }) {
       <EditorPanel session={session} state={state} />
       <AgentPanel session={session} state={state} />
       <StatusBar session={session} state={state} />
+      <Dialogs session={session} state={state} />
     </div>
   )
 }
@@ -124,6 +126,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
 function anywhere(session: Session, key: string): (() => void) | undefined {
   const { ai, panels } = session.state
   const isThere = panels.agent && document.activeElement === document.querySelector('.ai textarea')
+  if (key === 'mod ,') return () => session.openDialog('settings general')
   if (key === 'F9') return () => void session.record()
   if (key === 'mod i') return () => (isThere ? session.showPanel('agent', false) : session.goToAgent())
   if (key === 'mod b') return () => session.showPanel('browser', !panels.browser)
@@ -135,8 +138,6 @@ function anywhere(session: Session, key: string): (() => void) | undefined {
 
 function TopBar({ session, state }: { session: Session; state: SessionState }) {
   const { song, loop, panels, playing, recording, tapped } = state
-  const [dialog, setDialog] = useState<DialogName | null>(null)
-  const close = () => setDialog(null)
   return (
     <header className="top">
       <div className="views start">
@@ -149,14 +150,14 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         >
           <PanelLeft size={16} />
         </button>
-        <MenuBar session={session} state={state} onDialog={setDialog} onNew={() => void session.goTo(newSong)} />
+        <MenuBar session={session} state={state} />
         <button className="icon" aria-label={t('撤销')} data-hint={t('撤销　{0} Z', MOD)} disabled={!session.canUndo} onClick={() => session.undo()}>
           <Undo2 size={16} />
         </button>
         <button className="icon" aria-label={t('重做')} data-hint={t('重做　{0} Y', MOD)} disabled={!session.canRedo} onClick={() => session.redo()}>
           <Redo2 size={16} />
         </button>
-        <h1 data-hint={state.canRename ? t('双击重命名') : state.name} onDoubleClick={() => setDialog(state.canRename ? 'rename' : 'copy')}>
+        <h1 data-hint={state.canRename ? t('双击重命名') : state.name} onDoubleClick={() => session.openDialog(state.canRename ? 'rename' : 'copy')}>
           {state.name}
         </h1>
       </div>
@@ -180,7 +181,7 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
           data-hint={recording ? t('停止录音　F9') : t('录音到当前轨道　F9　右键 录音设置')}
           onContextMenu={(e) => {
             e.preventDefault()
-            if (!recording) setDialog('record')
+            if (!recording) session.openDialog('settings audio')
           }}
           onClick={() => void session.record()}
         >
@@ -235,12 +236,20 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
           <PanelRight size={16} />
         </button>
       </div>
-      {dialog === 'record' && <RecordDialog session={session} state={state} onClose={close} />}
-      {dialog === 'export' && <ExportDialog session={session} state={state} onClose={close} />}
-      {dialog === 'rename' && <NameDialog title={t('重命名')} name={state.name} action={t('重命名')} onDone={(name) => session.rename(name)} onClose={close} />}
-      {dialog === 'copy' && <NameDialog title={t('另存为')} name={state.name} action={t('保存')} onDone={(name) => session.saveAs(name)} onClose={close} />}
     </header>
   )
+}
+
+function Dialogs({ session, state }: { session: Session; state: SessionState }) {
+  const { dialog, name } = state
+  const props = { session, state, onClose: () => session.openDialog(null) }
+  if (dialog?.startsWith('settings ')) return <SettingsDialog {...props} page={dialog.slice(9) as SettingsPage} />
+  if (dialog === 'welcome') return <Welcome {...props} />
+  if (dialog === 'new') return <NewSongDialog {...props} />
+  if (dialog === 'export') return <ExportDialog {...props} />
+  if (dialog === 'rename') return <NameDialog title={t('重命名')} name={name} action={t('重命名')} onDone={(wanted) => session.rename(wanted)} onClose={props.onClose} />
+  if (dialog === 'copy') return <NameDialog title={t('另存为')} name={name} action={t('保存')} onDone={(wanted) => session.saveAs(wanted)} onClose={props.onClose} />
+  return null
 }
 
 function Tempo({ bpm, onChange }: { bpm: number; onChange: (bpm: number) => void }) {

@@ -25,6 +25,7 @@ import type { RoomEvent, Sample } from '../room/protocol'
 import { guessTempo, soundOf, speedOf, warpOf } from '../shared/warp'
 import { DRUM_RATE, DRUMS } from '../shared/drums'
 import * as api from './api'
+import type { Choices, PageSettings } from '../shared/settings'
 import * as arrange from './arrange'
 import { withPoints, type Ride } from './automation'
 import { Coauthor, NO_AI, type AiState } from './coauthor'
@@ -58,6 +59,8 @@ const PANELS_KEY = 'panels'
 const INPUT_KEY = 'input'
 /** The conversation that the next song opens with. */
 const CHAT_KEY = 'chat'
+/** The dialog that a page left open when it loaded again. */
+const DIALOG_KEY = 'music-ide:dialog'
 /** Instead of the id of a conversation: a new one. */
 export const NO_CHAT = 'new'
 /** A take that is shorter was stopped by mistake. In bars. */
@@ -103,6 +106,10 @@ export interface SessionState {
   /** What is being recorded: on which track, and from which bar on. */
   recording: { track: string; startBar: number } | null
   input: InputSettings
+  settings: PageSettings
+  /** The folder of the song. */
+  place: string
+  dialog: DialogName | null
   /** The source that is being listened to in the browser. */
   audition: string | null
   /** The tempo of the taps so far, while they go on. */
@@ -173,9 +180,14 @@ const PANELS: Panels = {
 }
 
 /** How to record. It belongs to this computer, not to the song. */
+export type SettingsPage = 'general' | 'agent' | 'audio' | 'keys'
+export type DialogName = 'export' | 'new' | 'rename' | 'copy' | 'welcome' | `settings ${SettingsPage}`
+
 export interface InputSettings {
   /** Empty for the one that the system uses. */
   device: string
+  /** Where the sound goes. Empty for the system's choice as well. */
+  output: string
   /** Bars of clicks before a recording begins. */
   countIn: 0 | 1 | 2
   /** Whether the input is heard while recording. */
@@ -184,7 +196,7 @@ export interface InputSettings {
   offset: number
 }
 
-const INPUT: InputSettings = { device: '', countIn: 1, monitor: false, offset: 0 }
+const INPUT: InputSettings = { device: '', output: '', countIn: 1, monitor: false, offset: 0 }
 
 /** One step of undo: the arrangement and the code in it belong together. */
 interface Moment {
@@ -269,12 +281,15 @@ export class Session {
   }
 
   static async open(): Promise<Session> {
-    const { name, canRename = false, song, blocks, names, chats } = await api.loadProject()
+    const [{ name, canRename = false, place = '', song, blocks, names, chats }, settings] = await Promise.all([api.loadProject(), api.loadSettings()])
     const sounds = new Map<string, AudioBuffer>()
     const session = new Session(
       {
         name,
         canRename,
+        place,
+        settings,
+        dialog: settings.isWelcomed ? (sessionStorage.getItem(DIALOG_KEY) as DialogName | null) : 'welcome',
         song,
         blocks: Object.fromEntries(Object.entries(blocks).map(([id, { code }]) => [id, newBlock(code)])),
         audio: names.audio,
@@ -309,6 +324,7 @@ export class Session {
       if (recipe && isFresh(recipe, code, song.bpm, song.blocks[id]!.bars)) void session.useStoredSound(id, recipe)
       else session.queue(id)
     }
+    if (session.state.input.output) void session.useOutput()
     session.player.onLost = () => {
       session.update({ playing: false })
       session.tell(t('声音设备出错，已暂停。请重新播放'), true)
@@ -1256,6 +1272,28 @@ export class Session {
     const input = { ...this.state.input, ...change }
     localStorage.setItem(INPUT_KEY, JSON.stringify(input))
     this.update({ input })
+    if (change.output !== undefined) void this.useOutput()
+  }
+
+  /** The device may be gone since it was chosen. Then the sound goes where the system wants it. */
+  private async useOutput() {
+    await this.player.setOutput(this.state.input.output).catch(() => {
+      this.tell(t('找不到所选的输出设备，已改用系统默认'), true)
+      this.setInput({ output: '' })
+    })
+  }
+
+  openDialog(dialog: DialogName | null) {
+    this.update({ dialog })
+  }
+
+  /** The words of the page only change when it loads again. */
+  async choose(choices: { [K in keyof Choices]: Choices[K] | null }) {
+    try {
+      this.update({ settings: await api.saveSettings(choices) })
+    } catch (e) {
+      this.tell((e as Error).message, true)
+    }
   }
 
   /** Records onto the current track from the playhead on, or stops and keeps the take. A song that is playing goes on. */
@@ -1445,6 +1483,10 @@ export class Session {
 
   // The other songs
 
+  async showFolder() {
+    await api.showFolder().catch((e: Error) => this.tell(e.message, true))
+  }
+
   async rename(name: string) {
     await this.whenSaved()
     this.update(await api.renameSong(name))
@@ -1455,6 +1497,21 @@ export class Session {
     await this.whenSaved()
     this.update(await api.copySong(name))
     this.ai.songCopied()
+  }
+
+  /** Leaves the song for a new one. Throws if that cannot be, and then nothing has changed. */
+  async startSong(wanted: { name: string; folder: string }) {
+    if (this.state.ai.step) throw new Error(t('Agent 正在工作，请先停止'))
+    await this.whenSaved()
+    await api.newSong(wanted)
+    location.assign('/')
+  }
+
+  /** The same song and conversation in a new page. */
+  async reload() {
+    const { dialog, ai } = this.state
+    if (dialog) sessionStorage.setItem(DIALOG_KEY, dialog)
+    await this.goTo(async () => {}, ai.chat ?? NO_CHAT)
   }
 
   /** Leaves the song. `chat` is the conversation to open in the other one. */

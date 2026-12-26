@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { AiReply, AiRequest, Needs, Progress } from '../shared/ai'
-import { CODE, TREATMENT } from './guide'
+import { CODE, TREATMENT, withWishes } from './guide'
 import { progressOf } from './progress'
 import { t } from '../shared/text'
 
@@ -116,7 +116,10 @@ export class AiError extends Error {
 
 /** Keeps the key on this computer, outside every song folder. The page can set it but never read it. */
 export class Ai {
-  constructor(private readonly keyFile = path.join(homedir(), '.music-ide', 'claude-key')) {}
+  constructor(
+    private readonly keyFile = path.join(homedir(), '.music-ide', 'claude-key'),
+    private readonly wishes: () => string | undefined = () => undefined,
+  ) {}
 
   async setKey(key: string) {
     await mkdir(path.dirname(this.keyFile), { recursive: true, mode: 0o700 })
@@ -142,7 +145,7 @@ export class Ai {
           cache_control: { type: 'ephemeral' },
           // Haiku has none.
           ...(!model.includes('haiku') && { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
-          system: SYSTEM,
+          system: withWishes(SYSTEM, this.wishes()),
           tools: TOOLS,
           messages,
         },

@@ -11,8 +11,10 @@ export interface ProjectSnapshot {
   name: string
   song: Song
   blocks: Record<string, { code: string; recipe: Recipe | null }>
-  /** Only songs in the folder for songs can get another name. */
+  /** Not the sample, and not a folder that was only opened. */
   canRename?: boolean
+  /** The folder of the song. */
+  place?: string
   /** Every name on disk, used by the song or not, so that new files never replace old ones. */
   names: { blocks: string[]; audio: string[] }
   chats: ChatInfo[]

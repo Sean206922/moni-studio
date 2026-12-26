@@ -1,17 +1,18 @@
 import { createMcpHandler } from '@modelcontextprotocol/server'
 import { timingSafeEqual } from 'node:crypto'
+import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
 import type { ChatLine } from '../shared/chat'
 import { isBlockId, parseSong } from '../shared/song'
-import { isEffort, isModel, type Progress } from '../shared/ai'
+import { isAgent, isEffort, isModel, type AgentId, type AgentRequest, type Progress } from '../shared/ai'
 import { OWN_AGENT } from '../shared/agent'
 import { agentTools } from './agentTools'
 import { AiError, type Ai } from './ai'
 import { Bridge } from './bridge'
-import type { ClaudeCode } from './claudeCode'
+import type { CodingAgent } from './codingAgent'
 import type { Library } from './library'
 import type { Project } from './project'
 import { openOutside } from './openOutside'
@@ -49,7 +50,7 @@ class HttpError extends Error {
  * The local service. Only the app page may use /api: it carries a token for its
  * song that no other page, the render room included, can read.
  */
-export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: ClaudeCode, { mcpFile = '', pickFolder }: { mcpFile?: string; /** Shows the window of the system. Null if the person closed it. */ pickFolder?: (from: string) => Promise<string | null> } = {}) {
+export function createApp(library: Library, webDir: string, ai: Ai, agents: CodingAgent[], { mcpFile = '', version = '', pickFolder }: { mcpFile?: string; version?: string; /** Shows the window of the system. Null if the person closed it. */ pickFolder?: (from: string) => Promise<string | null> } = {}) {
   const bridge = new Bridge()
   // For the agent of the panel. Another program would have to start first, and Claude Code does not always wait for that.
   const ownTools = createMcpHandler(() => agentTools((tool, input) => bridge.ask(library.current.key, { tool, input, client: OWN_AGENT })))
@@ -89,6 +90,12 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
       return api(project, req, res, decodeURIComponent(pathname.slice(5)))
     }
     return page(req, res, pathname, port)
+  }
+
+  function agentCalled(id: string) {
+    const agent = agents.find((one) => one.id === id)
+    if (!agent) throw new HttpError(404, 'not found')
+    return agent
   }
 
   function projectOf(req: IncomingMessage) {
@@ -131,7 +138,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
         library.settings.speak()
       }
       const { language, isWelcomed, wishes } = library.settings.now
-      return json({ language, isWelcomed, wishes, folder: library.folder, canPick: pickFolder !== undefined } satisfies PageSettings)
+      return json({ language, isWelcomed, wishes, folder: library.folder, version, canPick: pickFolder !== undefined } satisfies PageSettings)
     }
     if (req.method === 'POST' && route === 'pick-folder') return json({ folder: (await pickFolder?.((await body(req)).toString('utf8'))) ?? null })
     if (req.method === 'POST' && route === 'show-folder') {
@@ -139,15 +146,18 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
       return json({})
     }
     if (req.method === 'GET' && route === 'ai-key') return json({ ready: await ai.hasKey() })
-    if (req.method === 'GET' && route === 'claude-code') return json({ state: await claudeCode.state() })
-    if (req.method === 'POST' && route === 'claude-code-sign-in') {
-      await claudeCode.startSignIn()
-      return json({})
-    }
-    if (req.method === 'POST' && route === 'claude-code') {
-      const request = badRequest(await body(req), (b) => withModel(JSON.parse(b.toString('utf8'))))
+    if (req.method === 'GET' && route === 'agents') return json(await Promise.all(agents.map((agent) => agent.info())))
+    if (req.method === 'POST' && route === 'agent') {
+      const request = badRequest(await body(req), (b) => agentRequest(JSON.parse(b.toString('utf8'))))
       const address = { port: (server.address() as { port: number }).port, token: bridge.token }
-      return live(res, (signal, report) => claudeCode.reply(request, address, signal, report))
+      return live(res, (signal, report) => agentCalled(request.agent).reply(request, address, signal, report))
+    }
+    if ((kind === 'agent' || kind === 'agent-sign-in') && id !== undefined) {
+      const agent = agentCalled(id)
+      if (req.method === 'GET' && kind === 'agent') return json(await agent.info())
+      if (req.method !== 'POST' || kind !== 'agent-sign-in') throw new HttpError(405, 'method not allowed')
+      await agent.startSignIn()
+      return json({})
     }
     if (req.method === 'PUT' && route === 'ai-key') {
       await ai.setKey((await body(req)).toString('utf8'))
@@ -157,7 +167,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
       const request = badRequest(await body(req), (b) => withModel(JSON.parse(b.toString('utf8'))))
       return live(res, (signal, report) => ai.reply(request, signal, report))
     }
-    if (req.method === 'GET' && route === 'agent-command') return json({ command: `claude mcp add --scope user music-ide -- node "${mcpFile}"` })
+    if (req.method === 'GET' && route === 'agent-commands') return json(commandsFor(mcpFile))
     if (req.method === 'GET' && route === 'agent-call') {
       const gone = new AbortController()
       res.on('close', () => gone.abort())
@@ -264,13 +274,42 @@ function badRequest<T>(data: Buffer, parse: (data: Buffer) => T): T {
 }
 
 /** Only what the page may change, and only if it makes sense. */
-function choicesIn({ language, isWelcomed, wishes }: Record<string, unknown>): Choices {
+function choicesIn({ language, isWelcomed, wishes, folder }: Record<string, unknown>): Choices {
   return {
     ...((language === 'zh' || language === 'en') && { language }),
     ...(language === null && { language: undefined }),
     ...(isWelcomed === true && { isWelcomed }),
+    ...(typeof folder === 'string' && { folder: folderIn(folder) }),
     ...(typeof wishes === 'string' && { wishes: wishes.trim().slice(0, MAX_WISHES) }),
   }
+}
+
+function folderIn(folder: string) {
+  if (!path.isAbsolute(folder) || !statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(t('找不到这个文件夹'))
+  return path.resolve(folder)
+}
+
+/**
+ * How each agent adds the tools for good. Nobody needs Node.js for it: the desktop program can act like it.
+ */
+function commandsFor(mcpFile: string): Record<AgentId, string> {
+  const isDesktop = process.versions.electron !== undefined
+  const env = isDesktop ? 'ELECTRON_RUN_AS_NODE=1' : ''
+  const server = `-- ${isDesktop ? `"${process.execPath}"` : 'node'} "${mcpFile}"`
+  const line = (...parts: string[]) => parts.filter(Boolean).join(' ')
+  return {
+    'claude-code': line('claude mcp add', env && `--env ${env}`, '--scope user music-ide', server),
+    codex: line('codex mcp add music-ide', env && `--env ${env}`, server),
+    grok: line('grok mcp add', env && `--env ${env}`, 'music-ide', server),
+  }
+}
+
+/** The name of a model goes on a command line, so it must not look like an option. */
+function agentRequest(request: AgentRequest): AgentRequest {
+  const { agent, prompt, model, effort, conversation, isCopy } = request
+  const isName = (name: unknown) => typeof name === 'string' && /^\w[\w.:/-]{0,99}$/.test(name)
+  if (!isAgent(agent) || typeof prompt !== 'string' || !isName(model) || !isEffort(effort) || (conversation !== null && !isName(conversation))) throw new Error('bad request')
+  return { agent, prompt, model, effort, conversation, isCopy }
 }
 
 function withModel<T extends { model: unknown; effort: unknown }>(request: T) {

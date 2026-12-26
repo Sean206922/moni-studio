@@ -9,7 +9,7 @@ const loaded = new WeakMap<BaseAudioContext, Promise<void>>()
 const PROBLEMS: Record<string, string> = {
   NotAllowedError: t('浏览器未允许使用麦克风。在地址栏的网站设置中允许'),
   NotFoundError: t('找不到音频输入设备'),
-  OverconstrainedError: t('找不到所选的输入设备。在录音设置中重新选择'),
+  OverconstrainedError: t('找不到所选的输入设备。在音频设置中重新选择'),
   NotReadableError: t('输入设备被其他软件占用'),
 }
 
@@ -47,9 +47,10 @@ export class Input {
   }
 
   /** The name and id of every input. Names are only there once the user has allowed one. */
-  static async devices(): Promise<{ id: string; name: string }[]> {
+  static async devices(kind: 'audioinput' | 'audiooutput' = 'audioinput'): Promise<{ id: string; name: string }[]> {
     const all = await navigator.mediaDevices.enumerateDevices()
-    return all.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d) => ({ id: d.deviceId, name: d.label }))
+    // Without an id, the browser only says that there is something.
+    return all.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d) => ({ id: d.deviceId, name: d.label }))
   }
 
   /** Seconds from a sound leaving the page to its coming back in, as far as the browser knows. */

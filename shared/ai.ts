@@ -11,12 +11,30 @@ export type AiReply = Pick<Anthropic.Beta.BetaMessage, 'content' | 'stop_reason'
 /** What is missing before a request can work. */
 export type Needs = 'key' | 'signed-out' | 'missing'
 
-/** The Claude Code on this computer. */
-export type CodeState = 'ready' | 'signed-out' | 'missing'
+/** The coding agents that can work in the panel. The first is the default. */
+export const AGENTS = ['claude-code', 'codex', 'grok'] as const
+export type AgentId = (typeof AGENTS)[number]
+export const isAgent = (name: unknown): name is AgentId => AGENTS.includes(name as AgentId)
+export type AgentState = 'ready' | 'signed-out' | 'missing'
 
-export interface CodeRequest {
+export interface ModelInfo {
+  id: string
+  name: string
+}
+
+/** A coding agent on this computer. */
+export interface AgentInfo {
+  id: AgentId
+  name: string
+  state: AgentState
+  /** The first is the default. */
+  models: ModelInfo[]
+}
+
+export interface AgentRequest {
+  agent: AgentId
   prompt: string
-  model: ModelName
+  model: string
   effort: Effort
   /** From the last reply, to go on from there. */
   conversation: string | null
@@ -24,7 +42,7 @@ export interface CodeRequest {
   isCopy?: boolean
 }
 
-export interface CodeReply {
+export interface AgentReply {
   text: string
   conversation: string
 }
@@ -43,6 +61,12 @@ export const EFFORTS = ['low', 'medium', 'high'] as const
 export type Effort = (typeof EFFORTS)[number]
 export const isEffort = (name: unknown): name is Effort => EFFORTS.includes(name as Effort)
 export const isModel = (name: unknown): name is ModelName => MODELS.includes(name as ModelName)
+
+/** `claude-sonnet-5-6` as people say it. */
+export function nameOfClaude(id: string) {
+  const [, family = '', version = ''] = /^claude-([a-z]+)-(\d+(?:-\d)?)(?!\d)/.exec(id) ?? []
+  return family ? `${family[0]!.toUpperCase()}${family.slice(1)} ${version.replace('-', '.')}` : id
+}
 
 /** What reaches the page while it waits for an answer, one per line. */
 export type Progress =

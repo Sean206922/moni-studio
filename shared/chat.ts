@@ -1,4 +1,4 @@
-import type { Conversation } from './ai'
+import type { AgentId, Conversation } from './ai'
 import { t } from './text'
 
 /**
@@ -81,7 +81,9 @@ export type ChatLine = { n?: number } & (
   | { type: 'entry'; entry: Entry }
   /** The last request was not sent after all. */
   | { type: 'unsaid' }
-  /** What Claude Code calls this conversation. */
+  /** What the coding agent calls this conversation. */
+  | { type: 'agent'; agent: AgentId; conversation: string }
+  /** The same from before 1.10, when there was only Claude Code. */
   | { type: 'claude'; conversation: string }
   /** The song was copied. From here on, the two go their own ways. */
   | { type: 'copied' }
@@ -105,8 +107,10 @@ export interface ChatInfo {
 export interface Chat {
   title: string
   log: Entry[]
+  /** Who answered last, and what it calls the conversation. */
+  agent: AgentId | null
   conversation: string | null
-  /** Claude Code has to go on with a copy of the conversation. */
+  /** The agent has to go on with a copy of the conversation. */
   isCopy: boolean
   messages: Conversation
   drafts: SavedDraft[]
@@ -123,7 +127,7 @@ const MAX_TITLE = 40
 export const newChat = () => t('新对话')
 
 export function readChat(text: string): Chat {
-  const chat: Chat = { title: '', log: [], conversation: null, isCopy: false, messages: [], drafts: [], edits: [], outcome: null, verdict: { accepted: [], rejected: [] }, n: 0 }
+  const chat: Chat = { title: '', log: [], agent: null, conversation: null, isCopy: false, messages: [], drafts: [], edits: [], outcome: null, verdict: { accepted: [], rejected: [] }, n: 0 }
   for (const row of text.split('\n')) {
     const line = parse(row)
     if (!line || (line.n !== undefined && line.n <= chat.n)) continue
@@ -150,7 +154,8 @@ function apply(chat: Chat, line: ChatLine) {
     chat.log.push(line.entry)
     if (line.entry.from === 'ai' && line.entry.run) chat.outcome = null
   } else if (line.type === 'unsaid') chat.log.pop()
-  else if (line.type === 'claude') Object.assign(chat, { conversation: line.conversation, isCopy: false })
+  else if (line.type === 'agent') Object.assign(chat, { agent: line.agent, conversation: line.conversation, isCopy: false })
+  else if (line.type === 'claude') Object.assign(chat, { agent: 'claude-code', conversation: line.conversation, isCopy: false })
   else if (line.type === 'copied') chat.isCopy = chat.conversation !== null
   else if (line.type === 'messages') chat.messages.push(...line.messages)
   else if (line.type === 'draft') put(chat.drafts, line.draft)

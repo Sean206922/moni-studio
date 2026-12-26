@@ -2,16 +2,14 @@ import { useCallback, useState, type MouseEvent } from 'react'
 import { blockIdOf } from '../shared/song'
 import { MOD } from './keys'
 import { Menu, type MenuItem } from './Menu'
-import type { Session, SessionState } from './session'
+import type { DialogName, Session, SessionState } from './session'
 import { t } from '../shared/text'
 
-export type DialogName = 'export' | 'record' | 'rename' | 'copy'
-
 /** Everything the program can do, by kind, in one place. What is used all the time also has a button or a key. */
-export function MenuBar({ session, state, onDialog, onNew }: { session: Session; state: SessionState; onDialog: (name: DialogName) => void; onNew: () => void }) {
+export function MenuBar({ session, state }: { session: Session; state: SessionState }) {
   const [open, setOpen] = useState<{ at: number; x: number; y: number } | null>(null)
   const close = useCallback(() => setOpen(null), [])
-  const menus = menusFor(session, state, onDialog, onNew)
+  const menus = menusFor(session, state)
   const show = (at: number, title: HTMLElement) => {
     const { left, bottom } = title.getBoundingClientRect()
     setOpen({ at, x: left, y: bottom + 2 })
@@ -39,7 +37,8 @@ export function MenuBar({ session, state, onDialog, onNew }: { session: Session;
   )
 }
 
-function menusFor(session: Session, state: SessionState, onDialog: (name: DialogName) => void, onNew: () => void): [string, MenuItem[][]][] {
+function menusFor(session: Session, state: SessionState): [string, MenuItem[][]][] {
+  const open = (name: DialogName) => () => session.openDialog(name)
   const { panels, picked, loop, recording } = state
   const none = picked.length === 0
   const [id] = session.pickedClips.flatMap(({ src }) => blockIdOf(src) ?? [])
@@ -49,18 +48,20 @@ function menusFor(session: Session, state: SessionState, onDialog: (name: Dialog
       t('文件'),
       [
         [
-          { label: t('新建歌曲'), run: onNew },
-          { label: t('重命名'), disabled: !state.canRename, run: () => onDialog('rename') },
-          { label: t('另存为'), run: () => onDialog('copy') },
+          { label: t('新建歌曲'), run: open('new') },
+          { label: t('重命名'), disabled: !state.canRename, run: open('rename') },
+          { label: t('另存为'), run: open('copy') },
+          { label: t('打开歌曲文件夹'), run: () => void session.showFolder() },
         ],
         [
           { label: t('导入'), run: () => void session.importHere() },
-          { label: t('导出'), run: () => onDialog('export') },
+          { label: t('导出'), run: open('export') },
         ],
         [
           { label: t('导出代码块'), disabled: !id || !session.canExport(id), run: () => session.exportBlock(id!) },
           { label: t('导出代码块 MIDI'), disabled: !id, run: () => void session.exportBlockMidi(id!) },
         ],
+        [{ label: t('设置'), keys: `${MOD} ,`, run: open('settings general') }],
       ],
     ],
     [
@@ -140,7 +141,7 @@ function menusFor(session: Session, state: SessionState, onDialog: (name: Dialog
           { label: t('上一个标记'), keys: ',', run: () => session.goToMarker(-1) },
           { label: t('下一个标记'), keys: '.', run: () => session.goToMarker(1) },
         ],
-        [{ label: t('录音设置'), disabled: recording !== null, run: () => onDialog('record') }],
+        [{ label: t('录音设置'), disabled: recording !== null, run: open('settings audio') }],
       ],
     ],
   ]
