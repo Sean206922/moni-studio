@@ -2,7 +2,7 @@
 
 <h1 align="center">Moni</h1>
 
-<p align="center"><b>The open-source IDE for music coding.</b><br>Write code, hear it, arrange it on a timeline, finish the song.</p>
+<p align="center"><b>The music coding IDE, open source.</b><br>Write code, hear it, arrange it on a timeline, finish the song.</p>
 
 <p align="center">English · <a href="README.zh-CN.md">中文</a></p>
 

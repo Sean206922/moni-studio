@@ -2,13 +2,13 @@
 
 <h1 align="center">Moni</h1>
 
-<p align="center"><b>开源的音乐编程 IDE（Music Coding IDE）</b><br>写代码，听声音，在时间线上编排，做完一整首歌。</p>
+<p align="center"><b>Music Coding IDE，写代码做音乐的开源 IDE</b><br>写代码，听声音，在时间线上编排，做完一整首歌。</p>
 
 <p align="center"><a href="README.md">English</a> · 中文</p>
 
 ![Moni 打开一首歌：上面是轨道和片段，下面是选中片段的代码和旋钮](docs/images/moni.zh-CN.png)
 
-Moni 是音乐编程 IDE，把代码编辑器和音乐制作软件放进了同一个窗口。你用 [Strudel](https://strudel.cc) 写音乐，每段代码就是时间线上的一个片段。
+Moni 是一个 Music Coding IDE，把代码编辑器和音乐制作软件放进了同一个窗口。你用 [Strudel](https://strudel.cc) 写音乐，每段代码就是时间线上的一个片段。
 
 - **代码是源头。** 音色、音符、轨道效果和自动化都是代码。拧旋钮，代码里的数字跟着变；改数字，旋钮也跟着动。
 - **看得见代码在响。** 播放时，正在响的音符在编辑器里亮起来，“现场”里能同时看到所有轨道。

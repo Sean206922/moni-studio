@@ -1,7 +1,7 @@
 {
   "name": "music-ide",
   "version": "1.0.0",
-  "description": "The open-source IDE for music coding",
+  "description": "The open-source music coding IDE",
   "author": "Moni",
   "main": "dist/server/desktop.js",
   "private": true,
