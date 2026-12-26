@@ -1,6 +1,6 @@
 {
   "name": "music-ide",
-  "version": "1.13.0",
+  "version": "1.0.0",
   "description": "Moni",
   "author": "Moni",
   "main": "dist/server/desktop.js",

@@ -214,7 +214,7 @@ async function isOpenInBrowser() {
   try {
     const { port } = JSON.parse(await readFile(AGENT_FILE, 'utf8')) as { port: number }
     const page = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) })
-    // The second name is the one from before 1.13.
+    // The second name is the one from before 1.0.0.
     return /<title>(Moni|music-ide)<\/title>/.test(await page.text())
   } catch {
     return false
