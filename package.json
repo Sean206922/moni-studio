@@ -72,7 +72,7 @@
       "target": [
         "nsis"
       ],
-      "icon": "desktop/icon.png",
+      "icon": "desktop/icon.ico",
       "artifactName": "Moni-${version}-安装.${ext}"
     },
     "nsis": {

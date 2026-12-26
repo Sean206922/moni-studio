@@ -33,7 +33,7 @@ const TYPES: Record<string, string> = {
 const ROOM_HOST = /^room-\d+\.localhost:(\d+)$/
 
 const appPolicy = (port: number) =>
-  `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; frame-src http://*.localhost:${port}; frame-ancestors 'none'`
+  `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; img-src 'self'; frame-src http://*.localhost:${port}; frame-ancestors 'none'`
 /** The room runs code written by people and AI: it may compute, but not reach any network. */
 const roomPolicy = (port: number) =>
   `default-src 'none'; script-src 'self' 'unsafe-eval' data: blob:; connect-src 'none'; frame-ancestors http://localhost:${port} http://127.0.0.1:${port}`
