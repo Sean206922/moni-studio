@@ -1,7 +1,7 @@
 name: Release
 
-# Builds the installers from the source, on computers of GitHub, and puts them in a draft release.
-# Nobody sees the draft until a person publishes it, and that also makes the tag.
+# Builds and tests the installers on computers of GitHub, then publishes them as a release with its tag.
+# The owner starts it by hand: "Run workflow" is the decision to publish.
 # Before a release: the version in package.json and the text in docs/release-notes.md.
 on: workflow_dispatch
 
@@ -52,7 +52,7 @@ jobs:
           path: release/Moni-*-mac-*.dmg
           if-no-files-found: error
 
-  draft:
+  publish:
     needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions:
@@ -68,4 +68,4 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           (cd files && sha256sum Moni-* > SHA256SUMS.txt)
-          gh release create "v$version" files/* --draft --target "$GITHUB_SHA" --title "Moni $version" --notes-file docs/release-notes.md
+          gh release create "v$version" files/* --target "$GITHUB_SHA" --title "Moni $version" --notes-file docs/release-notes.md
