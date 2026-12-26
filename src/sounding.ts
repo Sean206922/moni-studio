@@ -16,8 +16,6 @@ export interface Lane {
   isOn: boolean
   /** Muted, or another track is on solo. */
   isMuted: boolean
-  /** The next clip that brings something else, and in how many bars, begun ones included. */
-  next?: { clip: Clip; bars: number }
 }
 
 /** What has begun and is not over, by its place in the code. The notes are sorted by their start. */
@@ -53,13 +51,8 @@ export function lanesAt(song: Song, bar: number, loop: Range | null = null): Lan
     const clips = track.clips.filter((c) => !c.mute).sort((a, b) => a.startBar - b.startBar)
     // Where clips overlap, the later one has just come in.
     const now = clips.findLast((c) => c.startBar <= bar && bar < c.startBar + c.bars)
-    const coming = clips
-      .filter((c) => c.src !== now?.src)
-      .map((clip) => ({ clip, wait: wait(clip) }))
-      .filter((c) => c.wait < Infinity)
-      .sort((a, b) => a.wait - b.wait)[0]
-    const next = coming && { clip: coming.clip, bars: Math.ceil(coming.wait) }
-    return { track, index, clip: now ?? next?.clip ?? clips.at(-1), isOn: now !== undefined, isMuted: gains[index] === 0, next }
+    const next = clips.filter((c) => wait(c) < Infinity).sort((a, b) => wait(a) - wait(b))[0]
+    return { track, index, clip: now ?? next ?? clips.at(-1), isOn: now !== undefined, isMuted: gains[index] === 0 }
   })
 }
 
@@ -84,4 +77,20 @@ export function piecesOf(code: string, events: RoomEvent[]): { from: number; tex
   const spans = events.flatMap(({ at }) => at)
   const cuts = [...new Set([0, code.length, ...spans.flat()])].filter((c) => c >= 0 && c <= code.length).sort((a, b) => a - b)
   return cuts.slice(0, -1).map((from, i) => ({ from, text: code.slice(from, cuts[i + 1]), canLight: spans.some(([a, b]) => a <= from && from < b) }))
+}
+
+/** The same by lines, and which of them can light up. */
+export function linesOf(code: string, events: RoomEvent[]): { pieces: ReturnType<typeof piecesOf>; canLight: boolean }[] {
+  const lines = [{ pieces: [] as ReturnType<typeof piecesOf>, canLight: false }]
+  for (const { from, text, canLight } of piecesOf(code, events)) {
+    let at = from
+    for (const [i, part] of text.split('\n').entries()) {
+      if (i > 0) lines.push({ pieces: [], canLight: false })
+      const line = lines.at(-1)!
+      if (part) line.pieces.push({ from: at, text: part, canLight })
+      line.canLight ||= canLight && part.trim() !== ''
+      at += part.length + 1
+    }
+  }
+  return lines
 }

@@ -1,6 +1,6 @@
 {
   "name": "music-ide",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "description": "music-ide",
   "author": "music-ide",
   "main": "dist/server/desktop.js",

@@ -112,6 +112,7 @@ function menusFor(session: Session, state: SessionState, onDialog: (name: Dialog
         ],
         [
           { label: '现场', keys: 'L', checked: panels.stage, run: () => session.setPanels({ stage: !panels.stage }) },
+          { label: '现场用方格', keys: 'V', checked: panels.stageView === 'tiles', run: () => session.setPanels({ stage: true, stageView: panels.stageView === 'tiles' ? 'rows' : 'tiles' }) },
           { label: '自动化', keys: 'A', checked: panels.automation, run: () => session.setPanels({ automation: !panels.automation }) },
           { label: '自动滚屏', checked: panels.follow, run: () => session.setPanels({ follow: !panels.follow }) },
         ],

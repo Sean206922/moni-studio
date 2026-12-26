@@ -139,6 +139,11 @@ export interface Panels {
   /** Whether the timeline shows the automation over the clips. */
   /** The code of what is heard, instead of the timeline. */
   stage: boolean
+  stageView: 'tiles' | 'rows'
+  /** 0 to go by the number of tracks. */
+  stageColumns: number
+  /** Size of the letters, in pixels. */
+  stageLetters: number
   automation: boolean
   /** Whether the timeline turns the page while the song plays. */
   follow: boolean
@@ -158,6 +163,9 @@ const PANELS: Panels = {
   metronome: false,
   automation: false,
   stage: false,
+  stageView: 'tiles',
+  stageColumns: 0,
+  stageLetters: 14,
   follow: true,
   grid: 'auto',
   triplets: false,

@@ -89,6 +89,7 @@ function actionOf(session: Session, key: string, e: KeyboardEvent): (() => void)
       session.showTab(panels.tab === 'notes' ? 'code' : 'notes')
     },
     l: () => session.setPanels({ stage: !panels.stage }),
+    v: () => panels.stage && session.setPanels({ stageView: panels.stageView === 'tiles' ? 'rows' : 'tiles' }),
     Escape: () => (panels.stage ? session.setPanels({ stage: false }) : session.hasSelection && session.clearSelection()),
     a: () => session.setPanels({ automation: !panels.automation }),
     b: () => session.showPanel('knobs', !panels.knobs),
