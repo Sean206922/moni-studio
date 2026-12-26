@@ -15,6 +15,8 @@ const SOUNDS = [
   (i) => `note("<[a3,c4,e4] [f3,a3,c4] [g3,b3,d4] [e3,g3,b3]>")\n  .s("triangle").attack(0.05).release(0.${1 + (i % 5)})`,
   (i) => `note("e4 g4 a4 b4 a4 g4 e4 d4").s("square").gain(0.${2 + (i % 3)})\n  .lpf(sine.range(400, 2400).slow(4))`,
 ]
+/** Tracks that come and go. */
+const isIn = (t, c) => t < 3 || (t === 3 ? c !== 1 : c > 1)
 const song = { version: 1, bpm: 240, blocks: {}, tracks: [] }
 for (let t = 0; t < 5; t++) {
   const clips = []
@@ -22,7 +24,7 @@ for (let t = 0; t < 5; t++) {
     const id = `t${t}-c${c}`
     song.blocks[id] = { bars: 4 }
     await writeFile(path.join(dir, 'blocks', `${id}.js`), SOUNDS[t](c))
-    clips.push({ id: `clip-${id}`, src: `blocks/${id}.js`, startBar: 1 + c * 4, bars: 4 })
+    if (isIn(t, c)) clips.push({ id: `clip-${id}`, src: `blocks/${id}.js`, startBar: 1 + c * 4, bars: 4 })
   }
   song.tracks.push({ id: `track${t}`, name: ['鼓', '踩镲', '贝斯', '和弦', '旋律'][t], volume: 0.5, pan: 0, mute: false, solo: false, clips })
 }
@@ -42,7 +44,7 @@ const seen = async (where, ms) => {
 try {
   await page.goto(url)
   await page.locator('.browser').getByText('长歌', { exact: true }).click()
-  await page.locator('.clip').nth(74).waitFor()
+  await page.locator('.clip').nth(71).waitFor()
   await page.locator('.status [role=status]').getByText('渲染中').waitFor({ state: 'detached', timeout: 60_000 }).catch(() => {})
   await page.waitForFunction(() => !document.querySelector('.status [role=status]').textContent, null, { timeout: 60_000 })
 
@@ -66,13 +68,43 @@ try {
   await page.locator('.timeline .corner').click({ position: { x: 3, y: 3 } })
   await page.keyboard.press('Home')
   await page.keyboard.press('l')
-  await page.locator('.field').nth(4).waitFor()
-  assert.equal(await page.locator('.field').count(), 5)
+  await page.locator('.voice').nth(4).waitFor()
+  assert.equal(await page.locator('.voice').count(), 5)
   const on = await seen('.stage', 1500)
-  for (const word of ['bd', 'sd', 'hh', 'a1', 'e4', 'c4']) assert.ok(on.includes(word), `${word} was never lit: ${on}`)
+  for (const word of ['bd', 'sd', 'hh', 'a1', 'c4']) assert.ok(on.includes(word), `${word} was never lit: ${on}`)
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
-  await page.locator('.field-title').getByText('t0-c1', { exact: true }).waitFor()
-  step('the stage shows the code of every track that is heard, and turns with the song')
+  step('the stage shows the code of every track that is heard')
+
+  const places = () => page.locator('.voice').evaluateAll((all) => all.map((lane) => [lane.getAttribute('aria-label'), ...['x', 'y', 'width', 'height'].map((k) => Math.round(lane.getBoundingClientRect()[k])), getComputedStyle(lane.querySelector('.voice-code pre')).fontSize]))
+  const before = await places()
+  const lane = (name) => page.locator('.voice', { hasText: name })
+  await page.keyboard.press('Home')
+  await lane('旋律').getByText(/^[78] 小节后$/).waitFor()
+  await lane('旋律').locator('pre').getByText('e4 g4 a4').waitFor()
+  assert.equal(await lane('旋律').locator('.lit').count(), 0)
+  await lane('鼓').getByText('1 小节后 t0-c1').waitFor()
+  await lane('和弦').getByText(/^[34] 小节后$/).waitFor()
+  assert.deepEqual(await places(), before)
+  await page.locator('.voice:not(.waits)', { hasText: '旋律' }).locator('.lit').first().waitFor()
+  assert.deepEqual(await places(), before)
+  step('every track keeps its place and its size of letters while others come and go')
+
+  await lane('贝斯').getByRole('button', { name: /^贝斯/ }).click()
+  await page.locator('.voice.large', { hasText: '贝斯' }).waitFor()
+  assert.equal(await page.locator('.voice.thin').count(), 4)
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-large.png') })
+  await lane('贝斯').getByRole('button', { name: /^贝斯/ }).click()
+  assert.deepEqual(await places(), before)
+  step('a click on the name makes one track large, and another one takes it back')
+
+  const { width, height } = page.viewportSize()
+  await page.setViewportSize({ width, height: 420 })
+  const scroll = await page.locator('.voices').evaluate((e) => [e.scrollHeight > e.clientHeight, e.querySelector('.voice').clientHeight])
+  assert.deepEqual(scroll, [true, 104])
+  await page.locator('.voice').nth(4).scrollIntoViewIfNeeded()
+  await page.getByRole('button', { name: '关闭现场' }).click({ trial: true })
+  await page.setViewportSize({ width, height })
+  step('tracks that do not fit are reached by scrolling')
 
   const load = (ms) =>
     page.evaluate(
@@ -97,12 +129,11 @@ try {
   assert.ok(stage.perSecond > 25, 'the stage is too slow')
 
   await page.getByRole('button', { name: '现场', exact: true }).click()
-  const field = page.locator('.field', { hasText: '贝斯' })
-  const name = await field.locator('small').innerText()
-  await field.click()
+  const name = await lane('贝斯').locator('small').first().innerText()
+  await lane('贝斯').locator('.voice-code').click()
   await page.locator('.stage').waitFor({ state: 'detached' })
   await page.locator(`.clip[aria-pressed=true]`, { hasText: name }).waitFor()
-  step('a click on a field goes to its clip on the timeline')
+  step('a click on the code goes to its clip on the timeline')
 
   await page.keyboard.press('Space')
   await page.waitForTimeout(100)

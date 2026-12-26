@@ -1,18 +1,23 @@
 import type { RoomEvent } from '../room/protocol'
 import { blockIdOf, type Clip, type Song, type Track } from '../shared/song'
 import { trackGains } from './plan'
+import type { Range } from './player'
 
 /** Which part of the code is heard right now, and on which tracks. */
 
 export type Span = [from: number, to: number]
 
-export interface Heard {
+export interface Lane {
   track: Track
   /** Its place among all tracks. */
   index: number
-  clip: Clip
-  /** False if it comes up soon. */
+  /** What plays, or else what comes next, or else what was last. Undefined on an empty track. */
+  clip?: Clip
   isOn: boolean
+  /** Muted, or another track is on solo. */
+  isMuted: boolean
+  /** The next clip that brings something else, and in how many bars, begun ones included. */
+  next?: { clip: Clip; bars: number }
 }
 
 /** What has begun and is not over, by its place in the code. The notes are sorted by their start. */
@@ -33,15 +38,28 @@ export function placeIn(clip: Clip, bar: number, blockBars: number): number | nu
   return clip.reverse ? blockBars - at : at
 }
 
-/** One clip per track that can be heard: the one that plays, or else the one that starts within `ahead` bars. */
-export function heardAt(song: Song, bar: number, ahead = 0): Heard[] {
+/** Every track of the song, always in the same order, with what it plays or waits for. */
+export function lanesAt(song: Song, bar: number, loop: Range | null = null): Lane[] {
   const gains = trackGains(song)
-  return song.tracks.flatMap((track, index) => {
-    if (gains[index] === 0) return []
-    const clips = track.clips.filter((c) => !c.mute && c.startBar + c.bars > bar && c.startBar <= bar + ahead).sort((a, b) => a.startBar - b.startBar)
+  const end = loop && loop.startBar + loop.bars
+  const around = loop && end && bar >= loop.startBar && bar < end ? { start: loop.startBar, end } : null
+  /** How long until a clip is heard from its start, or from the start of the loop. */
+  const wait = (c: Clip) => {
+    if (c.startBar > bar && (!around || c.startBar < around.end)) return c.startBar - bar
+    if (around && c.startBar < around.end && c.startBar + c.bars > around.start) return around.end - bar + Math.max(0, c.startBar - around.start)
+    return Infinity
+  }
+  return song.tracks.map((track, index) => {
+    const clips = track.clips.filter((c) => !c.mute).sort((a, b) => a.startBar - b.startBar)
     // Where clips overlap, the later one has just come in.
-    const clip = clips.findLast((c) => c.startBar <= bar) ?? clips[0]
-    return clip ? [{ track, index, clip, isOn: clip.startBar <= bar }] : []
+    const now = clips.findLast((c) => c.startBar <= bar && bar < c.startBar + c.bars)
+    const coming = clips
+      .filter((c) => c.src !== now?.src)
+      .map((clip) => ({ clip, wait: wait(clip) }))
+      .filter((c) => c.wait < Infinity)
+      .sort((a, b) => a.wait - b.wait)[0]
+    const next = coming && { clip: coming.clip, bars: Math.ceil(coming.wait) }
+    return { track, index, clip: now ?? next?.clip ?? clips.at(-1), isOn: now !== undefined, isMuted: gains[index] === 0, next }
   })
 }
 

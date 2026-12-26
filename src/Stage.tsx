@@ -1,46 +1,51 @@
 import { X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { RoomEvent } from '../room/protocol'
 import { audioNameOf, blockIdOf, secondsPerBar, type Clip, type Track } from '../shared/song'
 import { soundOf } from '../shared/warp'
-import { clipHue } from './hue'
+import { trackHue } from './hue'
 import { midiOf } from './notes'
 import type { Session, SessionState } from './session'
-import { heardAt, litSpans, piecesOf, placeIn, type Heard } from './sounding'
+import { lanesAt, litSpans, piecesOf, placeIn, type Lane } from './sounding'
 
-/** Code that comes up is shown this many bars before, so that gaps do not make the page jump. */
-const AHEAD = 2
-/** What the strip below the code covers, before and after now. */
+/** What the notes and waveforms cover, before and after now. All tracks share it, so the present is one line down the page. */
 const [PAST, NEXT] = [1, 3]
-const SIZES = [30, 26, 22, 19, 17, 15, 13, 12]
+/** Notes do not get higher than this many pixels. */
+const MAX_ROW = 28
+/** What comes next is announced this many bars before. */
+const AHEAD = 4
 
-/** The song as code while it plays: one field per track that is heard, instead of the timeline. For watching, not for editing. */
+/** The song as code while it plays, instead of the timeline: every track keeps its place from start to end. For watching, not for editing. */
 export function Stage({ session, state }: { session: Session; state: SessionState }) {
-  const [heard, setHeard] = useState<Heard[]>([])
+  const [lanes, setLanes] = useState<Lane[]>([])
+  const [large, setLarge] = useState<string | null>(null)
   const { song } = session.ai
+  const { loop } = state
   useEffect(() => {
     let known = ''
     let frame = requestAnimationFrame(function tick() {
-      const now = heardAt(session.ai.song, session.playhead, AHEAD)
-      const key = now.map(({ track, clip, isOn }) => `${track.id} ${clip.id} ${isOn}`).join()
-      if (key !== known) setHeard(now)
-      known = key
       frame = requestAnimationFrame(tick)
+      const now = lanesAt(session.ai.song, session.playhead, loop.on ? loop : null)
+      const key = now.map(({ clip, isOn, next }) => `${clip?.id} ${isOn} ${next?.clip.id} ${next?.bars}`).join()
+      if (key !== known) setLanes(now)
+      known = key
     })
     return () => cancelAnimationFrame(frame)
-    // Clips, names and colors come from the song.
-  }, [session, song])
+    // Clips, names and mutes come from the song.
+  }, [session, song, loop])
 
-  // One of the clips may just have been deleted.
-  const fields = heard.filter(({ clip, track }) => song.tracks.some((t) => t.id === track.id && t.clips.some((c) => c.id === clip.id)))
-  const columns = fields.length <= 1 ? 1 : fields.length <= 4 ? 2 : fields.length <= 9 ? 3 : 4
+  // One of the tracks may just have been deleted.
+  const shown = lanes.filter(({ track }) => song.tracks.some((t) => t.id === track.id))
+  const isOneLarge = shown.some(({ track }) => track.id === large)
+  const rows = shown.map(({ track }) => (!isOneLarge ? 'minmax(104px, 1fr)' : track.id === large ? 'minmax(240px, 1fr)' : '36px')).join(' ')
   return (
-    <main className="stage" aria-label="现场" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-      {fields.map((field, i) => (
-        // The last one takes what is left of its row.
-        <Field key={field.track.id} {...field} span={i === fields.length - 1 ? columns - (i % columns) : 1} session={session} state={state} />
-      ))}
-      {fields.length === 0 && <p className="nothing">播放头处没有片段</p>}
+    <main className="stage" aria-label="现场">
+      <div className="voices" style={{ gridTemplateRows: rows }}>
+        {shown.map((lane) => (
+          <LaneView key={lane.track.id} lane={lane} size={!isOneLarge ? '' : lane.track.id === large ? ' large' : ' thin'} onLarge={() => setLarge(lane.track.id === large ? null : lane.track.id)} session={session} state={state} />
+        ))}
+      </div>
+      {song.tracks.length === 0 && <p className="nothing">没有轨道</p>}
       <button className="icon leave" aria-label="关闭现场" data-hint="回到时间线　L" onClick={() => session.setPanels({ stage: false })}>
         <X size={16} />
       </button>
@@ -48,49 +53,51 @@ export function Stage({ session, state }: { session: Session; state: SessionStat
   )
 }
 
-function Field({ track, index, clip, isOn, span, session, state }: Heard & { span: number; session: Session; state: SessionState }) {
-  const id = blockIdOf(clip.src)
+function LaneView({ lane, size, onLarge, session, state }: { lane: Lane; size: string; onLarge: () => void; session: Session; state: SessionState }) {
+  const { track, index, clip, isOn, isMuted, next } = lane
+  const name = (c: Clip) => c.name ?? blockIdOf(c.src) ?? audioNameOf(c.src)
+  const id = clip ? blockIdOf(clip.src) : null
   const code = id === null ? null : session.ai.codeOf(id)
   const events = id === null ? undefined : session.notesIn(id)
+  // One size of letters for all clips of a track, so that they do not grow and shrink with the song.
+  const lines = Math.max(
+    3,
+    ...track.clips.map((c) => {
+      const other = blockIdOf(c.src)
+      return other === null ? 1 : (session.ai.codeOf(other) ?? '').trimEnd().split('\n').length
+    }),
+  )
+  const status = isMuted ? '静音' : isOn ? next && next.bars <= AHEAD && `${next.bars} 小节后 ${name(next.clip)}` : next ? `${next.bars} 小节后` : clip && '已结束'
   return (
-    <button
-      className={`field ${clipHue(clip, track, index)}${isOn ? '' : ' next'}`}
-      style={{ gridColumn: `span ${span}` }}
-      data-hint="单击 在时间线上编辑"
-      onClick={() => {
-        session.setPanels({ stage: false })
-        // A draft is not in the song yet, so it cannot be selected.
-        if (state.song.tracks.some((t) => t.clips.some((c) => c.id === clip.id))) session.pick([clip.id])
-      }}
-    >
-      <span className="field-title">
-        {track.name}
-        <small>{clip.name ?? id ?? audioNameOf(clip.src)}</small>
-      </span>
-      {code !== null && <Lines key={code} code={code} events={events} clip={clip} session={session} />}
-      <Strip track={track} session={session} isTall={code === null} />
-    </button>
+    <section className={`voice ${trackHue(track, index)}${isOn && !isMuted ? '' : ' waits'}${size}`} aria-label={track.name}>
+      <button className="voice-head" aria-expanded={size === ' large'} data-hint={size === ' large' ? '单击 还原' : '单击 放大这条轨道'} onClick={onLarge}>
+        <strong>{track.name}</strong>
+        {clip && <small>{name(clip)}</small>}
+        {status && <small className="status-line">{status}</small>}
+      </button>
+      <button
+        className="voice-code"
+        aria-label={clip && `在时间线上编辑 ${name(clip)}`}
+        data-hint="单击 在时间线上编辑"
+        disabled={!clip}
+        style={{ '--lines': lines } as CSSProperties}
+        onClick={() => {
+          session.setPanels({ stage: false })
+          // A draft is not in the song yet, so it cannot be selected.
+          if (state.song.tracks.some((t) => t.clips.some((c) => c.id === clip!.id))) session.pick([clip!.id])
+        }}
+      >
+        {clip && code !== null && <Lines key={code} code={code} events={isOn && !isMuted ? events : undefined} notes={events} clip={clip} session={session} />}
+      </button>
+      <Strip track={track} session={session} />
+    </section>
   )
 }
 
-/** The code as large as fits. What is heard gets a frame, without React, because that happens many times a second. */
-function Lines({ code, events, clip, session }: { code: string; events: RoomEvent[] | undefined; clip: Clip; session: Session }) {
+/** What is heard gets a frame, without React, because that happens many times a second. */
+function Lines({ code, events, notes, clip, session }: { code: string; events: RoomEvent[] | undefined; notes: RoomEvent[] | undefined; clip: Clip; session: Session }) {
   const ref = useRef<HTMLPreElement>(null)
-  const pieces = useMemo(() => piecesOf(code, events ?? []), [code, events])
-
-  useLayoutEffect(() => {
-    const box = ref.current!
-    const fit = () => {
-      for (const size of SIZES) {
-        box.style.fontSize = `${size}px`
-        if (box.scrollHeight <= box.clientHeight) break
-      }
-    }
-    const watch = new ResizeObserver(fit)
-    watch.observe(box)
-    fit()
-    return () => watch.disconnect()
-  }, [code])
+  const pieces = useMemo(() => piecesOf(code, notes ?? []), [code, notes])
 
   useEffect(() => {
     if (!events) return
@@ -105,16 +112,19 @@ function Lines({ code, events, clip, session }: { code: string; events: RoomEven
       const key = lit.join(' ')
       if (key === known) return
       known = key
-      let first: HTMLElement | undefined
+      const on: HTMLElement[] = []
       for (const { element, at } of words) {
         const isLit = lit.some(([from, to]) => from <= at && at < to)
         element.classList.toggle('lit', isLit)
-        if (isLit) first ??= element
+        if (isLit) on.push(element)
       }
-      // Long code does not fit even when it is small.
-      if (first && box.scrollHeight > box.clientHeight && (first.offsetTop < box.scrollTop || first.offsetTop + first.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = first.offsetTop - box.clientHeight / 3
+      // Long code moves only when nothing of what is heard can be seen.
+      if (on[0] && !on.some((e) => e.offsetTop >= box.scrollTop && e.offsetTop + e.offsetHeight <= box.scrollTop + box.clientHeight)) box.scrollTop = on[0].offsetTop - box.clientHeight / 3
     })
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(frame)
+      for (const { element } of words) element.classList.remove('lit')
+    }
   }, [events, pieces, clip, session])
 
   return (
@@ -132,7 +142,7 @@ interface Drawn {
 }
 
 /** The track on its way past the present: the notes of its code, and the waveform of audio. */
-function Strip({ track, session, isTall }: { track: Track; session: Session; isTall: boolean }) {
+function Strip({ track, session }: { track: Track; session: Session }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const { song } = session.ai
   useEffect(() => {
@@ -181,7 +191,8 @@ function Strip({ track, session, isTall }: { track: Track; session: Session; isT
         const [start, end] = [clip.startBar, clip.startBar + clip.bars]
         const begin = start - (clip.offset ?? 0)
         if (rows) {
-          const row = height / Math.max(3, rows.count)
+          const row = Math.min(MAX_ROW, height / Math.max(3, rows.count))
+          const top = (height - row * rows.count) / 2
           const passed = Math.max(0, Math.floor((Math.max(start, now - PAST) - begin) / loop))
           for (let base = begin + passed * loop; base < Math.min(end, now + NEXT); base += loop)
             for (const note of rows.notes) {
@@ -191,7 +202,7 @@ function Strip({ track, session, isTall }: { track: Track; session: Session; isT
               const isOn = from <= now && now < to
               pen.fillStyle = isOn ? light : hue
               pen.globalAlpha = isOn ? 1 : 0.75
-              pen.fillRect(x(from), note.row * row + 1, Math.max(1.5, (to - from) * scale - 1), Math.max(1, row - 2))
+              pen.fillRect(x(from), top + note.row * row + 1, Math.max(1.5, (to - from) * scale - 1), Math.max(1, row - 2))
             }
         } else if (sound) {
           const peaks = peaksOf(sound)
@@ -216,7 +227,7 @@ function Strip({ track, session, isTall }: { track: Track; session: Session; isT
       watch.disconnect()
     }
   }, [track, song, session])
-  return <canvas ref={ref} className={isTall ? 'strip tall' : 'strip'} aria-hidden="true" />
+  return <canvas ref={ref} className="strip" aria-hidden="true" />
 }
 
 /** Low notes at the bottom, and drums in the order in which they come in. */

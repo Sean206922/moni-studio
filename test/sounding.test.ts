@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Song } from '../shared/song'
-import { heardAt, litSpans, piecesOf, placeIn, placeOf } from '../src/sounding'
+import { lanesAt, litSpans, piecesOf, placeIn, placeOf } from '../src/sounding'
 
 const clip = (id: string, startBar: number, bars: number, more = {}) => ({ id, src: 'blocks/a.js', startBar, bars, ...more })
 const track = (id: string, clips: object[], more = {}) => ({ id, name: id, volume: 1, pan: 0, mute: false, solo: false, clips, ...more })
@@ -14,11 +14,20 @@ test('a place in the song is a place in the code: repeats, cuts and reverse', ()
   expect(placeOf(song([track('one', [clip('x', 1, 2)], { mute: true }), track('two', [clip('y', 2, 2)])]), 'blocks/a.js', 2.25)).toBeCloseTo(0.25)
 })
 
-test('one clip per track that is heard, or that comes up', () => {
-  const all = song([track('one', [clip('a', 1, 2), clip('b', 4, 2)]), track('two', [clip('c', 1, 8)], { mute: true }), track('three', [clip('d', 1, 8, { mute: true })])])
-  expect(heardAt(all, 1).map(({ clip, isOn }) => [clip.id, isOn])).toEqual([['a', true]])
-  expect(heardAt(all, 3, 2).map(({ clip, isOn }) => [clip.id, isOn])).toEqual([['b', false]])
-  expect(heardAt(all, 3)).toEqual([])
+const brief = (lanes: ReturnType<typeof lanesAt>) => lanes.map(({ clip, isOn, next }) => [clip?.id, isOn, next && `${next.clip.id} in ${next.bars}`])
+
+test('every track keeps its place, and shows what it waits for', () => {
+  const all = song([track('one', [clip('a', 1, 2), clip('b', 6, 2, { src: 'blocks/b.js' })]), track('empty', []), track('two', [clip('c', 1, 8), clip('off', 9, 8, { mute: true })], { mute: true })])
+  expect(brief(lanesAt(all, 1))).toEqual([['a', true, 'b in 5'], [undefined, false, undefined], ['c', true, undefined]])
+  expect(brief(lanesAt(all, 3.5))[0]).toEqual(['b', false, 'b in 3'])
+  expect(brief(lanesAt(all, 8))[0]).toEqual(['b', false, undefined])
+  expect(lanesAt(all, 1).map((l) => l.isMuted)).toEqual([false, false, true])
+})
+
+test('in a loop, what comes next may be at its start', () => {
+  const all = song([track('one', [clip('a', 1, 4), clip('b', 9, 4, { src: 'blocks/b.js' })])])
+  expect(brief(lanesAt(all, 6, { startBar: 3, bars: 4 }))).toEqual([['a', false, 'a in 1']])
+  expect(brief(lanesAt(all, 6))).toEqual([['b', false, 'b in 3']])
 })
 
 test('only what is heard right now is lit, once', () => {
