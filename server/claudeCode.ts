@@ -17,7 +17,7 @@ ${GUIDE}
 - 用户的话有几种理解时，选最可能的一种直接做，不反问。
 - 每一块最多试 4 次。还是不行就告诉用户卡在哪里。
 - 最后用一句话说改了什么，用用户的语言，写法像版本说明，例如“低通降到 600 Hz，去掉了反拍的镲”。不寒暄，不解释过程，不贴代码，不用 Markdown，不用提醒试听。
-- 用户只是提问时，直接回答，不用写草稿。`
+- 用户只是提问时，直接回答，不要写草稿，也不要改速度。`
 
 /** Without the settings of the user, which can hold another address and token. Everything has to look the same way, or a sign-in seems to be there that requests cannot use. */
 const OWN_SETTINGS = ['--setting-sources', '']

@@ -124,8 +124,6 @@ interface Request {
   text: string
   /** Changes the selected clip alone, although others use the same code. */
   onlyThis?: boolean
-  /** For questions: no draft, whatever the answer. */
-  onlyAnswer?: boolean
 }
 
 /** Turns requests into drafts, and drafts into decisions. The song only changes in `accept`. */
@@ -339,7 +337,7 @@ export class Coauthor {
           codeOf: (other) => blocks[other]!.code,
           loudnessOf: this.loudnessOf,
           lastOutcome: proposal ? `${partOf(proposal)}没有接受，要求接着这份草稿改` : this.outcome,
-          request: request.onlyAnswer ? `${request.text}\n（只回答，不要写草稿）` : request.text,
+          request: request.text,
         })}`,
         {
           readBlock: (other) => {
@@ -349,7 +347,6 @@ export class Coauthor {
             return block.code
           },
           treat: (code, trackName, startBar) => {
-            if (request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
             const now = this.session.state.song
             const edit = this.editOf(now, code, trackName, startBar)
             // Throws what is wrong with the code.
@@ -362,12 +359,8 @@ export class Coauthor {
             this.did(`修改 ${edit.title}`)
             return `已加入草稿：${after}`
           },
-          setTempo: (to) => {
-            if (request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要改动')
-            return this.setTempo(to, finished.size > 0)
-          },
+          setTempo: (to) => this.setTempo(to, finished.size > 0),
           tryDraft: async (text, { name: wantedName, block: which, ...where }) => {
-            if (request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
             if (isSong && which === undefined && wantedName !== undefined) {
               let piece = [...names].find(([, name]) => name === wantedName)?.[0]
               if (!piece) {
@@ -436,7 +429,7 @@ export class Coauthor {
         this.conversation === null && recap,
         await this.songForOutside(situation),
         request.onlyThis && '用户只想改选中的这一个片段，别的片段不变。照常用 draft_block 交，软件会另存一份代码。',
-        `<request>\n${request.text}${request.onlyAnswer ? '\n（只回答，不要写草稿）' : ''}\n</request>`,
+        `<request>\n${request.text}\n</request>`,
       ]
         .filter(Boolean)
         .join('\n\n')
@@ -643,7 +636,6 @@ export class Coauthor {
       if (own) this.did(`读取 ${id}`)
       return code
     }
-    if (own?.request.onlyAnswer) throw new Error('用户选了 Ask，只想要回答，不要草稿')
     if (!own && (this.running || this.state.step)) throw new Error('软件里的 Agent 正在工作，请稍后再试')
     if (!own && proposal && !proposal.task.isOutside) throw new Error('软件里有一份 Agent 的草稿还没有决定。请用户先接受或拒绝')
     if (this.session.state.recording !== null) throw new Error('用户正在录音，请稍后再试')

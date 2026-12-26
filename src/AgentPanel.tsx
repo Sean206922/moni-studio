@@ -160,7 +160,6 @@ function LogEntry({ entry, session, state }: { entry: Entry; session: Session; s
 function Ask({ session, state }: { session: Session; state: SessionState }) {
   const [text, setText] = useState('')
   const [onlyThis, setOnlyThis] = useState(false)
-  const [mode, setMode] = useState<'agent' | 'ask'>('agent')
   const field = useRef<HTMLTextAreaElement>(null)
   /** What stands behind an @ that is being typed, up to the cursor. */
   const [query, setQuery] = useState<string | null>(null)
@@ -195,13 +194,11 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
       .find((reason) => reason !== null) ?? null
   const send = () => {
     if (step || obstacle || !text.trim()) return
-    void session.ai.ask({ text: text.trim(), onlyThis: onlyThis && uses > 1, onlyAnswer: mode === 'ask' })
+    void session.ai.ask({ text: text.trim(), onlyThis: onlyThis && uses > 1 })
     setText('')
   }
   const example = proposal
     ? '继续修改'
-    : mode === 'ask'
-      ? '提问'
       : ids.length > 0
         ? `修改 ${tags.length === 1 ? tags[0]!.label : `${ids.length} 个代码块`}`
         : target.kind === 'song'
@@ -291,11 +288,6 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
         }}
       />
       <div className="ai-buttons">
-        <Pick
-          label="模式"
-          value={MODES[mode]}
-          groups={[(['agent', 'ask'] as const).map((one) => ({ label: MODES[one], hint: one === 'agent' ? '编写和修改' : '只回答', checked: mode === one, run: () => setMode(one) }))]}
-        />
         <ModelPick session={session} state={state} />
         <small>{text.trim() && obstacle}</small>
         {step ? (
@@ -312,7 +304,6 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
   )
 }
 
-const MODES = { agent: 'Agent', ask: 'Ask' }
 const EFFORT_NAMES = { low: '低', medium: '中', high: '高' }
 
 /** One list for everything about the model. The models themselves come first, one click away. */

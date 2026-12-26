@@ -40,6 +40,7 @@ export function fromClaudeCode(text: string): ChatLine[] {
     const at = Date.parse(timestamp ?? '') || 0
     if (type === 'user') {
       const prompt = parts.map((part) => part.text ?? '').join('\n')
+      // Older conversations carry the note of a mode that is gone.
       const request = /<request>\n([\s\S]*?)(?:\n（只回答，不要写草稿）)?\n<\/request>/.exec(prompt)?.[1]
       if (request === undefined) continue
       answered()

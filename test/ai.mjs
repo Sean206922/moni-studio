@@ -197,15 +197,12 @@ try {
   await page.locator('.cm-line').first().click({ clickCount: 3 })
   await page.keyboard.press('ControlOrMeta+l')
   await page.getByText(/^第 1 到 [12] 行/).waitFor()
-  await pick(page, '模式', 'Ask')
-  script = [() => draft(LOUD), () => [{ type: 'text', text: '因为很密。' }]]
+  script = [() => [{ type: 'text', text: '因为很密。' }]]
   await ask('为什么挤')
   await page.getByText('因为很密。').waitFor()
-  assert.match(said(last()), /用户选了 Ask/)
-  assert.match(said(claude.requests.at(-2).body.messages.at(-1)), /用户指着第 1 到/)
+  assert.match(said(last()), /用户指着第 1 到/)
   assert.equal(await button('接受').count(), 0)
-  await pick(page, '模式', 'Agent')
-  step('selected lines go along with a request, and Ask never makes a draft')
+  step('selected lines go along with a request, and a question leaves no draft')
 
   await page.locator('.cm-content').click()
   await page.keyboard.press('ControlOrMeta+a')

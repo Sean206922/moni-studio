@@ -92,13 +92,11 @@ try {
   assert.equal((await read()).bpm, 132)
   step('it can change the tempo first and then write to it')
 
-  await pick(page, '模式', 'Ask')
-  await code.plan([['change_track', { track: '旋律', code: 'track.room(0.9)' }], '混响来自轨道效果。'])
+  await code.plan(['混响来自轨道效果。'])
   await ask('混响在哪')
   await page.getByText('混响来自轨道效果。').waitFor()
   assert.equal(await page.getByRole('button', { name: /接受/ }).count(), 0)
-  await pick(page, '模式', 'Agent')
-  step('Ask never makes a draft')
+  step('a question leaves no draft')
 
   await pick(page, '模型', 'Haiku 5.5')
   await code.plan([1500, 'hats 在', -700, '第 1 小节。', -1500, 'hats 在第 1 小节。'])
