@@ -85,7 +85,7 @@ function Working({ step: { text, since, did, answer } }: { step: Step }) {
       <div role="status">
         <LoaderCircle size={13} className="turning" />
         {text}
-        <time>{Math.max(0, Math.floor((now - since) / 1000))} 秒</time>
+        <time>{`${Math.max(0, Math.floor((now - since) / 1000))} 秒`}</time>
       </div>
     </div>
   )
@@ -210,7 +210,7 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
     <div className="ai-ask">
       <div className="ai-about">
         {proposal ? (
-          <span className="target">{titleOf(proposal)}  · 草稿</span>
+          <span className="target">{`${titleOf(proposal)} · 草稿`}</span>
         ) : (
           <>
             {tags.length === 0 && (
@@ -231,7 +231,7 @@ function Ask({ session, state }: { session: Session; state: SessionState }) {
             value={onlyThis ? 'one' : 'all'}
             onChange={(e) => setOnlyThis(e.target.value === 'one')}
           >
-            <option value="all">全部 {uses} 个片段</option>
+            <option value="all">{`全部 ${uses} 个片段`}</option>
             <option value="one">仅此片段</option>
           </select>
         )}

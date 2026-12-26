@@ -91,7 +91,7 @@ export function RecordDialog({ session, state, onClose }: { session: Session; st
           </label>
         </fieldset>
         <fieldset>
-          <legend>延迟</legend>
+          <legend>录音延迟</legend>
           <span>{found && 'latency' in found ? `自动补偿 ${Math.round(found.latency * 1000)} 毫秒` : '自动补偿'}</span>
           <label>
             提前

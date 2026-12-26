@@ -136,14 +136,14 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
           <select value={state.song.blocks[id]!.bars} onChange={(e) => session.setBlockBars(id, Number(e.target.value))}>
             {LENGTHS.map((n) => (
               <option key={n} value={n}>
-                {n} 小节
+                {`${n} 小节`}
               </option>
             ))}
           </select>
         </label>
         {uses > 1 && (
           <span>
-            {uses} 个片段共用
+            {`${uses} 个片段共用`}
             {picked < uses && (
               <button className="plain" data-hint="复制一份代码，只用于选中的片段" onClick={() => session.separateSelected()}>
                 {picked > 1 ? `选中的 ${picked} 个设为独立` : '设为独立'}
@@ -223,9 +223,9 @@ function Many({ srcs, session, state }: { srcs: string[]; session: Session; stat
       <div className="code-bar">
         <Tabs session={session} state={state} />
         <strong>
-          {clips.length} 个片段，{ids.length} 个代码块
+          {`${clips.length} 个片段，${ids.length} 个代码块`}
         </strong>
-        {outside > 0 && <span>另有 {outside} 个音频片段</span>}
+        {outside > 0 && <span>{`另有 ${outside} 个音频片段`}</span>}
       </div>
       {state.panels.tab === 'clip' || ids.length === 0 ? (
         <ClipPage session={session} />
@@ -379,7 +379,7 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
         </div>
         {amount >= 0.5 && (
           <span>
-            {louder! > 0 ? '+' : '−'}{amount.toFixed(1)} dB，试听已匹配
+            {`${louder! > 0 ? '+' : '−'}${amount.toFixed(1)} dB，试听已匹配`}
           </span>
         )}
         <button className="plain push" disabled={busy} data-hint={`${no}　${MOD} Shift Backspace`} onClick={() => session.ai.reject()}>
@@ -486,7 +486,7 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
         <strong>{audioNameOf(src)}</strong>
         {sound && (
           <span>
-            {sound.duration.toFixed(1)} 秒　{sound.numberOfChannels > 1 ? '立体声' : '单声道'}
+            {`${sound.duration.toFixed(1)} 秒`}　{sound.numberOfChannels > 1 ? '立体声' : '单声道'}
           </span>
         )}
         {sound && <Tempo session={session} clip={session.selectedClip!.clip} />}

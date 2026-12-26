@@ -160,7 +160,7 @@ function SongRow({ song: { id, name: title, open, place, changed, chats: stored 
         )}
       {isOpen && !isLong && chats.length > FEW && (
         <button className="row chat" onClick={() => setLong(true)}>
-          其他 {chats.length - FEW} 个对话
+          {`其他 ${chats.length - FEW} 个对话`}
         </button>
       )}
     </>
@@ -195,7 +195,7 @@ function RemoveChat({ chat, session, onClose }: { chat: ChatInfo; session: Sessi
   return (
     <dialog ref={box} className="dialog name-dialog" aria-label="删除对话" onClose={onClose}>
       <h2>删除对话</h2>
-      <p>“{chat.title}”会从硬盘删除，无法撤销。歌曲不变</p>
+      <p>{`“${chat.title}”会从硬盘删除，无法撤销。歌曲不变`}</p>
       <div className="dialog-buttons">
         <button className="plain" onClick={() => box.current!.close()}>
           取消

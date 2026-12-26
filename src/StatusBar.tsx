@@ -37,7 +37,7 @@ function Save({ state }: { state: SessionState['save'] }) {
   if (typeof state === 'string') return <span data-hint="自动保存">{state === 'saved' ? '已保存' : '保存中'}</span>
   return (
     <span className="unsaved" role="alert" data-hint={state.failed}>
-      未保存，重试中：{state.failed}
+      {`未保存，重试中：${state.failed}`}
     </span>
   )
 }

@@ -18,7 +18,7 @@ export function ReviewStrip({ session, proposal, zoom, width }: { session: Sessi
             style={{ left: (one.startBar - 1) * zoom, width: Math.max(16, one.bars * zoom - 2) }}
             onClick={() => session.ai.listen(isHeard ? null : one)}
           >
-            {one.ids.length} 处改动
+            {`${one.ids.length} 处改动`}
           </button>
         )
       })}
