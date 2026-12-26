@@ -3,17 +3,13 @@ import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { choose, openDemo, parseFile, nameSong } from './browser.mjs'
-import { fakeClaude } from './fake-claude.mjs'
 
 /** From an empty start to a named song, and the agent with nothing selected. */
-const KEY = 'sk-ant-test'
-let script = []
-const claude = await fakeClaude(KEY, async () => script.shift()())
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
-const { ANTHROPIC_AUTH_TOKEN: _, MUSIC_IDE_SONGS: __, CLAUDECODE: ___, ...env } = process.env
-const { page, url, errors, close, stop, restart } = await openDemo({
+const { MUSIC_IDE_SONGS: _, CLAUDECODE: __, ...env } = process.env
+const { page, url, errors, close, stop, restart, claude } = await openDemo({
   blank: true,
-  env: { ...env, HOME: home, USERPROFILE: home, ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: claude.url },
+  env: { ...env, HOME: home, USERPROFILE: home },
 })
 page.setDefaultTimeout(8000)
 const step = (name) => console.log(`ok  ${name}`)
@@ -26,11 +22,6 @@ const read = async (name) => {
   await page.locator('.status').getByText('已保存').waitFor()
   return parseFile(await readFile(path.join(songs, name, 'song.json'), 'utf8'))
 }
-const use = (input) => [
-  { type: 'thinking', thinking: '', signature: 'sig' },
-  { type: 'tool_use', id: `toolu_${Math.random().toString(36).slice(2)}`, name: 'try_draft', input },
-]
-const said = (text) => [{ type: 'text', text }]
 const ask = async (text) => {
   await page.getByLabel('对 Agent 说').fill(text)
   await page.keyboard.press('Enter')
@@ -56,31 +47,31 @@ try {
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.press('Delete')
   await page.getByText('track.hpf(200).room(0.3)').waitFor()
-  script = [
-    () => [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'tool_use', id: 'toolu_fx', name: 'change_track', input: { track: '轨道 3', code: 'track.room(0.4)' } }],
-    () => said('加了混响。'),
-  ]
+  await claude.plan([['change_track', { track: '轨道 3', code: 'track.room(0.4)' }], '加了混响。'])
   assert.equal(await page.getByLabel('对 Agent 说').getAttribute('placeholder'), '编写或修改 轨道 3')
   await ask('加点混响')
+  await page.getByText('加了混响。').waitFor()
   await button('接受').click()
-  assert.match(JSON.stringify(claude.requests[0].body.messages), /selected_track name=\\\"轨道 3/)
+  assert.match((await claude.runs())[0].prompt, /selected_track name="轨道 3/)
   assert.equal((await read('未命名')).tracks[2].fx, 'track.room(0.4)')
   await page.keyboard.press('Escape')
   step('the effects of an empty track say how they are written, and the agent can change them')
 
-  script = [() => use({ name: 'beat', track: '轨道 1', startBar: 1, bars: 2, code: 's("bd*4")' }), () => said('写了鼓。')]
+  await claude.plan([['draft_clip', { name: 'beat', track: '轨道 1', startBar: 1, bars: 2, code: 's("bd*4")' }], '写了鼓。'])
   await ask('写一段鼓')
+  await page.getByText('写了鼓。').waitFor()
   await button('接受').click()
   await page.locator('.clip', { hasText: 'beat' }).waitFor()
   assert.deepEqual((await read('未命名')).tracks[0].clips.map(({ src, startBar, bars }) => [src, startBar, bars]), [['blocks/beat.js', 1, 2]])
   await page.keyboard.press('Escape')
   assert.deepEqual(await tags(), ['整首歌'])
-  script = [
-    () => use({ block: 'beat', code: 's("bd*4, ~ sd")' }),
-    () => use({ name: 'bass', track: '轨道 2', startBar: 1, bars: 2, code: 'note("a1*8").s("sawtooth").lpf(300)' }),
-    () => said('加了军鼓和贝斯。'),
-  ]
+  await claude.plan([
+    ['draft_block', { block: 'beat', code: 's("bd*4, ~ sd")' }],
+    ['draft_clip', { name: 'bass', track: '轨道 2', startBar: 1, bars: 2, code: 'note("a1*8").s("sawtooth").lpf(300)' }],
+    '加了军鼓和贝斯。',
+  ])
   await ask('再加军鼓和贝斯')
+  await page.getByText('加了军鼓和贝斯。').waitFor()
   await page.getByRole('button', { name: /^全部接受/ }).first().click()
   await page.locator('.clip', { hasText: 'bass' }).waitFor()
   const { tracks } = await read('未命名')
@@ -124,5 +115,4 @@ try {
   process.exitCode = 1
 } finally {
   await close()
-  claude.close()
 }

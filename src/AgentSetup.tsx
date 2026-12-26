@@ -1,66 +1,153 @@
-import { useState } from 'react'
+import { Check, Copy } from 'lucide-react'
+import { useEffect } from 'react'
 import type { AgentId, AgentInfo } from '../shared/ai'
+import { openTerminal } from './api'
+import { WINDOWS } from './keys'
 import type { Session, SessionState } from './session'
-import { t } from '../shared/text'
+import { languageNow, t } from '../shared/text'
 
-const PAGES: Record<AgentId, string> = {
-  'claude-code': 'https://code.claude.com/docs/en/overview',
-  codex: 'https://developers.openai.com/codex/cli',
-  grok: 'https://docs.x.ai/build/overview',
+/** From the manuals of the makers. The commands work in the command prompt and in PowerShell. */
+const SETUP: Record<AgentId, { account: string; script: string; npm: string; signIn: string; manual: string }> = {
+  'claude-code': {
+    account: t('需要 Claude 付费套餐'),
+    script: 'https://claude.ai/install.ps1',
+    npm: '@anthropic-ai/claude-code',
+    signIn: 'claude auth login',
+    manual: `https://code.claude.com/docs/${languageNow() === 'zh' ? 'zh-CN' : 'en'}/terminal-guide`,
+  },
+  codex: {
+    account: t('需要 ChatGPT 账号'),
+    script: 'https://chatgpt.com/codex/install.ps1',
+    npm: '@openai/codex',
+    signIn: 'codex login',
+    manual: 'https://learn.chatgpt.com/docs/codex/cli',
+  },
+  grok: {
+    account: t('原 Cursor，需要 Grok 账号'),
+    script: 'https://x.ai/cli/unified/install.ps1',
+    npm: '@xai-official/grok',
+    signIn: 'grok login',
+    manual: 'https://docs.grok.com/build/overview',
+  },
+}
+const installOf = (id: AgentId) => (WINDOWS ? `powershell -ExecutionPolicy ByPass -c "irm ${SETUP[id].script} | iex"` : `npm install -g ${SETUP[id].npm}`)
+
+interface Props {
+  session: Session
+  state: SessionState
 }
 
-/** Who can work in the panel, and what is still missing for it. */
-export function AgentRows({ session, state }: { session: Session; state: SessionState }) {
-  const { agents, source, hasKey, step } = state.ai
-  const [isTyping, setTyping] = useState(false)
-  const choice = (id: typeof source, name: string, detail?: string) => (
-    <label>
-      <input type="radio" name="agent" checked={source === id} disabled={step !== null} onChange={() => void session.ai.choose(id)} />
-      {name}
-      {detail && <small>{detail}</small>}
-    </label>
-  )
+/** Who works in the panel. With `canConnect`, also what is still missing for it. */
+export function AgentRows({ session, state, canConnect = false }: Props & { canConnect?: boolean }) {
+  const { agents, source, step } = state.ai
   return (
     <div className="agents" role="radiogroup" aria-label={t('使用的 Agent')}>
       {agents.map((agent) => (
         <div key={agent.id}>
-          {choice(agent.id, agent.name, agent.id === 'grok' ? t('原 Cursor') : undefined)}
-          <AgentState session={session} state={state} agent={agent} />
+          <label>
+            <input type="radio" name="agent" checked={source === agent.id} disabled={step !== null} onChange={() => void session.ai.choose(agent.id)} />
+            {agent.name}
+            <small>{SETUP[agent.id].account}</small>
+          </label>
+          <AgentState agent={agent} />
+          {canConnect && agent.state !== 'ready' && (
+            <button
+              type="button"
+              className="plain"
+              aria-label={t('连接 {0}', agent.name)}
+              disabled={step !== null}
+              onClick={() => {
+                void session.ai.choose(agent.id)
+                session.openDialog('connect')
+              }}
+            >
+              {t('连接')}
+            </button>
+          )}
         </div>
       ))}
-      <div>
-        {choice('key', 'Claude API', t('按用量计费'))}
-        <span className={hasKey ? 'ready' : undefined}>{hasKey ? t('已设置密钥') : t('未设置密钥')}</span>
-        <button type="button" className="plain" onClick={() => setTyping(!isTyping)}>
-          {hasKey ? t('更换') : t('输入密钥')}
-        </button>
-      </div>
-      {isTyping && <KeyField isWanted onSave={(key) => void session.ai.setKey(key).then(() => setTyping(false))} />}
     </div>
   )
 }
 
-function AgentState({ session, state, agent: { id, name, state: at } }: { session: Session; state: SessionState; agent: AgentInfo }) {
-  if (at === 'ready') return <span className="ready">{t('已登录')}</span>
-  if (at === 'missing')
-    return (
-      <>
-        <span>{t('未安装')}</span>
-        <a className="plain" href={PAGES[id]} target="_blank" rel="noreferrer" aria-label={t('安装 {0}', name)}>
-          {t('安装')}
-        </a>
-      </>
-    )
+function AgentState({ agent: { state } }: { agent: AgentInfo }) {
+  if (state === 'ready') return <span className="ready">{t('已登录')}</span>
+  return <span>{state === 'missing' ? t('未安装') : t('未登录')}</span>
+}
+
+/** How to install the chosen agent and sign in to it. It notices by itself when each is done. */
+export function AgentGuide({ session, state }: Props) {
+  const { source, agents, signingIn } = state.ai
+  const agent = agents.find(({ id }) => id === source)
+  const isReady = agent?.state === 'ready'
+  useEffect(() => (isReady ? undefined : session.ai.watch(source)), [session, source, isReady])
+  if (!agent) return null
+  const { id, name } = agent
+  const isThere = agent.state !== 'missing'
   return (
-    <>
-      <span>{t('未登录')}</span>
-      <SignIn session={session} state={state} id={id} name={name} />
-    </>
+    <ol className="guide">
+      <Part number={1} title={t('安装')} isDone={isThere} done={t('已安装')}>
+        <p>{WINDOWS ? t('打开命令提示符：按 Win 键，输入 cmd，按 Enter。粘贴这条命令，再按 Enter：') : t('在终端运行：')}</p>
+        <Command session={session} text={installOf(id)} />
+        {id !== 'claude-code' && <p>{t('这是命令行程序。已有 {0} 桌面版的电脑也要安装', id === 'grok' ? 'Cursor' : name)}</p>}
+        <div className="guide-buttons">
+          {WINDOWS && (
+            <button type="button" className="plain" onClick={() => openTerminal().catch((e: Error) => session.tell(e.message, true))}>
+              {t('打开命令提示符')}
+            </button>
+          )}
+          <a className="plain" href={SETUP[id].manual} target="_blank" rel="noreferrer">
+            {t('官方手册')}
+          </a>
+          <span role="status">{t('等待安装完成')}</span>
+        </div>
+      </Part>
+      <Part number={2} title={t('登录')} isDone={isReady} done={t('已登录')} isLater={!isThere}>
+        <div className="guide-buttons">
+          <SignIn session={session} state={state} id={id} name={name} />
+          {signingIn === id && <span role="status">{t('请在浏览器里完成登录')}</span>}
+        </div>
+        <p>{t('浏览器没有打开时，在新的命令行窗口运行：')}</p>
+        <Command session={session} text={SETUP[id].signIn} />
+      </Part>
+    </ol>
+  )
+}
+
+function Part({ number, title, isDone, done, isLater = false, children }: { number: number; title: string; isDone: boolean; done: string; isLater?: boolean; children: React.ReactNode }) {
+  return (
+    <li className={isDone ? 'done' : isLater ? 'later' : undefined} aria-current={!isDone && !isLater ? 'step' : undefined}>
+      <span className="guide-mark">{isDone ? <Check size={13} aria-hidden /> : number}</span>
+      <div>
+        <h3>
+          {title}
+          {isDone && <span className="ready">{done}</span>}
+        </h3>
+        {!isDone && !isLater && children}
+      </div>
+    </li>
+  )
+}
+
+export function Command({ session, text }: { session: Session; text: string }) {
+  return (
+    <div className="command">
+      <code>{text}</code>
+      <button
+        type="button"
+        className="icon"
+        aria-label={t('复制命令')}
+        data-hint={t('复制命令')}
+        onClick={() => navigator.clipboard.writeText(text).then(() => session.tell(t('已复制')), () => session.tell(t('无法复制，请手动选中')))}
+      >
+        <Copy size={14} />
+      </button>
+    </div>
   )
 }
 
 /** The sign-in is the one of the agent itself. It opens the browser. */
-function SignIn({ session, state, id, name }: { session: Session; state: SessionState; id: AgentId; name: string }) {
+function SignIn({ session, state, id, name }: Props & { id: AgentId; name: string }) {
   const isWaiting = state.ai.signingIn === id
   return (
     <button type="button" className="plain" aria-label={t('登录 {0}', name)} data-hint={t('打开浏览器，登录 {0}', name)} disabled={isWaiting} onClick={() => void session.ai.signIn(id)}>
@@ -69,55 +156,20 @@ function SignIn({ session, state, id, name }: { session: Session; state: Session
   )
 }
 
-export function KeyField({ action = t('保存'), isWanted = false, onSave }: { action?: string; isWanted?: boolean; onSave: (key: string) => void }) {
-  const [key, setKey] = useState('')
-  const save = () => key.trim() && onSave(key)
-  return (
-    <div className="key-field">
-      <input
-        type="password"
-        aria-label={t('Claude API 密钥')}
-        autoComplete="off"
-        // It also comes up by itself, and then it must not take the keys from what the user is doing.
-        autoFocus={isWanted}
-        value={key}
-        placeholder="sk-ant-…"
-        onChange={(e) => setKey(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter') return
-          // The dialog around it has a button of its own.
-          e.preventDefault()
-          save()
-        }}
-      />
-      <button type="button" className="apply" disabled={!key.trim()} onClick={save}>
-        {action}
-      </button>
-      <small>{t('从 platform.claude.com 获取，按用量计费。仅保存在本机')}</small>
-    </div>
-  )
-}
-
 /** In the panel: the one thing that is in the way of a request. */
-export function AgentNeeds({ session, state }: { session: Session; state: SessionState }) {
-  const { needs, unsent, source, signingIn, agents } = state.ai
+export function AgentNeeds({ session, state }: Props) {
+  const { needs, source, signingIn, agents } = state.ai
   if (!needs) return null
   const agent = agents.find(({ id }) => id === source)
   return (
     <div className="ai-needs" role="status">
       <p>{signingIn !== null && signingIn === source ? t('请在浏览器里完成登录') : needs.reason}</p>
-      {needs.what === 'key' && <KeyField action={unsent ? t('保存并发送') : undefined} onSave={(key) => void session.ai.setKey(key)} />}
       <div>
         {needs.what === 'signed-out' && agent && <SignIn session={session} state={state} id={agent.id} name={agent.name} />}
         {needs.what === 'missing' && agent && (
-          <>
-            <a className="plain" href={PAGES[agent.id]} target="_blank" rel="noreferrer">
-              {t('安装')}
-            </a>
-            <button className="plain" onClick={() => void session.ai.choose(source)}>
-              {t('重新检查')}
-            </button>
-          </>
+          <button className="plain" aria-label={t('连接 {0}', agent.name)} onClick={() => session.openDialog('connect')}>
+            {t('连接')}
+          </button>
         )}
         <button className="plain" onClick={() => session.openDialog('settings agent')}>
           {t('更换 Agent')}

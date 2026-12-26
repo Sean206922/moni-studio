@@ -1,0 +1,49 @@
+name: Windows
+
+# Builds the installer on a computer that has never seen the program, installs it and goes through the first start.
+# Runs for branches called windows/… only. The pictures and the installer end up in a draft release.
+on:
+  push:
+    branches: ['windows/**']
+
+permissions:
+  contents: write
+
+jobs:
+  first-start:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run package
+      - name: Install
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $app = Get-ChildItem 'D:\Programs\music-ide\music-ide.exe', "$env:LOCALAPPDATA\Programs\music-ide\music-ide.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          "APP=$($app.FullName)" >> $env:GITHUB_ENV
+      - name: First start
+        shell: pwsh
+        run: node test/first-start.mjs shots 2>&1 | Tee-Object -FilePath first-start.log; exit $LASTEXITCODE
+      - name: Desktop
+        if: always()
+        shell: pwsh
+        run: node test/desktop.mjs 2>&1 | Tee-Object -FilePath desktop.log; exit $LASTEXITCODE
+      - name: Keep the results
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Copy-Item *.log shots
+          Compress-Archive -Force shots/* results.zip
+          Copy-Item (Get-ChildItem release/*.exe | Select-Object -First 1).FullName music-ide-setup.exe
+          $tag = "check-${{ github.run_number }}"
+          gh release create $tag results.zip music-ide-setup.exe --draft --title $tag --notes "${{ github.sha }}"

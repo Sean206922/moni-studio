@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { Ai } from '../server/ai'
 import { createApp } from '../server/app'
 import { ClaudeCode } from '../server/claudeCode'
 import { Library } from '../server/library'
@@ -30,7 +29,7 @@ beforeEach(async () => {
   await writeFile(path.join(web, 'room.html'), 'room')
   await writeFile(path.join(web, 'app.js'), 'app')
   library = await openLibrary(dir)
-  app = { ...createApp(library, web, new Ai(path.join(base, 'key')), [new ClaudeCode(path.join(base, 'agent'))]), token: library.tokenOf(library.current) }
+  app = { ...createApp(library, web, [new ClaudeCode(path.join(base, 'agent'))]), token: library.tokenOf(library.current) }
   await new Promise<void>((done) => app.server.listen(0, '127.0.0.1', done))
 })
 afterEach(() => void app.server.close())

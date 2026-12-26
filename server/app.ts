@@ -7,15 +7,14 @@ import path from 'node:path'
 import { readRecipe } from '../shared/blockWav'
 import type { ChatLine } from '../shared/chat'
 import { isBlockId, parseSong } from '../shared/song'
-import { isAgent, isEffort, isModel, type AgentId, type AgentRequest, type Progress } from '../shared/ai'
+import { isAgent, isEffort, type AgentId, type AgentRequest, type Progress } from '../shared/ai'
 import { OWN_AGENT } from '../shared/agent'
 import { agentTools } from './agentTools'
-import { AiError, type Ai } from './ai'
 import { Bridge } from './bridge'
-import type { CodingAgent } from './codingAgent'
+import { AgentError, type CodingAgent } from './codingAgent'
 import type { Library } from './library'
 import type { Project } from './project'
-import { openOutside } from './openOutside'
+import { openOutside, openTerminal } from './openOutside'
 import { MAX_WISHES, type Choices, type PageSettings } from '../shared/settings'
 import { languageNow, t } from '../shared/text'
 
@@ -51,16 +50,16 @@ class HttpError extends Error {
  * The local service. Only the app page may use /api: it carries a token for its
  * song that no other page, the render room included, can read.
  */
-export function createApp(library: Library, webDir: string, ai: Ai, agents: CodingAgent[], { mcpFile = '', version = '', pickFolder }: { mcpFile?: string; version?: string; /** Shows the window of the system. Null if the person closed it. */ pickFolder?: (from: string) => Promise<string | null> } = {}) {
+export function createApp(library: Library, webDir: string, agents: CodingAgent[], { mcpFile = '', version = '', pickFolder }: { mcpFile?: string; version?: string; /** Shows the window of the system. Null if the person closed it. */ pickFolder?: (from: string) => Promise<string | null> } = {}) {
   const bridge = new Bridge()
   // For the agent of the panel. Another program would have to start first, and Claude Code does not always wait for that.
   const ownTools = createMcpHandler(() => agentTools((tool, input) => bridge.ask(library.current.key, { tool, input, client: OWN_AGENT })))
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
-      const status = e instanceof HttpError ? e.status : e instanceof AiError ? 502 : 500
+      const status = e instanceof HttpError ? e.status : e instanceof AgentError ? 502 : 500
       if (status === 500) console.error(e)
       if (res.headersSent) return res.destroy()
-      send(res, status, 'application/json', JSON.stringify({ error: (e as Error).message, needs: e instanceof AiError ? e.needs : undefined }))
+      send(res, status, 'application/json', JSON.stringify({ error: (e as Error).message, needs: e instanceof AgentError ? e.needs : undefined }))
     })
   })
 
@@ -146,7 +145,10 @@ export function createApp(library: Library, webDir: string, ai: Ai, agents: Codi
       openOutside(project.dir)
       return json({})
     }
-    if (req.method === 'GET' && route === 'ai-key') return json({ ready: await ai.hasKey() })
+    if (req.method === 'POST' && route === 'open-terminal') {
+      await openTerminal()
+      return json({})
+    }
     if (req.method === 'GET' && route === 'agents') return json(await Promise.all(agents.map((agent) => agent.info())))
     if (req.method === 'POST' && route === 'agent') {
       const request = badRequest(await body(req), (b) => agentRequest(JSON.parse(b.toString('utf8'))))
@@ -159,14 +161,6 @@ export function createApp(library: Library, webDir: string, ai: Ai, agents: Codi
       if (req.method !== 'POST' || kind !== 'agent-sign-in') throw new HttpError(405, 'method not allowed')
       await agent.startSignIn()
       return json({})
-    }
-    if (req.method === 'PUT' && route === 'ai-key') {
-      await ai.setKey((await body(req)).toString('utf8'))
-      return json({})
-    }
-    if (req.method === 'POST' && route === 'ai') {
-      const request = badRequest(await body(req), (b) => withModel(JSON.parse(b.toString('utf8'))))
-      return live(res, (signal, report) => ai.reply(request, signal, report))
     }
     if (req.method === 'GET' && route === 'agent-commands') return json(commandsFor(mcpFile))
     if (req.method === 'GET' && route === 'agent-call') {
@@ -313,12 +307,6 @@ function agentRequest(request: AgentRequest): AgentRequest {
   return { agent, prompt, model, effort, conversation, isCopy }
 }
 
-function withModel<T extends { model: unknown; effort: unknown }>(request: T) {
-  const { model, effort } = request
-  if (!isModel(model) || !isEffort(effort)) throw new Error('unknown model')
-  return { ...request, model, effort }
-}
-
 /** Tells the page line by line how the answer comes along. The last line is the answer, or what went wrong. */
 async function live(res: ServerResponse, work: (signal: AbortSignal, report: (progress: Progress) => void) => Promise<object>) {
   const cancelled = new AbortController()
@@ -342,8 +330,8 @@ async function live(res: ServerResponse, work: (signal: AbortSignal, report: (pr
   }).then(
     (done) => ({ done }),
     (e: Error) => {
-      if (!(e instanceof AiError) && !cancelled.signal.aborted) console.error(e)
-      return { error: e.message, needs: e instanceof AiError ? e.needs : undefined }
+      if (!(e instanceof AgentError) && !cancelled.signal.aborted) console.error(e)
+      return { error: e.message, needs: e instanceof AgentError ? e.needs : undefined }
     },
   )
   clearInterval(often)

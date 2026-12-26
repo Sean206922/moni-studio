@@ -224,18 +224,17 @@
 
 | Agent | 用谁的额度 | 需要什么 |
 | --- | --- | --- |
-| [Claude Code](https://code.claude.com/docs/en/overview)（默认） | Claude 套餐 | 装好并登录 |
-| [Codex](https://developers.openai.com/codex/cli) | ChatGPT 套餐 | 装好并登录 |
-| [Grok Build](https://docs.x.ai/build/overview)，原 Cursor 的命令行程序 | 它的套餐 | 装好并登录 |
-| Claude API | 按用量付费 | 在 [platform.claude.com](https://platform.claude.com) 创建的密钥 |
+| [Claude Code](https://code.claude.com/docs/zh-CN/terminal-guide)（默认） | Claude 付费套餐 | 装好并登录 |
+| [Codex](https://learn.chatgpt.com/docs/codex/cli) | ChatGPT 套餐 | 装好并登录 |
+| [Grok Build](https://docs.grok.com/build/overview)，原 Cursor 的命令行程序 | 它的套餐 | 装好并登录 |
 
-前三个是你电脑上自己的程序，软件在后台运行它们。没有登录时，“登录”会打开浏览器，由那个程序自己完成，本软件不经手也不保存登录信息。它们在这里只有改歌的工具，不能改别的文件，也不能运行命令。能用哪些模型以你的账号为准，Claude 的 Fable 可能在套餐外计费。
+第一次启动时先选一家，再照着窗口里的命令安装和登录，每一步完成后窗口自己会发现。可以先跳过，以后在“设置”的“Agent”页点“连接”。需要的是命令行程序，只装了 Codex 或 Cursor 的桌面版还不够。
 
-API 密钥存在用户文件夹的 `.music-ide/claude-key`，不进工程文件夹。如果设过环境变量 `ANTHROPIC_API_KEY`，或者用 `ant auth login` 登录过（[ant 的安装方法](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)），就不用填。
+它们是你电脑上自己的程序，软件在后台运行它们。“登录”会打开浏览器，由那个程序自己完成，本软件不经手也不保存登录信息。它们在这里只有改歌的工具，不能改别的文件，也不能运行命令。能用哪些模型以你的账号为准，Claude 的 Fable 可能在套餐外计费。
 
 工作时面板显示正在做什么、用了多久，回答边写边出现，发送按钮变成停止。完成后有一行模型、用时和步骤，点开看每一步。
 
-每次请求会把你说的话、`song.json`、选中的代码块和同一时段其他代码块的代码发给所选 Agent 的公司，Agent 需要时还会读别的代码块。声音文件不会发出去。API 密钥这一组里，有的模型（例如 Claude Opus 5.6）要求账号允许保留数据 30 天。
+每次请求会把你说的话、`song.json`、选中的代码块和同一时段其他代码块的代码发给所选 Agent 的公司，Agent 需要时还会读别的代码块。声音文件不会发出去。
 
 ### 从终端改歌
 
@@ -279,7 +278,7 @@ audio/vocal.wav    导入和录下的音频
 | --- | --- |
 | `shared/` | `song.json` 的格式和检查，带代码的 WAV，界面文字（中文写在代码里，英文在 `en.ts`，缺一条就编译不过） |
 | `desktop/` | Windows 客户端：Electron 窗口，里面跑的是同一个本机服务和同一套页面。关窗前等改动写完 |
-| `server/` | 本机小服务：读写工程文件，保管密钥，把请求转给 AI。只有这台电脑能访问。后台运行的 Agent 在 `codingAgent.ts`，每个程序一个文件：`claudeCode.ts`、`codex.ts`、`grok.ts`。用密钥时走 `ai.ts`。MCP 接口在 `mcp.ts`，经过 `bridge.ts` 交给打开着的页面 |
+| `server/` | 本机小服务：读写工程文件，把请求转给 Agent。只有这台电脑能访问。后台运行的 Agent 在 `codingAgent.ts`，每个程序一个文件：`claudeCode.ts`、`codex.ts`、`grok.ts`。MCP 接口在 `mcp.ts`，经过 `bridge.ts` 交给打开着的页面 |
 | `room/` | 渲染间：隔离的隐藏页面，代码进，WAV 出。每个用自己的域名 `room-数字.localhost`，一个卡死不影响下一个 |
 | `src/` | 界面、播放器和 AI 的草稿流程，播放器平时只播 WAV，代码刚改过的块在渲染好之前由合成器实时演奏。播放和导出共用 `mixer.ts`。旋钮怎么读写代码在 `knobs.ts`，轨道和片段的代码在 `treatment.ts`，轨道效果的声音在 `trackEffects.ts`，压缩器和限制器在 `dynamics.worklet.ts`，拧旋钮时的实时演奏在 `live.ts`，录音在 `recorder.ts`，变调和变速在 `warp.ts` |
 

@@ -1,9 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { CodingAgent, parse, type Address } from './codingAgent'
-import { progressOf } from './progress'
-import { MODELS, nameOfClaude, type AgentReply, type AgentRequest, type AgentState, type Progress } from '../shared/ai'
+import { progressOf, type StreamEvent } from './progress'
+import { nameOfClaude, type AgentReply, type AgentRequest, type AgentState, type Progress } from '../shared/ai'
 
+/** The first is the default. With exact versions, so that everybody knows what answers. */
+const MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2']
 /** Without the settings of the user, which can hold another address and token. Everything has to look the same way, or a sign-in seems to be there that requests cannot use. */
 const OWN_SETTINGS = ['--setting-sources', '']
 
@@ -84,4 +86,4 @@ interface Result {
 }
 
 /** The messages that matter here. There are more. */
-type Message = Result | { type: 'system'; subtype: 'init'; session_id?: string; model: string; tools: string[] } | { type: 'system'; subtype: 'api_retry' } | { type: 'stream_event'; event: Parameters<typeof progressOf>[0] }
+type Message = Result | { type: 'system'; subtype: 'init'; session_id?: string; model: string; tools: string[] } | { type: 'system'; subtype: 'api_retry' } | { type: 'stream_event'; event: StreamEvent }

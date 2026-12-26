@@ -5,11 +5,10 @@ import path from 'node:path'
 import { openDemo, openSettings, parseFile, pick } from './browser.mjs'
 import { fakeClaudeCode } from './fake-claude-code.mjs'
 
-/** The panel works with the user's own Claude Code, without a key. */
+/** The panel works with the user's own Claude Code. */
 const code = await fakeClaudeCode({ signedIn: false })
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
 const { page, url, song, errors, close } = await openDemo({
-  agent: null,
   // What this test itself may have been started from must not get through.
   env: { ...process.env, HOME: home, USERPROFILE: home, PATH: code.dir + path.delimiter + process.env.PATH, CLAUDECODE: '1', CLAUDE_CODE_TEST: 'x', ANTHROPIC_AUTH_TOKEN: 'x', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' },
 })
@@ -33,14 +32,13 @@ try {
   await page.goto(url)
   await settled()
   await page.locator('.ai-needs').getByText('Claude Code 未登录').waitFor()
-  assert.equal(await page.getByLabel('Claude API 密钥').count(), 0)
   await code.plan([['draft_clip', { name: 'hats', track: '镲', startBar: 1, bars: 2, code: 's("hh*8").gain(.4)' }], '加了一轨踩镲。'])
   await ask('加一轨踩镲')
   await button('登录 Claude Code').click()
   await page.getByText('加了一轨踩镲。').waitFor({ timeout: 15_000 })
   assert.equal(await page.locator('.ai-user').count(), 1)
   assert.equal(await page.locator('.ai-needs').count(), 0)
-  step('without a key, the panel lets Claude Code sign in and then sends what was waiting')
+  step('the panel lets Claude Code sign in and then sends what was waiting')
 
   const [first] = await code.runs()
   assert.match(first.prompt, /<whole_song \/>[\s\S]*<request>\n加一轨踩镲\n<\/request>/)
@@ -132,14 +130,14 @@ try {
   await pick(page, '模型', 'Sonnet 5.6')
   await pick(page, '模型', '低')
   await openSettings(page, 'Agent')
-  await page.getByRole('radio', { name: /Claude API/ }).check()
+  await page.getByRole('radio', { name: /Codex/ }).check()
   await button('完成').click()
-  await page.getByText('未设置 Claude API 密钥').waitFor()
+  await page.locator('.ai-needs').getByText('没有安装 Codex 命令行程序').waitFor()
   await page.reload()
-  await page.getByText('未设置 Claude API 密钥').waitFor()
-  await page.getByRole('button', { name: '模型：Sonnet 5.6 低' }).waitFor()
+  await page.locator('.ai-needs').getByText('没有安装 Codex 命令行程序').waitFor()
   await pick(page, '模型', 'Claude Code')
   await page.locator('.ai-needs').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '模型：Sonnet 5.6 低' }).waitFor()
   step('who answers is a choice that stays')
 
   assert.deepEqual(errors, [])

@@ -1,7 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Ai } from './ai'
 import { AGENT_FILE } from './agentFile'
 import { createApp } from './app'
 import { ClaudeCode } from './claudeCode'
@@ -45,7 +44,7 @@ try {
   const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as { version: string }
   const wishes = () => settings.now.wishes
   const agents = [ClaudeCode, Codex, Grok].map((Program) => new Program(undefined, undefined, wishes))
-  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), new Ai(undefined, wishes), agents, { mcpFile: path.join(root, 'dist', 'server', 'mcp.js'), version, ...(client && { pickFolder }) })
+  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), agents, { mcpFile: path.join(root, 'dist', 'server', 'mcp.js'), version, ...(client && { pickFolder }) })
   let port = firstPort
   server.on('error', (e: NodeJS.ErrnoException) => {
     if (e.code !== 'EADDRINUSE' || port >= firstPort + 20) throw e

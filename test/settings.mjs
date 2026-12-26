@@ -8,16 +8,16 @@ import { fakeClaudeCode } from './fake-claude-code.mjs'
 /** What a new user meets: the first start, the settings, new songs and the menu of a conversation, in both languages. */
 const claude = await fakeClaudeCode()
 const home = claude.dir
-await writeFile(
-  path.join(home, 'codex'),
-  `#!/usr/bin/env node
-if (process.argv[2] === 'login') console.log('Logged in using ChatGPT')
-else console.log(JSON.stringify({ models: [{ slug: 'gpt-test', display_name: 'GPT-Test', visibility: 'list', priority: 1 }] }))
-`,
+const program = async (name, code) => {
+  await writeFile(path.join(home, name), `#!/usr/bin/env node\n${code}\n`)
+  await chmod(path.join(home, name), 0o755)
+}
+await program(
+  'codex',
+  `if (process.argv[2] === 'login') console.log('Logged in using ChatGPT')
+else console.log(JSON.stringify({ models: [{ slug: 'gpt-test', display_name: 'GPT-Test', visibility: 'list', priority: 1 }] }))`,
 )
-await chmod(path.join(home, 'codex'), 0o755)
 const { page, url, song, errors, close } = await openDemo({
-  agent: null,
   settings: { language: 'en' },
   // Only the stand-ins can be found, whatever is installed here.
   env: { ...process.env, HOME: home, USERPROFILE: home, PATH: home + path.delimiter + path.dirname(process.execPath) },
@@ -36,8 +36,27 @@ try {
   await page.goto(url)
   const welcome = page.locator('.welcome')
   await welcome.getByText('Signed in').first().waitFor()
+  await page.evaluate(() => (navigator.clipboard.writeText = async (text) => void (window.copied = text)))
   assert.equal(await page.locator('html').getAttribute('lang'), 'en')
   assert.equal(await welcome.getByRole('radio', { name: /Claude Code/ }).isChecked(), true)
+  await welcome.getByRole('radio', { name: /Grok/ }).check()
+  await welcome.getByRole('button', { name: 'Next' }).click()
+  await welcome.getByRole('heading', { name: 'Connect Grok Build' }).waitFor()
+  assert.equal(await welcome.getByRole('button', { name: 'Sign in to Grok Build' }).count(), 0)
+  await welcome.getByRole('button', { name: 'Copy command' }).click()
+  assert.equal(await page.evaluate(() => window.copied), 'npm install -g @xai-official/grok')
+  await program('grok', `const { existsSync, writeFileSync } = require('node:fs')
+const file = __dirname + '/grok-signed-in'
+if (process.argv[2] === 'login') writeFileSync(file, '')
+else console.log(existsSync(file) ? 'Models:\\n  * grok-test' : 'Not signed in')`)
+  await welcome.getByText('Installed').waitFor()
+  assert.equal(await welcome.getByRole('button', { name: 'Start' }).count(), 0)
+  await welcome.getByRole('button', { name: 'Sign in to Grok Build' }).click()
+  await welcome.getByText('Signed in').waitFor()
+  await welcome.getByRole('button', { name: 'Start' }).waitFor()
+  await welcome.getByRole('button', { name: 'Back' }).click()
+  step('the first start leads through installing and signing in, and notices when each is done')
+
   await welcome.getByRole('radio', { name: /Codex/ }).check()
   await welcome.getByLabel('Language').selectOption('zh')
   await welcome.getByRole('button', { name: '开始' }).click()

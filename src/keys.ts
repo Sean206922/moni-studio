@@ -1,4 +1,5 @@
 const MAC = navigator.platform.startsWith('Mac')
+export const WINDOWS = navigator.platform.startsWith('Win')
 
 /** Keys as text, the way the menus and hints show them. */
 export const MOD = MAC ? '⌘' : 'Ctrl'

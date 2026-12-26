@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MAX_WISHES } from '../shared/settings'
 import { languageNow, t, type Language } from '../shared/text'
 import type { AgentId } from '../shared/ai'
-import { AgentRows } from './AgentSetup'
+import { AgentRows, Command } from './AgentSetup'
 import { agentCommands } from './api'
 import { AudioSettings } from './AudioSettings'
 import { FolderField } from './FolderField'
@@ -93,7 +93,7 @@ function Agent({ session, state }: Props) {
   const { wishes = '' } = state.settings
   return (
     <>
-      <AgentRows session={session} state={state} />
+      <AgentRows session={session} state={state} canConnect />
       <section>
         <h3>{t('个人要求')}</h3>
         <textarea
@@ -127,15 +127,8 @@ function Outside({ session }: { session: Session }) {
           <option value="grok">Grok Build</option>
         </select>
       </h3>
-      <code>{commands?.[id]}</code>
-      <button
-        className="plain"
-        disabled={!commands}
-        data-hint={t('在终端运行一次。草稿仍在软件里试听和接受')}
-        onClick={() => navigator.clipboard.writeText(commands![id]).then(() => session.tell(t('已复制')), () => session.tell(t('无法复制，请手动选中')))}
-      >
-        {t('复制命令')}
-      </button>
+      <Command session={session} text={commands?.[id] ?? ''} />
+      <p>{t('在终端运行一次。草稿仍在软件里试听和接受')}</p>
     </section>
   )
 }

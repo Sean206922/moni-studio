@@ -426,11 +426,11 @@ const EFFORT_NAMES = { low: t('低'), medium: t('中'), high: t('高') }
 
 /** One list for who answers and how. The models come first, one click away. */
 function ModelPick({ session, state }: { session: Session; state: SessionState }) {
-  const { source, model, effort, step, agents, hasKey } = state.ai
+  const { source, model, effort, step, agents } = state.ai
   const { isOpen, open, menu } = useMenu(true)
   const { models } = session.ai
   const name = models.find(({ id }) => id === model)?.name ?? agents.find(({ id }) => id === source)?.name ?? 'Agent'
-  const sources = [...agents.filter(({ id, state }) => state !== 'missing' || id === source), ...(hasKey || source === 'key' ? [{ id: 'key' as const, name: 'Claude API' }] : [])]
+  const sources = agents.filter(({ id, state }) => state !== 'missing' || id === source)
   return (
     <>
       <button type="button" className="pick" aria-label={t('模型：{0} {1}', name, EFFORT_NAMES[effort])} aria-haspopup="menu" aria-expanded={isOpen} disabled={step !== null} onClick={open}>

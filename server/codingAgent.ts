@@ -3,9 +3,9 @@ import { mkdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { AiError } from './ai'
 import { GUIDE, withWishes } from './guide'
-import type { AgentId, AgentInfo, AgentReply, AgentRequest, AgentState, ModelInfo, Progress } from '../shared/ai'
+import { pathNow } from './windowsPath'
+import type { AgentId, AgentInfo, AgentReply, AgentRequest, AgentState, ModelInfo, Needs, Progress } from '../shared/ai'
 import { t } from '../shared/text'
 
 const SYSTEM = `你是 music-ide 里的 Agent。用户在软件右边的面板里对你说话，你的回答显示在那里。
@@ -19,6 +19,16 @@ ${GUIDE}
 - 每一块最多试 4 次。还是不行就告诉用户卡在哪里。
 - 最后用一句话说改了什么，用用户的语言，写法像版本说明，例如“低通降到 600 Hz，去掉了反拍的镲”。不寒暄，不解释过程，不贴代码，不用 Markdown，不用提醒试听。
 - 用户只是提问时，直接回答，不要写草稿，也不要改速度。`
+
+export class AgentError extends Error {
+  constructor(
+    message: string,
+    /** `forgotten`: the conversation is gone, a new one can begin. */
+    readonly needs?: Needs | 'forgotten',
+  ) {
+    super(message)
+  }
+}
 
 /** How the tools reach this very app, even if another one was started later. */
 export interface Address {
@@ -34,6 +44,11 @@ interface Places {
   npm: string
   /** Folders that its own installer uses, from the folder of the user on. They may be missing in PATH. */
   folders: string[]
+}
+
+interface Program {
+  file: string
+  args: string[]
 }
 
 /** The environment variable that carries the token of the tools. Arguments of a program can be read by everybody on the computer. */
@@ -83,14 +98,14 @@ export abstract class CodingAgent {
     return withWishes(SYSTEM, this.wishes())
   }
 
-  protected notThere = () => new AiError(t('没有找到 {0}', this.name), 'missing')
-  protected signedOut = () => new AiError(t('{0} 未登录', this.name), 'signed-out')
-  protected forgotten = () => new AiError(t('这次对话已经找不到了'), 'forgotten')
-  protected withoutTools = () => new AiError(t('{0} 没有连上软件，请重试', this.name))
+  protected notThere = () => new AgentError(t('没有安装 {0} 命令行程序', this.name), 'missing')
+  protected signedOut = () => new AgentError(t('{0} 未登录', this.name), 'signed-out')
+  protected forgotten = () => new AgentError(t('这次对话已经找不到了'), 'forgotten')
+  protected withoutTools = () => new AgentError(t('{0} 没有连上软件，请重试', this.name))
   protected failed(text: string) {
     const line = text.trim().split('\n')[0] ?? ''
-    if (/usage limit|session limit|rate limit|quota|hit your .*limit/i.test(line)) return new AiError(t('{0} 额度已用完：{1}', this.name, line))
-    return new AiError(line ? t('{0} 出错：{1}', this.name, line) : t('{0} 没有回答，请重试', this.name))
+    if (/usage limit|session limit|rate limit|quota|hit your .*limit/i.test(line)) return new AgentError(t('{0} 额度已用完：{1}', this.name, line))
+    return new AgentError(line ? t('{0} 出错：{1}', this.name, line) : t('{0} 没有回答，请重试', this.name))
   }
 
   protected async run(args: string[], input: string, { signal, onLine, env }: { signal?: AbortSignal; onLine?: (line: string) => void; env?: Record<string, string> } = {}) {
@@ -127,13 +142,19 @@ export abstract class CodingAgent {
     }
   }
 
-  /** Windows starts .cmd files only through a shell, which would take the arguments apart. So this looks behind them. */
-  private async find(): Promise<{ file: string; args: string[] } | null> {
-    const { command, npm, folders } = this.places
-    const isWindows = process.platform === 'win32'
+  private async find(): Promise<Program | null> {
+    const { folders } = this.places
     const home = this.env.USERPROFILE ?? this.env.HOME ?? homedir()
     const inPath = (this.env.PATH ?? this.env.Path ?? '').split(path.delimiter).filter(Boolean)
-    for (const place of [...inPath, ...folders.map((folder) => path.join(home, folder)), ...(this.env.APPDATA ? [path.join(this.env.APPDATA, 'npm')] : [])]) {
+    const usual = [...folders.map((folder) => path.join(home, folder)), ...(this.env.APPDATA ? [path.join(this.env.APPDATA, 'npm')] : [])]
+    return (await this.findIn([...inPath, ...usual])) ?? this.findIn(await pathNow(this.env))
+  }
+
+  /** Windows starts .cmd files only through a shell, which would take the arguments apart. So this looks behind them. */
+  private async findIn(places: string[]): Promise<Program | null> {
+    const { command, npm } = this.places
+    const isWindows = process.platform === 'win32'
+    for (const place of places) {
       const file = path.join(place, isWindows ? `${command}.exe` : command)
       if (await isFile(file)) return { file, args: [] }
       if (!isWindows || !(await isFile(path.join(place, `${command}.cmd`)))) continue

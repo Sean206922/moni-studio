@@ -9,7 +9,7 @@ import { fakeClaudeCode } from './fake-claude-code.mjs'
 const code = await fakeClaudeCode({ signedIn: true })
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
 const { MUSIC_IDE_SONGS: _, CLAUDECODE: __, ...env } = process.env
-const { page, url, errors, close } = await openDemo({ blank: true, agent: null, env: { ...env, HOME: home, USERPROFILE: home, PATH: code.dir + path.delimiter + process.env.PATH } })
+const { page, url, errors, close } = await openDemo({ blank: true, env: { ...env, HOME: home, USERPROFILE: home, PATH: code.dir + path.delimiter + process.env.PATH } })
 page.setDefaultTimeout(8000)
 const step = (name) => console.log(`ok  ${name}`)
 const button = (name) => page.getByRole('button', { name, exact: true }).first()

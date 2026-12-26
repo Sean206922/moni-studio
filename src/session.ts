@@ -181,7 +181,7 @@ const PANELS: Panels = {
 
 /** How to record. It belongs to this computer, not to the song. */
 export type SettingsPage = 'general' | 'agent' | 'audio' | 'keys'
-export type DialogName = 'export' | 'new' | 'rename' | 'copy' | 'welcome' | `settings ${SettingsPage}`
+export type DialogName = 'export' | 'new' | 'rename' | 'copy' | 'welcome' | 'connect' | `settings ${SettingsPage}`
 
 export interface InputSettings {
   /** Empty for the one that the system uses. */

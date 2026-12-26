@@ -1,6 +1,6 @@
 /** What an AI has to know about the code in a song, whichever way it is connected. */
 
-export const CODE = `这个软件和 Strudel 网页版不同的地方：
+const CODE = `这个软件和 Strudel 网页版不同的地方：
 - 1 个 cycle 就是 1 小节，4/4 拍。速度由工程决定，代码里没有 setcps、setcpm、samples、slider，也不能联网。
 - 一块长 bars 小节，只渲染第 1 到第 bars 个 cycle。块在时间线上拉长就会循环，最后一个音的尾巴会自然延续到下一遍里。
 - 每块单独渲染，最后再相加，所以块和块不能互相影响。要让鼓压低贝斯（duckorbit），两者必须写在同一块。
@@ -9,7 +9,7 @@ export const CODE = `这个软件和 Strudel 网页版不同的地方：
 - 鼓：bd（bd:1 长，bd:2 硬）、sd、rim、cp、hh、oh、cr、rd、ht、mt、lt、sh、cb、tb。没有 bank，也没有别的采样包。
 - 歌里导入的音频可以按名字当采样用，例如 s("vocal")，能用 speed、begin、end、chop、note 等处理，原速原调是 note("c2")。名字在 <audio> 里。`
 
-export const TREATMENT = `轨道、主输出和片段也有代码，写在 song.json 的 fx 里，没有写就是没有处理。用户说的是整条轨道、混音或某个片段的处理时，改这里，不要去改每一块的代码：
+const TREATMENT = `轨道、主输出和片段也有代码，写在 song.json 的 fx 里，没有写就是没有处理。用户说的是整条轨道、混音或某个片段的处理时，改这里，不要去改每一块的代码：
 - 轨道用 change_track，例如 track.hpf(200).compressor(-20).sidechain("鼓").room(0.3)。能用：lpf、lpq、hpf、low、mid、midf、high（三段均衡，dB）、distort、compressor（阈值 dB）、compressorRatio、compressorAttack、compressorRelease、postgain、room、roomsize、delay、delaysync（小节）、delayfeedback。sidechain 写触发压缩的那条轨道的名字。
 - 主输出也用 change_track，track 写 master，例如 master.low(1.5).limit(-1)。没有 room、delay 和 sidechain，多一个 limit。
 - 自动化是引号里的一串“小节:数值”，点和点之间渐变，例如 副歌前慢慢打开滤波：track.lpf("5:400 9:12000")。能这样写的有 lpf、lpq、hpf、low、mid、high、room、delay、delayfeedback，以及 volume（0 到 2，1 是原音量）和 pan（-1 到 1）。volume 和 pan 只能写自动化，会代替推子。小节是整首歌里的小节，从 1 数起。

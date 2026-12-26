@@ -1,15 +1,7 @@
-import type Anthropic from '@anthropic-ai/sdk'
-
 /** What the page and the local service say to each other about the AI. */
 
-export type Conversation = Anthropic.Beta.BetaMessageParam[]
-
-export type ToolResult = Anthropic.Beta.BetaToolResultBlockParam
-
-export type AiReply = Pick<Anthropic.Beta.BetaMessage, 'content' | 'stop_reason'>
-
 /** What is missing before a request can work. */
-export type Needs = 'key' | 'signed-out' | 'missing'
+export type Needs = 'signed-out' | 'missing'
 
 /** The coding agents that can work in the panel. The first is the default. */
 export const AGENTS = ['claude-code', 'codex', 'grok'] as const
@@ -47,20 +39,10 @@ export interface AgentReply {
   conversation: string
 }
 
-export interface AiRequest {
-  messages: Conversation
-  model: ModelName
-  effort: Effort
-}
-
-/** The first is the default. With exact versions, so that everybody knows what answers. */
-export const MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2'] as const
-export type ModelName = (typeof MODELS)[number]
 /** How much it thinks. More takes longer and uses more of the plan. */
 export const EFFORTS = ['low', 'medium', 'high'] as const
 export type Effort = (typeof EFFORTS)[number]
 export const isEffort = (name: unknown): name is Effort => EFFORTS.includes(name as Effort)
-export const isModel = (name: unknown): name is ModelName => MODELS.includes(name as ModelName)
 
 /** `claude-sonnet-5-6` as people say it. */
 export function nameOfClaude(id: string) {

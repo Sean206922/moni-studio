@@ -1,7 +1,7 @@
 import type { AgentAnswer, AgentCall } from '../shared/agent'
 import type { SongEntry } from '../server/library'
 import type { ProjectSnapshot } from '../server/project'
-import type { AgentId, AgentInfo, AgentReply, AgentRequest, AiReply, AiRequest, Needs, Progress } from '../shared/ai'
+import type { AgentId, AgentInfo, AgentReply, AgentRequest, Needs, Progress } from '../shared/ai'
 import type { ChatLine } from '../shared/chat'
 import type { Choices, PageSettings } from '../shared/settings'
 import type { Song } from '../shared/song'
@@ -83,12 +83,10 @@ export const loadChat = async (id: string): Promise<string> => (await (await cal
 export const addToChat = (id: string, lines: ChatLine[]) => call('POST', `chat/${id}`, JSON.stringify(lines))
 export const removeChat = (id: string) => call('DELETE', `chat/${id}`)
 export const openSong = (id: string) => call('POST', 'open-song', id)
-export const hasAiKey = async (): Promise<boolean> => (await (await call('GET', 'ai-key')).json()).ready
-export const saveAiKey = (key: string) => call('PUT', 'ai-key', key)
 export const listAgents = async (): Promise<AgentInfo[]> => (await call('GET', 'agents')).json()
 export const agentInfo = async (id: AgentId): Promise<AgentInfo> => (await call('GET', `agent/${id}`)).json()
+export const openTerminal = () => call('POST', 'open-terminal')
 export const signInTo = (id: AgentId) => call('POST', `agent-sign-in/${id}`)
-export const askAi = (request: AiRequest, signal: AbortSignal, onProgress: (progress: Progress) => void) => ask<AiReply>('ai', request, signal, onProgress)
 export const askAgent = (request: AgentRequest, signal: AbortSignal, onProgress: (progress: Progress) => void) => ask<AgentReply>('agent', request, signal, onProgress)
 
 /** The answer is the last line. The lines before it say how it comes along. */

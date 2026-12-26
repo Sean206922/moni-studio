@@ -3,18 +3,19 @@ import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
+import { fakeClaudeCode } from './fake-claude-code.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 
 /**
  * Starts the built app on a private copy of the demo song and opens it in Chrome.
  * With `blank`, it starts as it does for a user, without a song.
- * `agent` says who answers in the panel, unless it is null: then the app finds out.
+ * A stand-in for Claude Code, signed in, answers in the panel, unless PATH leads to something else.
  * `settings` is what the user has chosen before. Without a choice, it speaks Chinese and the first start is over.
  * With `plain`, the browser slows down what is out of sight, as it does for a user.
  * With `record`, the page keeps in `recorded` what goes to the speakers.
  */
-export async function openDemo({ env = process.env, record = false, plain = false, blank = false, agent = 'key', settings = { language: 'zh', isWelcomed: true } } = {}) {
+export async function openDemo({ env = process.env, record = false, plain = false, blank = false, settings = { language: 'zh', isWelcomed: true } } = {}) {
   const song = path.join(await mkdtemp(path.join(tmpdir(), 'music-ide-')), 'demo-song')
   await cp(path.join(root, 'demo-song'), song, { recursive: true, filter: (f) => !f.endsWith('.wav') })
   const port = String(5100 + Math.floor(Math.random() * 900))
@@ -23,6 +24,8 @@ export async function openDemo({ env = process.env, record = false, plain = fals
     const home = path.dirname(song)
     env = { ...env, HOME: home, USERPROFILE: home }
   }
+  const claude = env.PATH === process.env.PATH ? await fakeClaudeCode() : null
+  if (claude) env = { ...env, PATH: claude.dir + path.delimiter + env.PATH }
   await mkdir(path.join(env.HOME, '.music-ide'), { recursive: true })
   await writeFile(path.join(env.HOME, '.music-ide', 'settings.json'), JSON.stringify(settings), { flag: 'wx' }).catch(() => {})
   let service
@@ -50,7 +53,6 @@ export async function openDemo({ env = process.env, record = false, plain = fals
   })
   const context = await browser.newContext({ viewport: { width: 1900, height: 820 }, bypassCSP: record })
   const page = await context.newPage()
-  if (agent) await page.addInitScript((agent) => void (window === top && (localStorage['music-ide:agent'] ??= agent)), agent)
   if (record) await page.addInitScript(recordPlayback)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -59,7 +61,7 @@ export async function openDemo({ env = process.env, record = false, plain = fals
     await browser.close()
     service.kill()
   }
-  return { page, url, song, errors, close, stop, restart: start }
+  return { page, url, song, errors, close, stop, restart: start, claude }
 }
 
 /** song.json as a test wants to see it: the code of tracks and clips taken apart into what it sets. */

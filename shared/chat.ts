@@ -1,4 +1,4 @@
-import type { AgentId, Conversation } from './ai'
+import type { AgentId } from './ai'
 import { t } from './text'
 
 /**
@@ -87,8 +87,8 @@ export type ChatLine = { n?: number } & (
   | { type: 'claude'; conversation: string }
   /** The song was copied. From here on, the two go their own ways. */
   | { type: 'copied' }
-  /** What was said to the API and back. */
-  | { type: 'messages'; messages: Conversation }
+  /** From before 1.11, when a key could be used: what was said to the API and back. The same is in the entries. */
+  | { type: 'messages'; messages: unknown[] }
   | { type: 'draft'; draft: SavedDraft }
   | { type: 'edit'; edit: Edit }
   /** These are decided, and the others still wait. The words are for the agent. */
@@ -112,7 +112,6 @@ export interface Chat {
   conversation: string | null
   /** The agent has to go on with a copy of the conversation. */
   isCopy: boolean
-  messages: Conversation
   drafts: SavedDraft[]
   edits: Edit[]
   /** What the agent has not heard of yet. */
@@ -127,7 +126,7 @@ const MAX_TITLE = 40
 export const newChat = () => t('新对话')
 
 export function readChat(text: string): Chat {
-  const chat: Chat = { title: '', log: [], agent: null, conversation: null, isCopy: false, messages: [], drafts: [], edits: [], outcome: null, verdict: { accepted: [], rejected: [] }, n: 0 }
+  const chat: Chat = { title: '', log: [], agent: null, conversation: null, isCopy: false, drafts: [], edits: [], outcome: null, verdict: { accepted: [], rejected: [] }, n: 0 }
   for (const row of text.split('\n')) {
     const line = parse(row)
     if (!line || (line.n !== undefined && line.n <= chat.n)) continue
@@ -157,7 +156,6 @@ function apply(chat: Chat, line: ChatLine) {
   else if (line.type === 'agent') Object.assign(chat, { agent: line.agent, conversation: line.conversation, isCopy: false })
   else if (line.type === 'claude') Object.assign(chat, { agent: 'claude-code', conversation: line.conversation, isCopy: false })
   else if (line.type === 'copied') chat.isCopy = chat.conversation !== null
-  else if (line.type === 'messages') chat.messages.push(...line.messages)
   else if (line.type === 'draft') put(chat.drafts, line.draft)
   else if (line.type === 'edit') put(chat.edits, line.edit)
   else if (line.type === 'dropped') {

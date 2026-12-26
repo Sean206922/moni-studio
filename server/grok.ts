@@ -1,8 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { AiError } from './ai'
-import { CodingAgent, parse, TOKEN, type Address } from './codingAgent'
-import { progressOf } from './progress'
+import { AgentError, CodingAgent, parse, TOKEN, type Address } from './codingAgent'
+import { progressOf, type StreamEvent } from './progress'
 import type { AgentReply, AgentRequest, AgentState, Progress } from '../shared/ai'
 import { t } from '../shared/text'
 
@@ -60,7 +59,7 @@ export class Grok extends CodingAgent {
         if (message?.type === 'result') result = message
         if (message?.type === 'system' && message.subtype === 'init' && message.session_id) {
           // A version that does not keep to the list above could change files.
-          if (!message.tools.every((name) => HARMLESS.test(name))) return stop(new AiError(t('{0} 的这个版本还不能用，请更新后重试', this.name)))
+          if (!message.tools.every((name) => HARMLESS.test(name))) return stop(new AgentError(t('{0} 的这个版本还不能用，请更新后重试', this.name)))
           if (!message.mcp_servers.some(({ name }) => name === 'music-ide')) return stop(this.withoutTools())
           report({ model: message.model })
           report({ conversation: message.session_id })
@@ -103,4 +102,4 @@ type Message =
   | Result
   | { type: 'system'; subtype: 'init'; session_id: string; model: string; tools: string[]; mcp_servers: { name: string }[] }
   | { type: 'assistant'; message: { content: { type: string; input?: { tool_name?: string } }[] } }
-  | { type: 'stream_event'; event: Parameters<typeof progressOf>[0] }
+  | { type: 'stream_event'; event: StreamEvent }

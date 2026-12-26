@@ -3,13 +3,12 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { exportSong, openDemo } from '../browser.mjs'
-import { fakeClaude } from '../fake-claude.mjs'
 import { cases } from './cases.mjs'
 
 /**
  * Sends every request in cases.mjs through the real interface and writes what the song sounded like
  * before and after, at the same loudness: node test/listen/run.mjs <folder> [--live] [case ...]
- * Needs ffmpeg. --live asks Claude, with the key that is stored on this computer, and costs money.
+ * Needs ffmpeg. --live asks the Claude Code of this computer and uses its plan.
  */
 const args = process.argv.slice(2)
 const isLive = args.includes('--live')
@@ -25,22 +24,22 @@ const loudness = (file) => {
 }
 
 async function run(c) {
-  let script = []
-  const claude = isLive ? null : await fakeClaude('k', async () => script.shift())
-  const { ANTHROPIC_API_KEY, CLAUDECODE, ...env } = process.env
+  const { CLAUDECODE, ...env } = process.env
   const home = isLive ? homedir() : await mkdtemp(path.join(tmpdir(), 'listen-'))
-  const { page, url, song, close } = await openDemo({
-    env: isLive ? process.env : { ...env, HOME: home, USERPROFILE: home, ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: claude.url },
+  const { page, url, close, claude } = await openDemo({
+    // The stand-in only steps in for the PATH as it is.
+    env: { ...env, HOME: home, USERPROFILE: home, ...(isLive && { PATH: `${env.PATH}${path.delimiter}` }) },
   })
   page.setDefaultTimeout(isLive ? 300_000 : 20_000)
   const exportSong = async () => {
     const file = await exportSong(page)
     return file.path()
   }
-  const answer = (code, text, name) => [
-    [{ type: 'tool_use', id: `t${Math.random()}`, name: 'try_draft', input: { code, name } }],
-    [{ type: 'text', text }],
-  ]
+  const answer = (code, text, name) => {
+    const { clip, newTrackAt } = c.open
+    if (isLive) return
+    return claude.plan([clip ? ['draft_block', { block: clip, code }] : ['draft_clip', { name: name ?? c.name, track: '轨道 4', startBar: newTrackAt, bars: c.hear[1], code }], text])
+  }
   const ask = async (text) => {
     await page.getByLabel('对 Agent 说').fill(text)
     await page.keyboard.press('Enter')
@@ -71,15 +70,15 @@ async function run(c) {
     }
     const before = await exportSong()
     if (c.first) {
-      script = answer(c.first.code, '好了。')
+      await answer(c.first.code, '好了。')
       await ask(c.first.request)
     }
-    script = answer(c.code, c.reply, c.name)
+    await answer(c.code, c.reply, c.name)
     await ask(c.request)
     await page.screenshot({ path: path.join(out, `${c.id}.png`) })
     const reply = await page.locator('.ai-ai p').last().innerText()
     const code = await page.locator('.cm-content').innerText()
-    const report = isLive ? '' : /渲染成功。[^"]*/.exec(JSON.stringify(claude.requests.at(-1).body.messages.at(-1)))[0]
+    const report = isLive ? '' : /渲染成功。[^"]*/.exec(JSON.stringify((await claude.runs()).at(-1).answers))[0]
     await accept.click()
     await page.getByText(/^已写入/).waitFor()
     const after = await exportSong()
@@ -99,7 +98,6 @@ async function run(c) {
     return { id: c.id, error: e.message }
   } finally {
     await close()
-    claude?.close()
   }
 }
 

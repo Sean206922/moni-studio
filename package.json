@@ -1,6 +1,6 @@
 {
   "name": "music-ide",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "music-ide",
   "author": "music-ide",
   "main": "dist/server/desktop.js",
@@ -16,7 +16,6 @@
     "test:e2e": "node test/blank.mjs && node test/settings.mjs && node test/e2e.mjs && node test/edit.mjs && node test/ai.mjs && node test/agent.mjs && node test/chats.mjs && node test/review.mjs && node test/stage.mjs && node test/entries.mjs && node test/knobs.mjs && node test/clips.mjs && node test/mix.mjs && node test/arranging.mjs && node test/roll.mjs && node test/rides.mjs && node test/warp.mjs && node test/record.mjs && node test/outside.mjs && node test/live.mjs && node test/desktop.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
     "@breezystack/lamejs": "^1.2.7",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-javascript": "^6.2.5",

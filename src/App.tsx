@@ -9,7 +9,7 @@ import { MenuBar } from './MenuBar'
 import { NameDialog } from './NameDialog'
 import { NewSongDialog } from './NewSongDialog'
 import { SettingsDialog } from './SettingsDialog'
-import { Welcome } from './Welcome'
+import { Connect, Welcome } from './Welcome'
 import { isTyping, MOD, nameOf } from './keys'
 import type { Session, SessionState, SettingsPage } from './session'
 import { Stage } from './Stage'
@@ -245,6 +245,7 @@ function Dialogs({ session, state }: { session: Session; state: SessionState }) 
   const props = { session, state, onClose: () => session.openDialog(null) }
   if (dialog?.startsWith('settings ')) return <SettingsDialog {...props} page={dialog.slice(9) as SettingsPage} />
   if (dialog === 'welcome') return <Welcome {...props} />
+  if (dialog === 'connect') return <Connect {...props} />
   if (dialog === 'new') return <NewSongDialog {...props} />
   if (dialog === 'export') return <ExportDialog {...props} />
   if (dialog === 'rename') return <NameDialog title={t('重命名')} name={name} action={t('重命名')} onDone={(wanted) => session.rename(wanted)} onClose={props.onClose} />

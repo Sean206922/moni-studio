@@ -2,7 +2,6 @@ import { blockIdOf, type Song } from '../shared/song'
 import type { Measurement } from './loudness'
 import { toFile } from './treatment'
 
-
 /** How much code goes along unasked, in characters. The rest is only listed, and can be read. */
 const MAX_CODE = 6000
 
@@ -31,8 +30,6 @@ interface Situation {
   loudnessOf: (id: string) => number | undefined
   /** What became of the drafts before: what the user did, in words. */
   lastOutcome: string | null
-  /** Left out for an agent that hears from the user elsewhere. */
-  request?: string
 }
 
 /** Lines that the user points at, counted from 1. */
@@ -41,8 +38,8 @@ export interface Lines {
   to: number
 }
 
-/** Everything the AI gets to see with a request. */
-export function brief({ song, audio, isSong, startBar, bars, blocks, track, isTrack, codeOf, loudnessOf, lastOutcome, request }: Situation): string {
+/** Everything the agent gets to see of the song. */
+export function brief({ song, audio, isSong, startBar, bars, blocks, track, isTrack, codeOf, loudnessOf, lastOutcome }: Situation): string {
   const end = startBar + bars
   const sameTime = song.tracks
     .flatMap((t) => t.clips)
@@ -65,7 +62,7 @@ export function brief({ song, audio, isSong, startBar, bars, blocks, track, isTr
     isSong && '<whole_song />',
     ...(areOthersShown ? others.map((id) => `<block id="${id}" note="同一时段"${loud(id)}>\n${codeOf(id)}\n</block>`) : [`<blocks note="同一时段，代码用 read_block 读">\n${others.map((id) => `<block id="${id}"${loud(id)} />`).join('\n')}\n</blocks>`]),
     !isShown && `<selected_blocks note="代码用 read_block 读">\n${blocks.map(({ id, bars, error }) => `<block id="${id}" bars="${bars}"${loud(id)}${error ? ` error="${error}"` : ''} />`).join('\n')}\n</selected_blocks>`,
-    blocks.length === 0 && isTrack && `<selected_track name="${track}" />\n用户选中的是整条轨道。改它的效果用 change_track，需要新片段时才用 try_draft，放在下面这个位置。`,
+    blocks.length === 0 && isTrack && `<selected_track name="${track}" />\n用户选中的是整条轨道。改它的效果用 change_track，需要新片段时才用 draft_clip，放在下面这个位置。`,
     blocks.length === 0 && track !== undefined && `<new_clip track="${track ?? '新轨道'}" startBar="${startBar}" bars="${bars}" />`,
     ...blocks.flatMap(({ id, bars, code, lines, like, error }) => [
       isShown && `<selected_block id="${id}" bars="${bars}">\n${code}\n</selected_block>`,
@@ -73,7 +70,6 @@ export function brief({ song, audio, isSong, startBar, bars, blocks, track, isTr
       isShown && like && `这一块现在的声音：${report(like)}`,
       isShown && error && `这一块现在渲染报错：${error}`,
     ]),
-    request !== undefined && `<request>\n${request}\n</request>`,
   ]
     .filter(Boolean)
     .join('\n\n')

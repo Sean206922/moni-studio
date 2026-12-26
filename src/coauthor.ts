@@ -1,11 +1,10 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
 import { newChat, readChat, titleFrom, type Chat, type ChatInfo, type ChatLine, type Entry, outcomeOf, type Piece, type Run, type SavedDraft, type Verdict } from '../shared/chat'
 import { OWN_AGENT, type AgentCall } from '../shared/agent'
-import { AGENTS, isAgent, isEffort, isModel, MODELS, nameOfClaude, type AgentId, type AgentInfo, type Conversation, type Effort, type ModelInfo, type Needs, type Progress } from '../shared/ai'
-import { addToChat, agentInfo, askAgent, askAi, hasAiKey, listAgents, loadChat, NotReady, removeChat, saveAiKey, signInTo } from './api'
+import { AGENTS, isAgent, isEffort, type AgentId, type AgentInfo, type Effort, type ModelInfo, type Needs, type Progress } from '../shared/ai'
+import { addToChat, agentInfo, askAgent, listAgents, loadChat, NotReady, removeChat, signInTo } from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
-import { Assistant } from './assistant'
 import { brief, report, type Lines } from './brief'
 import { lufsOf, measured } from './measuring'
 import type { StandIn } from './player'
@@ -23,8 +22,6 @@ interface Task {
   pieces: Piece[]
   /** Nothing was selected: every block may change, and new clips may come. */
   isSong?: boolean
-  /** Whether the drafts come from an agent outside of the app. */
-  isOutside?: boolean
   /** The part of the song that this is about. */
   startBar: number
   bars: number
@@ -67,11 +64,10 @@ export interface AiState {
   log: Entry[]
   /** What the AI is doing right now, and to what. */
   step: Step | null
-  /** Who answers: a coding agent of the user, or the Claude API with a key. */
-  source: Source
+  /** Who answers. */
+  source: AgentId
   /** Those that were looked for on this computer. */
   agents: AgentInfo[]
-  hasKey: boolean
   /** The one whose sign-in is open in the browser. */
   signingIn: AgentId | null
   /** Empty as long as nobody can say which there are. */
@@ -98,19 +94,15 @@ export interface Step {
   model: string | null
 }
 
-export type Source = AgentId | 'key'
-const KEY_MODELS: ModelInfo[] = MODELS.map((id) => ({ id, name: nameOfClaude(id) }))
 const SOURCE_KEY = 'music-ide:agent'
 const MODEL_KEY = 'music-ide:model'
 const EFFORT_KEY = 'music-ide:effort'
-/** The first two share a list of models. */
-const modelKey = (source: Source) => (source === 'key' || source === 'claude-code' ? MODEL_KEY : `${MODEL_KEY}:${source}`)
-const NO_KEY = { what: 'key', reason: t('未设置 Claude API 密钥') } as const
+/** The first one had the name for itself once. */
+const modelKey = (source: AgentId) => (source === 'claude-code' ? MODEL_KEY : `${MODEL_KEY}:${source}`)
 const needsOf = ({ name, state }: AgentInfo): AiState['needs'] =>
-  state === 'ready' ? null : { what: state, reason: state === 'missing' ? t('没有找到 {0}', name) : t('{0} 未登录', name) }
+  state === 'ready' ? null : { what: state, reason: state === 'missing' ? t('没有安装 {0} 命令行程序', name) : t('{0} 未登录', name) }
 /** By the names of the tools, while their input is being written. */
 const CALLS: Record<string, string> = {
-  try_draft: t('编写代码'),
   draft_block: t('编写代码'),
   draft_clip: t('编写代码'),
   set_tempo: t('修改速度'),
@@ -122,10 +114,11 @@ const CALLS: Record<string, string> = {
 }
 /** How long the page waits for somebody to sign in in the browser. */
 const SIGN_IN_LIMIT = 10 * 60_000
+const WATCH_EVERY = 3000
 /** How much of an earlier conversation is told again, in characters. */
 const MAX_RECAP = 20_000
 
-export const NO_AI: AiState = { chat: null, title: newChat(), chats: [], log: [], step: null, source: 'claude-code', agents: [], hasKey: false, signingIn: null, model: '', effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
+export const NO_AI: AiState = { chat: null, title: newChat(), chats: [], log: [], step: null, source: 'claude-code', agents: [], signingIn: null, model: '', effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
 
 interface Request {
   text: string
@@ -135,7 +128,6 @@ interface Request {
 
 /** Turns requests into drafts, and drafts into decisions. The song only changes in `accept`. */
 export class Coauthor {
-  private assistant = this.newAssistant()
   private readonly renderer = new Renderer()
   private running: AbortController | null = null
   private matched: Record<Proposal['hearing'], StandIn[]> | null = null
@@ -231,8 +223,7 @@ export class Coauthor {
     }
   }
 
-  private goOn({ log, messages, agent, conversation, isCopy, outcome, n }: Chat) {
-    this.assistant = this.newAssistant(messages)
+  private goOn({ log, agent, conversation, isCopy, outcome, n }: Chat) {
     Object.assign(this, { agent, conversation, isCopy, outcome, n, lines: [] })
     this.update({ log })
   }
@@ -253,7 +244,7 @@ export class Coauthor {
       }
       await this.measureOld(saved.map(({ piece }) => piece))
       if (running.signal.aborted) return
-      const task: Task = { title, isOutside: true, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
+      const task: Task = { title, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
       if (this.fits(task, drafts, edits)) this.show(task, drafts, edits, { verdict })
       else {
         this.note({ type: 'decided', outcome: null })
@@ -296,6 +287,7 @@ export class Coauthor {
     return said.length > 0 ? `<earlier>\n${said.join('\n').slice(-MAX_RECAP)}\n</earlier>` : null
   }
 
+  /** The agent works with the tools for agents outside, so its drafts come in through `serve`. */
   async ask(request: Request) {
     if (this.running || this.state.step) return
     if (!this.isPrepared) {
@@ -303,131 +295,7 @@ export class Coauthor {
       await this.prepared
       this.update({ step: null })
     }
-    if (this.state.source !== 'key') return this.askAgent(request, this.state.source)
-    const { song, blocks } = this.session.state
-    const { proposal, lines } = this.state
-    const task = proposal?.task ?? this.taskFor(request.onlyThis ?? false)
-    const { pieces, bars, startBar, track, isTrack, title, isSong = false } = task
-    const given = pieces.map((piece) => {
-      const draft = proposal?.drafts.find((d) => d.piece === piece)
-      const sound = draft?.block.sound ?? (piece.origin ? this.session.sounds.get(blockSrc(piece.origin)) : undefined)
-      return { id: draft?.id ?? piece.origin, code: draft?.block.recipe.code ?? piece.before, sound, piece }
-    })
-    const running = (this.running = new AbortController())
-    running.signal.addEventListener('abort', () => this.renderer.cancel())
-    const { assistant } = this
-    const said = assistant.messages.length
-    const recap = said === 0 ? this.recap : null
-    this.say({ from: 'user', text: request.text, title })
-    this.begin(title)
-    this.update({ needs: null, unsent: false, lines: null })
-
-    const finished = new Map<Piece, FinishedBlock>()
-    const edits = [...(proposal?.edits ?? [])]
-    let isTreated = false
-    const names = new Map<Piece, string>()
-    try {
-      const heard = await this.measureSong(given.flatMap(({ sound, piece }) => (sound ? { sound, bars: piece.bars } : [])))
-      if (running.signal.aborted) return
-      const reply = await assistant.ask(
-        `${recap ? `${recap}\n\n` : ''}${brief({
-          song: withEdits(song, edits, this.lengthOf),
-          audio: this.session.state.audio,
-          isSong,
-          startBar,
-          bars,
-          track,
-          isTrack,
-          blocks: given.flatMap(({ id, code, sound, piece }) =>
-            id === null || code === null
-              ? []
-              : {
-                  id,
-                  bars: piece.bars,
-                  code,
-                  error: proposal || !piece.origin ? undefined : blocks[piece.origin]!.error,
-                  like: sound && heard.get(sound),
-                  lines: lines?.id === id ? lines : undefined,
-                },
-          ),
-          codeOf: (other) => blocks[other]!.code,
-          loudnessOf: this.loudnessOf,
-          lastOutcome: proposal ? `${partOf(proposal)}没有接受，要求接着这份草稿改` : this.outcome,
-          request: request.text,
-        })}`,
-        {
-          readBlock: (other) => {
-            const block = this.session.state.blocks[other]
-            if (!block) throw new Error(`没有叫 ${other} 的块`)
-            this.did(t('读取 {0}', other))
-            return block.code
-          },
-          treat: (code, trackName, startBar) => {
-            const now = this.session.state.song
-            const edit = this.editOf(now, code, trackName, startBar)
-            // Throws what is wrong with the code.
-            const next = withEdits(now, [edit], this.lengthOf)
-            const at = edits.findIndex(({ kind, id }) => kind === edit.kind && id === edit.id)
-            const after = codeOf(next, edit)!
-            if (at >= 0) edits[at] = { ...edits[at]!, after }
-            else edits.push({ ...edit, after })
-            isTreated = true
-            this.did(t('修改 {0}', edit.title))
-            return `已加入草稿：${after}`
-          },
-          setTempo: (to) => this.setTempo(to, finished.size > 0),
-          tryDraft: async (text, { name: wantedName, block: which, ...where }) => {
-            if (isSong && which === undefined && wantedName !== undefined) {
-              let piece = [...names].find(([, name]) => name === wantedName)?.[0]
-              if (!piece) {
-                // Together with what this request has made so far, so that two clips can share a new track.
-                const now = [...finished.keys()].reduce((so, p) => placed(so, names.get(p) ?? p.origin!, p)?.song ?? so, this.withDraft(this.session.state.song))
-                piece = this.newPieceFor({ name: wantedName, ...where }, now)
-                names.set(piece, wantedName)
-              }
-              const { block, heard } = await this.shown(wantedName, this.tryOut(text, piece.bars))
-              finished.set(piece, block)
-              if (!pieces.includes(piece)) pieces.push(piece)
-              return heard
-            }
-            const target = given.length === 1 && !isSong ? given[0]! : given.find(({ id }) => id === which)
-            if (!target) throw new Error(`用 block 说明这是哪一块的新代码：${given.map(({ id }) => id).join('、')}${isSong ? '。新片段要写 name、track、startBar 和 bars' : ''}`)
-            const { piece } = target
-            const { block, heard } = await this.shown(target.id ?? wantedName ?? t('新片段'), this.tryOut(text, piece.bars))
-            finished.set(piece, block)
-            if (wantedName) names.set(piece, wantedName)
-            return heard
-          },
-        },
-        running.signal,
-        pieces.length + (isSong ? 4 : 0),
-      )
-      await this.measureOld([...finished.keys()])
-      if (running.signal.aborted) return
-      this.outcome = null
-      this.note({ type: 'messages', messages: assistant.messages.slice(said) })
-      if (reply) this.say({ from: 'ai', text: reply, run: this.run })
-      if (finished.size > 0 || isTreated) this.propose(task, finished, edits.filter(({ before, after }) => before !== after), names)
-    } catch (e) {
-      if (e instanceof NotReady && e.needs !== 'forgotten') this.hold(request, e.message, e.needs, lines)
-      else if (!running.signal.aborted) this.say({ from: 'error', text: (e as Error).message, run: this.run })
-    } finally {
-      if (this.running === running) {
-        this.running = null
-        this.update({ step: null })
-      }
-    }
-  }
-
-  /** Keeps a request until the user has done what it needs. */
-  private hold(request: Request, reason: string, what: Needs, lines: AiState['lines']) {
-    this.unsent = request
-    this.update({ needs: { what, reason }, unsent: true, lines, log: this.state.log.slice(0, -1) })
-    this.note({ type: 'unsaid' })
-  }
-
-  /** The same through a coding agent of the user. It works with the tools for agents outside, so its drafts come in through `serve`. */
-  private async askAgent(request: Request, agent: AgentId) {
+    const agent = this.state.source
     const { proposal, lines } = this.state
     const task = this.taskFor(request.onlyThis ?? false)
     const title = proposal?.task.title ?? task.title
@@ -477,8 +345,11 @@ export class Coauthor {
     }
   }
 
-  private newAssistant(messages: Conversation = []) {
-    return new Assistant((all, signal) => askAi({ messages: all, model: isModel(this.state.model) ? this.state.model : MODELS[0], effort: this.state.effort }, signal, this.follow), messages)
+  /** Keeps a request until the user has done what it needs. */
+  private hold(request: Request, reason: string, what: Needs, lines: AiState['lines']) {
+    this.unsent = request
+    this.update({ needs: { what, reason }, unsent: true, lines, log: this.state.log.slice(0, -1) })
+    this.note({ type: 'unsaid' })
   }
 
   private remember(conversation: string) {
@@ -540,10 +411,10 @@ export class Coauthor {
   }
 
   /** The one thing that does not wait for a decision: every render depends on it. One undo takes it back. */
-  private setTempo(to: number, hasDrafts = false): string {
+  private setTempo(to: number): string {
     const { bpm } = this.session.state.song
     if (!(to >= 20 && to <= 400)) throw new Error('bpm 是 20 到 400 的数字')
-    if (hasDrafts || this.state.proposal) throw new Error('草稿是按现在的速度渲染的。等用户决定以后再改速度')
+    if (this.state.proposal) throw new Error('草稿是按现在的速度渲染的。等用户决定以后再改速度')
     if (to === bpm) return `速度已经是 ${bpm} BPM`
     this.session.setTempo(to)
     this.did(t('速度 {0} → {1}', bpm, to))
@@ -628,7 +499,7 @@ export class Coauthor {
     return { origin: id, before: blocks[id]!.code, bars: song.blocks[id]!.bars, isNew: false, spot: { kind: 'block', clip } }
   }
 
-  // An agent outside of the app
+  // The tools of the agents, in the panel or outside
 
   /** Does what an agent outside asks for, and tells it about the last decision of the user. */
   async serve({ tool, input, client }: AgentCall): Promise<string> {
@@ -655,7 +526,6 @@ export class Coauthor {
       return code
     }
     if (!own && (this.running || this.state.step)) throw new Error('软件里的 Agent 正在工作，请稍后再试')
-    if (!own && proposal && !proposal.task.isOutside) throw new Error('软件里有一份 Agent 的草稿还没有决定。请用户先接受或拒绝')
     if (this.session.state.recording !== null) throw new Error('用户正在录音，请稍后再试')
     if (tool === 'set_tempo') return this.setTempo(Number(input.bpm))
     const code = String(input.code)
@@ -725,7 +595,7 @@ export class Coauthor {
     }
     if (draft) put(drafts, draft)
     if (edit) put(edits, edit)
-    const task: Task = { title, isOutside: true, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
+    const task: Task = { title, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
     if (!this.fits(task, drafts, edits)) throw new Error('渲染期间用户改了歌的速度或内容。用 get_song 重新读，再试一次')
     if (!proposal && !this.own) this.say({ from: 'ai', text: t('{0} 提交了草稿', client) })
     if (draft) this.note({ type: 'draft', draft: saved(draft) })
@@ -786,25 +656,24 @@ export class Coauthor {
   }
 
   private async findAgents() {
-    const [hasKey, agents] = await Promise.all([hasAiKey(), listAgents()]).catch((): [boolean, AgentInfo[]] => [false, []])
+    const agents = await listAgents().catch((): AgentInfo[] => [])
     const chosen = localStorage.getItem(SOURCE_KEY)
-    const best = agents.find(({ state }) => state === 'ready') ?? (hasKey ? null : agents.find(({ state }) => state !== 'missing'))
-    const source: Source = chosen === 'key' || isAgent(chosen) ? chosen : (best?.id ?? (hasKey ? 'key' : AGENTS[0]))
+    const best = agents.find(({ state }) => state === 'ready') ?? agents.find(({ state }) => state !== 'missing')
+    const source = isAgent(chosen) ? chosen : (best?.id ?? AGENTS[0])
     const effort = localStorage.getItem(EFFORT_KEY)
-    this.update({ agents, hasKey, effort: isEffort(effort) ? effort : 'medium' })
+    this.update({ agents, effort: isEffort(effort) ? effort : 'medium' })
     this.use(source)
   }
 
   /** The models of the one who answers. */
   get models(): ModelInfo[] {
     const { source, agents } = this.state
-    return source === 'key' ? KEY_MODELS : (agents.find(({ id }) => id === source)?.models ?? [])
+    return agents.find(({ id }) => id === source)?.models ?? []
   }
 
-  private use(source: Source) {
-    const { agents, hasKey } = this.state
-    const agent = agents.find(({ id }) => id === source)
-    this.update({ source, needs: source === 'key' ? (hasKey ? null : NO_KEY) : agent ? needsOf(agent) : null })
+  private use(source: AgentId) {
+    const agent = this.state.agents.find(({ id }) => id === source)
+    this.update({ source, needs: agent ? needsOf(agent) : null })
     const last = localStorage.getItem(modelKey(source))
     this.update({ model: (this.models.find(({ id }) => id === last) ?? this.models[0])?.id ?? '' })
   }
@@ -826,19 +695,36 @@ export class Coauthor {
   }
 
   /** Who answers. What was waiting goes to the new one. */
-  async choose(source: Source) {
+  async choose(source: AgentId) {
     if (this.running) return
     localStorage.setItem(SOURCE_KEY, source)
     this.use(source)
     try {
-      if (source === 'key') this.update({ hasKey: await hasAiKey() })
-      else await this.lookFor(source)
+      await this.lookFor(source)
     } catch (e) {
       this.session.tell((e as Error).message, true)
     }
     if (this.state.source !== source) return
     this.use(source)
     if (!this.state.needs) await this.sendWaiting()
+  }
+
+  /** Looks again and again until it is ready, for as long as the person is setting it up. Returns how to stop. */
+  watch(id: AgentId): () => void {
+    let isOver = false
+    const look = async () => {
+      while (!isOver) {
+        await new Promise((r) => setTimeout(r, WATCH_EVERY))
+        // The sign-in looks by itself.
+        if (isOver || this.state.signingIn === id || this.running) continue
+        const info = await this.lookFor(id).catch(() => null)
+        if (info?.state !== 'ready') continue
+        if (!isOver && this.state.source === id) await this.sendWaiting()
+        return
+      }
+    }
+    void look()
+    return () => (isOver = true)
   }
 
   /** The agent opens the browser and does the rest. This only waits until it is done. */
@@ -870,38 +756,8 @@ export class Coauthor {
     if (unsent) await this.ask(unsent)
   }
 
-  /** Saves the key, then sends the request that was waiting for it. */
-  async setKey(key: string) {
-    try {
-      await saveAiKey(key)
-      this.update({ hasKey: true })
-      if (this.state.source === 'key') await this.sendWaiting()
-    } catch (e) {
-      this.session.tell((e as Error).message, true)
-    }
-  }
-
   pointAt(lines: AiState['lines']) {
     this.update({ lines })
-  }
-
-  private propose(task: Task, finished: Map<Piece, FinishedBlock>, edits: Edit[], names: Map<Piece, string>) {
-    const { proposal } = this.state
-    const old = proposal?.drafts ?? []
-    const drafts = task.pieces.flatMap((piece): Draft[] => {
-      const last = old.find((d) => d.piece === piece)
-      const block = finished.get(piece)
-      if (!block) return last ? [last] : []
-      const id = last?.id ?? (piece.isNew ? this.session.reserveBlock((names.get(piece) ?? piece.origin ?? 'block').replace(/-\d+$/, '')) : piece.origin!)
-      return [{ id, piece, block: { ...block, id } }]
-    })
-    if (drafts.length + edits.length === 0) return this.close(null)
-    if (!this.fits(task, drafts, edits)) return this.say({ from: 'error', text: t('草稿已失效：{0} 已被修改或删除', task.title) })
-    for (const draft of drafts) if (finished.has(draft.piece)) this.note({ type: 'draft', draft: saved(draft) })
-    for (const edit of edits) this.note({ type: 'edit', edit })
-    this.show(task, drafts, edits)
-    // The drafts are heard from now on, so the way to decide must be in sight.
-    this.session.showPanel('editor', true)
   }
 
   /** Louder nearly always sounds better, so the louder side is turned down while comparing. All of it by the same amount. */
