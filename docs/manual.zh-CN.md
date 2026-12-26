@@ -20,8 +20,13 @@
 
 需要 [Node.js](https://nodejs.org) 20 或更新的版本，以及 Chrome 或 Edge。
 
-- **Windows：** 双击 `start.bat`，打开一首空白歌曲。把自己的工程文件夹拖到 `start.bat` 上，就打开那个工程。拖一个空文件夹上去，会新建一首歌。
-- **macOS / Linux：** `./start.sh [工程文件夹]`
+```
+npm install
+npm run build
+npm start
+```
+
+打开一首空白歌曲。`npm start -- 工程文件夹` 打开指定的歌，空文件夹会新建一首。
 
 ## 使用
 

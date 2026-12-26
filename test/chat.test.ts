@@ -2,7 +2,6 @@ import { mkdtemp, readFile, appendFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
-import { fromClaudeCode } from '../server/importChat'
 import { Library } from '../server/library'
 import { Project } from '../server/project'
 import { readChat, type ChatLine, type SavedDraft } from '../shared/chat'
@@ -62,23 +61,4 @@ test('a song with a conversation is not blank', async () => {
   await project.addToChat('c', [user('写鼓')])
   expect(await project.isBlank()).toBe(false)
   expect((await Project.open(project.dir)).dir).toBe(project.dir)
-})
-
-test('a conversation can be brought back from the file of Claude Code', async () => {
-  const row = (type: string, seconds: number, content: unknown) => JSON.stringify({ type, sessionId: 'old', timestamp: new Date(1e12 + seconds * 1000).toISOString(), message: { model: 'claude-opus-5-6', content } })
-  const lines = fromClaudeCode(
-    [
-      row('user', 0, '歌\n<whole_song />\n<request>\n写鼓\n再写贝斯\n</request>'),
-      row('assistant', 5, [{ type: 'text', text: '先写鼓。' }]),
-      row('assistant', 6, [{ type: 'tool_use', name: 'mcp__music-ide__draft_clip', input: { name: 'kick' } }]),
-      row('user', 7, [{ type: 'tool_result', content: 'ok' }]),
-      row('assistant', 9, [{ type: 'text', text: '写了鼓和贝斯。' }]),
-      '{"type":"summary"}',
-    ].join('\n'),
-  )
-  expect(readChat(text(...lines))).toMatchObject({
-    title: '写鼓 再写贝斯',
-    conversation: 'old',
-    log: [{ from: 'user', text: '写鼓\n再写贝斯', title: '整首歌' }, { from: 'ai', text: '写了鼓和贝斯。', run: { did: ['渲染 kick'], seconds: 9 } }],
-  })
 })

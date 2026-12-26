@@ -17,11 +17,17 @@ Moni is a music coding IDE: a code editor and a music studio in one window. You 
 
 ## Download
 
-**[Moni for Windows](https://github.com/Sean206922/moni-studio/releases/latest)** (Windows 10 or 11, 64-bit)
+**[Download the latest version](https://github.com/Sean206922/moni-studio/releases/latest)**
 
-The installer is not signed yet. If Windows shows "Windows protected your PC", choose **More info**, then **Run anyway**.
+| Your computer | File | The first time you open it |
+| --- | --- | --- |
+| Windows 10 or 11, 64-bit | `Moni-…-setup.exe` | At "Windows protected your PC", choose **More info**, then **Run anyway** |
+| Mac with Apple silicon (beta) | `Moni-…-mac-arm64.dmg` | See below |
+| Mac with Intel (beta) | `Moni-…-mac-x64.dmg` | See below |
 
-Writing, arranging, playing, recording and exporting work offline and need no account. A Mac app is on its way. Until then, run the browser version [from source](#run-from-source) on macOS and Linux.
+**On a Mac:** drag Moni to Applications and open it. macOS refuses, because the app is not registered with Apple. Open **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**. You need macOS 13 or newer. The Mac version is new and has only been tested automatically, so please [report](https://github.com/Sean206922/moni-studio/issues) what does not work.
+
+Writing, arranging, playing, recording and exporting work offline and need no account. On Linux, run the browser version [from source](#run-from-source).
 
 ## What it does
 
@@ -60,7 +66,7 @@ More in [PRIVACY.md](PRIVACY.md).
 ## Known limits
 
 - Early version: keep copies of songs you care about
-- The Windows app has no automatic updates
+- No automatic updates
 - One time signature, 4/4
 - A code block is at most 8 bars long; a clip can loop it
 - No VST or AU plugins, no MIDI keyboard input
@@ -75,17 +81,9 @@ npm run build
 npm start
 ```
 
-`npm run desktop` opens the desktop window instead. `npm run package` builds the installer, on Windows only.
+`npm run desktop` opens the desktop window instead. `npm run package` builds the Windows installer on Windows, `npm run package:mac` the Mac app on a Mac.
 
 The full [manual](docs/manual.zh-CN.md) is in Chinese for now.
-
-## Code signing policy
-
-The Windows installer is not signed yet. We are preparing to apply for free code signing provided by [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org).
-
-- Installers are built from this repository by [GitHub Actions](.github/workflows/release.yml), starting with the first signed version.
-- Committer, reviewer and approver: [Sean206922](https://github.com/Sean206922). Every signature is approved by hand.
-- Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See [PRIVACY.md](PRIVACY.md).
 
 ## Contributing
 

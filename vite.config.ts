@@ -20,7 +20,7 @@ export default defineConfig(({ isSsrBuild }) => ({
   // The service ships as one file that needs nothing but Node.
   ssr: { noExternal: true, external: ['electron'] },
   build: isSsrBuild
-    ? { license: LICENSES, target: 'node20', emptyOutDir: true, outDir: 'dist/server', rollupOptions: { input: { main: 'server/main.ts', mcp: 'server/mcp.ts', importChat: 'server/importChat.ts', desktop: 'desktop/main.ts' } } }
+    ? { license: LICENSES, target: 'node20', emptyOutDir: true, outDir: 'dist/server', rollupOptions: { input: { main: 'server/main.ts', mcp: 'server/mcp.ts', desktop: 'desktop/main.ts' } } }
     : {
         license: LICENSES,
         outDir: 'dist/web',

@@ -17,11 +17,17 @@ Moni 是一个 Music Coding IDE，把代码编辑器和音乐制作软件放进�
 
 ## 下载
 
-**[Windows 版](https://github.com/Sean206922/moni-studio/releases/latest)**（Windows 10 或 11，64 位）
+**[下载最新版](https://github.com/Sean206922/moni-studio/releases/latest)**
 
-安装包还没有代码签名。Windows 提示“已保护你的电脑”时，点**更多信息**，再点**仍要运行**。
+| 你的电脑 | 文件 | 第一次打开 |
+| --- | --- | --- |
+| Windows 10 或 11，64 位 | `Moni-…-setup.exe` | 提示“已保护你的电脑”时，点**更多信息**，再点**仍要运行** |
+| Apple 芯片的 Mac（测试版） | `Moni-…-mac-arm64.dmg` | 见下方 |
+| Intel 芯片的 Mac（测试版） | `Moni-…-mac-x64.dmg` | 见下方 |
 
-写代码、编排、播放、录音和导出都不用联网，也不用账号。Mac 版正在做，在那之前，macOS 和 Linux 可以[从源码运行](#从源码运行)浏览器版。
+**Mac 上：** 把 Moni 拖进“应用程序”再打开。因为没有在苹果登记，系统会拦住它。打开**系统设置 > 隐私与安全性**，拉到下面，点**仍要打开**。需要 macOS 13 或更新的版本。Mac 版刚做出来，只通过了自动测试，有问题请[告诉我们](https://github.com/Sean206922/moni-studio/issues)。
+
+写代码、编排、播放、录音和导出都不用联网，也不用账号。Linux 可以[从源码运行](#从源码运行)浏览器版。
 
 ## 功能
 
@@ -60,7 +66,7 @@ Moni 是独立项目，和这些程序背后的公司没有关系，也没有得
 ## 目前的限制
 
 - 早期版本，重要的歌请自己留备份
-- Windows 版不会自动更新
+- 不会自动更新
 - 只有 4/4 拍
 - 代码块最长 8 小节，片段可以循环它
 - 不支持 VST、AU 插件和 MIDI 键盘输入
@@ -75,13 +81,9 @@ npm run build
 npm start
 ```
 
-`npm run desktop` 打开桌面窗口。`npm run package` 打包安装程序，只能在 Windows 上运行。
+`npm run desktop` 打开桌面窗口。`npm run package` 在 Windows 上打包 Windows 版，`npm run package:mac` 在 Mac 上打包 Mac 版。
 
 全部功能见[使用手册](docs/manual.zh-CN.md)。
-
-## 代码签名
-
-Windows 安装包还没有签名，正在准备申请 [SignPath.io](https://about.signpath.io) 提供的免费代码签名，证书来自 [SignPath Foundation](https://signpath.org)。安装包由 [GitHub Actions](.github/workflows/release.yml) 用这个仓库的源码打包，每次签名都由 [Sean206922](https://github.com/Sean206922) 人工批准。完整说明见[英文版](README.md#code-signing-policy)。
 
 ## 参与
 
