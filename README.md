@@ -2,15 +2,18 @@
 
 <h1 align="center">Moni</h1>
 
-<p align="center">A music studio where every clip on the timeline is code.</p>
+<p align="center"><b>The open-source IDE for music coding.</b><br>Write code, hear it, arrange it on a timeline, finish the song.</p>
 
 <p align="center">English · <a href="README.zh-CN.md">中文</a></p>
 
 ![Moni with a song open: tracks and clips above, the code of the selected clip and its knobs below](docs/images/moni.png)
 
-Write a few lines of [Strudel](https://strudel.cc) and they become a clip. Drag it, loop it, split it, put effects on its track, record a voice over it, export the song. Turn a knob and the number in the code changes; change the number and the knob follows.
+Moni is a music coding IDE: a code editor and a music studio in one window. You write music in [Strudel](https://strudel.cc), and every block of code is a clip on the timeline.
 
-If you like, a coding agent works on the same song. It writes drafts next to your clips, you compare them with the original by ear, and nothing changes until you accept.
+- **Code is the source.** Sounds, notes, track effects and automation are all code. Turn a knob and the number in the code changes; change the number and the knob follows.
+- **You see the code play.** The notes that sound light up in the editor, on every track at once in the live view.
+- **Coding agents work in it.** Claude Code, Codex or Grok Build writes drafts into the song. You compare them with the original by ear, then accept or reject, as in a code editor.
+- **You finish the song here.** Arrange, record, mix and export, without moving to another program.
 
 ## Download
 
