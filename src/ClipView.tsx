@@ -8,6 +8,7 @@ import { COPY_KEY, FREE_KEY } from './keys'
 import type { Session, SessionState } from './session'
 import { fadeShape, reversed } from './voices'
 import { Waveform } from './Waveform'
+import { t } from '../shared/text'
 
 /** A clip narrower than this has no room for the handles of its fades. */
 const ROOM_FOR_HANDLES = 36
@@ -50,7 +51,7 @@ export function ClipView({ clip, track, song, session, state, selected, related,
   const isReady = name === clip.src ? !!sound : session.sounds.has(name)
   const status = block ? block.status : state.missing[clip.src] || state.warpFailed.includes(name) ? 'failed' : isReady ? 'ready' : 'waiting'
   const unsaved = block && block.draft !== block.code
-  const label = { waiting: id ? '等待渲染' : sound ? '处理中' : '载入中', rendering: '渲染中', failed: '出错', ready: '' }[status]
+  const label = { waiting: id ? t('等待渲染') : sound ? t('处理中') : t('载入中'), rendering: t('渲染中'), failed: t('出错'), ready: '' }[status]
   const uses = id ? usesOf(song, clip.src) : []
   const width = Math.max(2, clip.bars * zoom - 1)
   const loopBars = id ? song.blocks[id]!.bars : undefined
@@ -59,7 +60,7 @@ export function ClipView({ clip, track, song, session, state, selected, related,
     <button
       className={`clip ${clipHue(clip, song.tracks[track]!, track)} ${status}${id ? '' : ' outside'}${related ? ' related' : ''}${draft ? ' draft' : ''}${drafted ? ' changed' : ''}${clip.mute ? ' off' : ''}`}
       aria-pressed={selected}
-      data-hint={`${uses.length > 1 ? `${uses.length} 个片段共用 ${id}　` : ''}${COPY_KEY} 拖动复制　${FREE_KEY} 忽略网格　拖边缘${id ? '裁剪或循环' : '裁剪'}　F2 重命名`}
+      data-hint={t('{0}{1} 拖动复制　{2} 忽略网格　拖边缘{3}　F2 重命名', uses.length > 1 ? t('{0} 个片段共用 {1}　', uses.length, id) : '', COPY_KEY, FREE_KEY, id ? t('裁剪或循环') : t('裁剪'))}
       style={{ left: (clip.startBar - 1) * zoom, width }}
       onPointerDown={(e) => {
         if (drafted && e.button === 0) onLook()
@@ -80,9 +81,9 @@ export function ClipView({ clip, track, song, session, state, selected, related,
                   <Link2 size={11} /> {uses.findIndex((c) => c.id === clip.id) + 1}/{uses.length}
                 </small>
               )}
-              {clip.reverse && <small>倒放</small>}
+              {clip.reverse && <small>{t('倒放')}</small>}
               {!!clip.pitch && <small>{showPitch(clip.pitch)}</small>}
-              {(label || unsaved || drafted) && <em>{drafted ? '草稿' : unsaved ? '未应用' : label}</em>}
+              {(label || unsaved || drafted) && <em>{drafted ? t('草稿') : unsaved ? t('未应用') : label}</em>}
             </span>
           </span>
           <Waveform
@@ -103,8 +104,8 @@ export function ClipView({ clip, track, song, session, state, selected, related,
       )}
       {near && !draft && width > ROOM_FOR_HANDLES && (
         <>
-          <i className="fade-handle" data-fade="fadeIn" data-hint="淡入　拖动　Alt 忽略网格" style={{ left: Math.min(width - 9, fadeIn) }} />
-          <i className="fade-handle" data-fade="fadeOut" data-hint="淡出　拖动　Alt 忽略网格" style={{ right: Math.min(width - 9, fadeOut) }} />
+          <i className="fade-handle" data-fade="fadeIn" data-hint={t('淡入　拖动　Alt 忽略网格')} style={{ left: Math.min(width - 9, fadeIn) }} />
+          <i className="fade-handle" data-fade="fadeOut" data-hint={t('淡出　拖动　Alt 忽略网格')} style={{ right: Math.min(width - 9, fadeOut) }} />
         </>
       )}
     </button>

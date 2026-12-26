@@ -4,6 +4,7 @@ import Mp3Worker from './mp3.worker.ts?worker'
 import type { Range } from './player'
 import { encode24, peakOf, SAMPLE_RATE, type Sound } from './sound'
 import { zip } from './zip'
+import { t } from '../shared/text'
 
 export interface ExportOptions {
   /** The whole song, or only this. */
@@ -41,19 +42,19 @@ export async function exportSong(song: Song, sounds: ReadonlyMap<string, AudioBu
   return {
     ...(content === 'mix'
       ? { name: encoded[0]!.name, blob: new Blob([encoded[0]!.bytes], { type: format === 'wav' ? 'audio/wav' : 'audio/mpeg' }) }
-      : { name: `${name} 分轨.zip`, blob: zip(encoded) }),
+      : { name: t('{0} 分轨.zip', name), blob: zip(encoded) }),
     turnedDown: scale < 1 ? -20 * Math.log10(scale) : 0,
   }
 }
 
 /** Windows does not take these in a file name. */
-const legal = (name: string) => name.replace(/[\\/:*?"<>|]+/g, '-').trim() || '轨道'
+const legal = (name: string) => name.replace(/[\\/:*?"<>|]+/g, '-').trim() || t('轨道')
 
 function encodeMp3({ left, right }: Sound, scale: number): Promise<Uint8Array<ArrayBuffer>> {
   const worker = new Mp3Worker()
   return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
     worker.onmessage = (e: MessageEvent<Uint8Array<ArrayBuffer>>) => resolve(e.data)
-    worker.onerror = () => reject(new Error('MP3 编码失败，请导出 WAV'))
+    worker.onerror = () => reject(new Error(t('MP3 编码失败，请导出 WAV')))
     worker.postMessage({ left, right, scale, sampleRate: SAMPLE_RATE })
   }).finally(() => worker.terminate())
 }

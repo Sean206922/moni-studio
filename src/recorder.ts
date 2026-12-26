@@ -1,15 +1,16 @@
 import type { Chunk } from './recorder.worklet'
 import workletUrl from './recorder.worklet.ts?worker&url'
 import type { Sound } from './sound'
+import { t } from '../shared/text'
 
 const loaded = new WeakMap<BaseAudioContext, Promise<void>>()
 
 /** What the browser says about an input that cannot be opened. */
 const PROBLEMS: Record<string, string> = {
-  NotAllowedError: '浏览器未允许使用麦克风。在地址栏的网站设置中允许',
-  NotFoundError: '找不到音频输入设备',
-  OverconstrainedError: '找不到所选的输入设备。在录音设置中重新选择',
-  NotReadableError: '输入设备被其他软件占用',
+  NotAllowedError: t('浏览器未允许使用麦克风。在地址栏的网站设置中允许'),
+  NotFoundError: t('找不到音频输入设备'),
+  OverconstrainedError: t('找不到所选的输入设备。在录音设置中重新选择'),
+  NotReadableError: t('输入设备被其他软件占用'),
 }
 
 /** An open microphone or audio interface. It listens until it is closed, and keeps what it hears only while recording. */
@@ -36,7 +37,7 @@ export class Input {
     // The browser is made for calls: left alone, it would treat an instrument as noise.
     const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...(device && { deviceId: { exact: device } }) }
     const stream = await navigator.mediaDevices.getUserMedia({ audio }).catch((e: Error) => {
-      throw new Error(PROBLEMS[e.name] ?? `无法打开输入设备：${e.message}`)
+      throw new Error(PROBLEMS[e.name] ?? t('无法打开输入设备：{0}', e.message))
     })
     await context.resume()
     const source = new MediaStreamAudioSourceNode(context, { mediaStream: stream })

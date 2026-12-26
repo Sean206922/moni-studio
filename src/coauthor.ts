@@ -1,5 +1,5 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
-import { NEW_CHAT, readChat, titleFrom, type Chat, type ChatInfo, type ChatLine, type Entry, outcomeOf, type Piece, type Run, type SavedDraft, type Verdict } from '../shared/chat'
+import { newChat, readChat, titleFrom, type Chat, type ChatInfo, type ChatLine, type Entry, outcomeOf, type Piece, type Run, type SavedDraft, type Verdict } from '../shared/chat'
 import { OWN_AGENT, type AgentCall } from '../shared/agent'
 import { isEffort, isModel, MODELS, type Effort, type ModelName, type Conversation, type Needs, type Progress } from '../shared/ai'
 import { addToChat, askAi, askClaudeCode, claudeCodeState, hasAiKey, loadChat, NotReady, removeChat, saveAiKey, signInToClaudeCode } from './api'
@@ -13,6 +13,7 @@ import { idsOf, sectionsOf, type Section } from './review'
 import { Renderer } from './renderer'
 import { blockBarsFor, type FinishedBlock, type Session, type SessionState } from './session'
 import { codeOf, nameOf, trackCalled, withEdits, type Edit } from './treatment'
+import { listed, t } from '../shared/text'
 
 /** What a request is about, fixed when it is sent. */
 interface Task {
@@ -95,30 +96,30 @@ export type Source = 'claude-code' | 'key'
 const SOURCE_KEY = 'music-ide:agent'
 const MODEL_KEY = 'music-ide:model'
 const EFFORT_KEY = 'music-ide:effort'
-const NO_KEY = { what: 'key', reason: '未设置 Claude API 密钥' } as const
+const NO_KEY = { what: 'key', reason: t('未设置 Claude API 密钥') } as const
 const CODE_NEEDS = {
   ready: null,
-  'signed-out': { what: 'signed-out', reason: 'Claude Code 未登录' },
-  missing: { what: 'missing', reason: '没有找到 Claude Code' },
+  'signed-out': { what: 'signed-out', reason: t('Claude Code 未登录') },
+  missing: { what: 'missing', reason: t('没有找到 Claude Code') },
 } as const
 /** By the names of the tools, while their input is being written. */
 const CALLS: Record<string, string> = {
-  try_draft: '编写代码',
-  draft_block: '编写代码',
-  draft_clip: '编写代码',
-  set_tempo: '修改速度',
-  change_track: '编写效果',
-  change_clip: '编写片段处理',
-  get_song: '读取歌曲',
-  read_block: '读取代码',
-  read_guide: '读取说明',
+  try_draft: t('编写代码'),
+  draft_block: t('编写代码'),
+  draft_clip: t('编写代码'),
+  set_tempo: t('修改速度'),
+  change_track: t('编写效果'),
+  change_clip: t('编写片段处理'),
+  get_song: t('读取歌曲'),
+  read_block: t('读取代码'),
+  read_guide: t('读取说明'),
 }
 /** How long the page waits for somebody to sign in in the browser. */
 const SIGN_IN_LIMIT = 10 * 60_000
 /** How much of an earlier conversation is told again, in characters. */
 const MAX_RECAP = 20_000
 
-export const NO_AI: AiState = { chat: null, title: NEW_CHAT, chats: [], log: [], step: null, source: 'claude-code', model: MODELS[0], effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
+export const NO_AI: AiState = { chat: null, title: newChat(), chats: [], log: [], step: null, source: 'claude-code', model: MODELS[0], effort: 'medium', needs: null, unsent: false, lines: null, proposal: null }
 
 interface Request {
   text: string
@@ -170,7 +171,7 @@ export class Coauthor {
       this.queue({ type: 'chat', version: 1, created: now })
     }
     this.queue(line)
-    const name = title === NEW_CHAT ? titleFrom(log) : title
+    const name = title === newChat() ? titleFrom(log) : title
     this.update({ chat: id, title: name, chats: [{ id, title: name, changed: now }, ...chats.filter((other) => other.id !== id)] })
     const { lines } = this
     this.session.save(`chat ${id}`, async () => {
@@ -187,7 +188,7 @@ export class Coauthor {
   /** Whether the open conversation can be left. Drafts stay in it. */
   private leave() {
     if (this.running || this.state.step) {
-      this.session.tell('Agent 正在工作，请先停止')
+      this.session.tell(t('Agent 正在工作，请先停止'))
       return false
     }
     this.matched = null
@@ -202,7 +203,7 @@ export class Coauthor {
   newChat() {
     if (!this.leave()) return
     this.goOn(readChat(''))
-    this.update({ chat: null, title: NEW_CHAT })
+    this.update({ chat: null, title: newChat() })
   }
 
   async openChat(id: string) {
@@ -213,7 +214,7 @@ export class Coauthor {
       this.goOn(chat)
       this.update({ chat: id, title: chat.title })
       // The page was closed in the middle of it.
-      if (chat.log.at(-1)?.from === 'user') this.say({ from: 'error', text: '请求已中断' })
+      if (chat.log.at(-1)?.from === 'user') this.say({ from: 'error', text: t('请求已中断') })
       if (chat.drafts.length + chat.edits.length > 0) await this.restore(chat)
     } catch (e) {
       this.session.tell((e as Error).message, true)
@@ -246,10 +247,10 @@ export class Coauthor {
       if (this.fits(task, drafts, edits)) this.show(task, drafts, edits, { verdict })
       else {
         this.note({ type: 'decided', outcome: null })
-        this.say({ from: 'error', text: '草稿已失效：歌曲内容已更改' })
+        this.say({ from: 'error', text: t('草稿已失效：歌曲内容已更改') })
       }
     } catch (e) {
-      if (!running.signal.aborted) this.say({ from: 'error', text: `草稿没有恢复：${(e as Error).message}` })
+      if (!running.signal.aborted) this.say({ from: 'error', text: t('草稿没有恢复：{0}', (e as Error).message) })
     } finally {
       if (this.running === running) {
         this.running = null
@@ -343,7 +344,7 @@ export class Coauthor {
           readBlock: (other) => {
             const block = this.session.state.blocks[other]
             if (!block) throw new Error(`没有叫 ${other} 的块`)
-            this.did(`读取 ${other}`)
+            this.did(t('读取 {0}', other))
             return block.code
           },
           treat: (code, trackName, startBar) => {
@@ -356,7 +357,7 @@ export class Coauthor {
             if (at >= 0) edits[at] = { ...edits[at]!, after }
             else edits.push({ ...edit, after })
             isTreated = true
-            this.did(`修改 ${edit.title}`)
+            this.did(t('修改 {0}', edit.title))
             return `已加入草稿：${after}`
           },
           setTempo: (to) => this.setTempo(to, finished.size > 0),
@@ -377,7 +378,7 @@ export class Coauthor {
             const target = given.length === 1 && !isSong ? given[0]! : given.find(({ id }) => id === which)
             if (!target) throw new Error(`用 block 说明这是哪一块的新代码：${given.map(({ id }) => id).join('、')}${isSong ? '。新片段要写 name、track、startBar 和 bars' : ''}`)
             const { piece } = target
-            const { block, heard } = await this.shown(target.id ?? wantedName ?? '新片段', this.tryOut(text, piece.bars))
+            const { block, heard } = await this.shown(target.id ?? wantedName ?? t('新片段'), this.tryOut(text, piece.bars))
             finished.set(piece, block)
             if (wantedName) names.set(piece, wantedName)
             return heard
@@ -473,7 +474,7 @@ export class Coauthor {
   // What the user sees of a request that is on its way
 
   private begin(title: string) {
-    this.update({ step: { title, text: '连接中', since: Date.now(), did: [], answer: '', model: null } })
+    this.update({ step: { title, text: t('连接中'), since: Date.now(), did: [], answer: '', model: null } })
   }
 
   private now(change: Partial<Step>) {
@@ -482,7 +483,7 @@ export class Coauthor {
   }
 
   private did(what: string) {
-    this.now({ text: '思考中', did: [...(this.state.step?.did ?? []), what] })
+    this.now({ text: t('思考中'), did: [...(this.state.step?.did ?? []), what] })
   }
 
   private follow = (progress: Progress) => {
@@ -490,19 +491,19 @@ export class Coauthor {
     if ('conversation' in progress) return this.remember(progress.conversation)
     if ('model' in progress) return this.now({ model: progress.model })
     if ('text' in progress) return this.now({ answer: (this.state.step?.answer ?? '') + progress.text })
-    if (progress.now === 'calling') this.now({ text: CALLS[progress.tool] ?? '思考中', answer: '' })
-    else if (progress.now !== null) this.now({ text: { thinking: '思考中', answering: '回复中', retrying: 'Claude 繁忙，重试中' }[progress.now], answer: '' })
+    if (progress.now === 'calling') this.now({ text: CALLS[progress.tool] ?? t('思考中'), answer: '' })
+    else if (progress.now !== null) this.now({ text: { thinking: t('思考中'), answering: t('回复中'), retrying: t('Claude 繁忙，重试中') }[progress.now], answer: '' })
   }
 
   /** Shows that a draft is being rendered, and whether it worked. */
   private async shown<T>(name: string, work: Promise<T>): Promise<T> {
-    this.now({ text: `渲染 ${name}` })
+    this.now({ text: t('渲染 {0}', name) })
     try {
       const result = await work
-      this.did(`渲染 ${name}`)
+      this.did(t('渲染 {0}', name))
       return result
     } catch (e) {
-      this.did(`${name} 报错，重写`)
+      this.did(t('{0} 报错，重写', name))
       throw e
     }
   }
@@ -528,7 +529,7 @@ export class Coauthor {
     if (hasDrafts || this.state.proposal) throw new Error('草稿是按现在的速度渲染的。等用户决定以后再改速度')
     if (to === bpm) return `速度已经是 ${bpm} BPM`
     this.session.setTempo(to)
-    this.did(`速度 ${bpm} → ${to}`)
+    this.did(t('速度 {0} → {1}', bpm, to))
     return `速度已改为 ${to} BPM`
   }
 
@@ -552,13 +553,13 @@ export class Coauthor {
   /** Finds what the AI means by the name of a track and the bar of a clip. */
   private editOf(song: Song, code: string, trackName: string, startBar?: number): Edit {
     const edit = (kind: Edit['kind'], id: string, title: string): Edit => ({ kind, id, title, before: codeOf(song, { kind, id })!, after: code })
-    if (startBar === undefined && trackName === 'master') return edit('master', 'master', '主输出 · 效果')
+    if (startBar === undefined && trackName === 'master') return edit('master', 'master', t('主输出 · 效果'))
     const track = trackCalled(song.tracks, trackName)
     if (!track) throw new Error(`没有叫“${trackName}”的轨道。有 ${song.tracks.map((t) => nameOf(song.tracks, t.id)).join('、')}`)
-    if (startBar === undefined) return edit('track', track.id, `${track.name} · 轨道效果`)
+    if (startBar === undefined) return edit('track', track.id, t('{0} · 轨道效果', track.name))
     const clip = track.clips.find((c) => Math.abs(c.startBar - startBar) < 0.01)
     if (!clip) throw new Error(`“${trackName}”在第 ${startBar} 小节没有片段。片段开始于第 ${track.clips.map((c) => c.startBar).join('、')} 小节`)
-    return edit('clip', clip.id, `${track.name} · 第 ${Number(clip.startBar.toFixed(2))} 小节的片段`)
+    return edit('clip', clip.id, t('{0} · 第 {1} 小节的片段', track.name, Number(clip.startBar.toFixed(2))))
   }
 
   private taskFor(onlyThis: boolean): Task {
@@ -593,7 +594,7 @@ export class Coauthor {
     const { bars } = song.blocks[origin]!
     const isNew = onlyThis && this.session.usesOf(clip.src) > 1
     return {
-      title: isNew ? `${origin} · 第 ${Math.floor(clip.startBar)} 小节` : origin,
+      title: isNew ? t('{0} · 第 {1} 小节', origin, Math.floor(clip.startBar)) : origin,
       pieces: [
         isNew
           ? { origin, before: blocks[origin]!.code, bars, isNew, spot: { kind: 'copy', clip: clip.id, src: clip.src } }
@@ -626,14 +627,14 @@ export class Coauthor {
     const own = client === OWN_AGENT ? this.own : null
     if (client === OWN_AGENT && !own) throw new Error('用户已经停止了这个请求')
     if (tool === 'get_song') {
-      if (own) this.did('读取歌曲')
+      if (own) this.did(t('读取歌曲'))
       return this.songForOutside()
     }
     if (tool === 'read_block') {
       const id = String(input.id)
       const code = proposal?.drafts.find((d) => d.id === id)?.block.recipe.code ?? blocks[id]?.code
       if (code === undefined) throw new Error(`没有叫 ${id} 的块。有 ${Object.keys(song.blocks).join('、')}`)
-      if (own) this.did(`读取 ${id}`)
+      if (own) this.did(t('读取 {0}', id))
       return code
     }
     if (!own && (this.running || this.state.step)) throw new Error('软件里的 Agent 正在工作，请稍后再试')
@@ -646,7 +647,7 @@ export class Coauthor {
       const after = codeOf(withEdits(song, [edit], this.lengthOf), edit)!
       if (after === edit.before) return `没有变化：${after}`
       this.submit(client, { edit: { ...edit, after } }, own?.title)
-      if (own) this.did(`修改 ${edit.title}`)
+      if (own) this.did(t('修改 {0}', edit.title))
       return `已加入草稿：${after}`
     }
     if (tool !== 'draft_block' && tool !== 'draft_clip') throw new Error('没有这个工具')
@@ -709,7 +710,7 @@ export class Coauthor {
     if (edit) put(edits, edit)
     const task: Task = { title, isOutside: true, pieces: drafts.map((d) => d.piece), startBar: 1, bars: Infinity }
     if (!this.fits(task, drafts, edits)) throw new Error('渲染期间用户改了歌的速度或内容。用 get_song 重新读，再试一次')
-    if (!proposal && !this.own) this.say({ from: 'ai', text: `${client} 提交了草稿` })
+    if (!proposal && !this.own) this.say({ from: 'ai', text: t('{0} 提交了草稿', client) })
     if (draft) this.note({ type: 'draft', draft: saved(draft) })
     if (edit) this.note({ type: 'edit', edit })
     this.show(task, drafts, edits)
@@ -758,7 +759,7 @@ export class Coauthor {
   cancel() {
     if (!this.running) return this.renderer.cancel()
     this.running.abort()
-    this.say({ from: 'ai', text: '已停止', run: this.run })
+    this.say({ from: 'ai', text: t('已停止'), run: this.run })
     this.update({ step: null })
   }
 
@@ -803,7 +804,7 @@ export class Coauthor {
         if (this.state.needs !== waiting) return
         if ((await claudeCodeState()) === 'ready') return await this.sendWaiting()
       }
-      throw new Error('登录没有完成，请重试')
+      throw new Error(t('登录没有完成，请重试'))
     } catch (e) {
       this.say({ from: 'error', text: (e as Error).message })
       if (this.state.needs === waiting) this.update({ needs })
@@ -842,7 +843,7 @@ export class Coauthor {
       return [{ id, piece, block: { ...block, id } }]
     })
     if (drafts.length + edits.length === 0) return this.close(null)
-    if (!this.fits(task, drafts, edits)) return this.say({ from: 'error', text: `草稿已失效：${task.title} 已被修改或删除` })
+    if (!this.fits(task, drafts, edits)) return this.say({ from: 'error', text: t('草稿已失效：{0} 已被修改或删除', task.title) })
     for (const draft of drafts) if (finished.has(draft.piece)) this.note({ type: 'draft', draft: saved(draft) })
     for (const edit of edits) this.note({ type: 'edit', edit })
     this.show(task, drafts, edits)
@@ -994,7 +995,7 @@ export class Coauthor {
     else this.goOnWithout(ids, now)
     this.say({
       from: 'ai',
-      text: `已接受 ${names.join('、')}`,
+      text: t('已接受 {0}', listed(names)),
       accepted: { codes: drafts.map(({ id, piece, block }) => ({ id, before: piece.before, after: block.recipe.code })), edits, clips },
     })
   }
@@ -1031,7 +1032,7 @@ export class Coauthor {
     if (!proposal || this.fits(proposal.task, proposal.drafts, proposal.edits)) return
     this.running?.abort()
     this.close(null)
-    this.say({ from: 'error', text: `草稿已失效：${proposal.task.title} 的速度、长度或内容已更改` })
+    this.say({ from: 'error', text: t('草稿已失效：{0} 的速度、长度或内容已更改', proposal.task.title) })
   }
 
   private fits({ pieces: all, isSong }: Task, drafts: Draft[], edits: Edit[]) {

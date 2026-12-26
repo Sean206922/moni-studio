@@ -4,6 +4,7 @@ import { FREE_KEY, wantsFree } from './keys'
 import type { MenuState } from './Menu'
 import type { Range } from './player'
 import type { Session, SessionState } from './session'
+import { t } from '../shared/text'
 
 const EDGE = 6
 const LABEL = 30
@@ -17,16 +18,16 @@ export function Ruler({ session, state, bars, onMenu }: { session: Session; stat
   const openMenu = (e: MouseEvent<HTMLElement>) => {
     e.preventDefault()
     const bar = 1 + snap(barsAt(e, zoom), session.grid)
-    const length = `${Number(state.loop.bars.toFixed(2))} 小节`
+    const length = t('{0} 小节', Number(state.loop.bars.toFixed(2)))
     onMenu({
       x: e.clientX,
       y: e.clientY,
       groups: [
-        [{ label: '添加标记', run: () => session.addMarker(bar) }],
+        [{ label: t('添加标记'), run: () => session.addMarker(bar) }],
         [
-          { label: `复制循环区域（${length}）`, run: () => session.duplicateTime() },
-          { label: `删除循环区域（${length}）`, run: () => session.deleteTime() },
-          { label: `插入空白（${length}）`, run: () => session.insertTime() },
+          { label: t('复制循环区域（{0}）', length), run: () => session.duplicateTime() },
+          { label: t('删除循环区域（{0}）', length), run: () => session.deleteTime() },
+          { label: t('插入空白（{0}）', length), run: () => session.insertTime() },
         ],
       ],
     })
@@ -37,7 +38,7 @@ export function Ruler({ session, state, bars, onMenu }: { session: Session; stat
       <LoopStrip session={session} state={state} />
       <div
         className="ruler"
-        data-hint={`移动播放头　${FREE_KEY} 忽略网格`}
+        data-hint={t('移动播放头　{0} 忽略网格', FREE_KEY)}
         onPointerDown={(e) => {
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -68,7 +69,7 @@ function MarkerStrip({ session, state, onMenu }: { session: Session; state: Sess
   return (
     <div
       className="marker-strip"
-      data-hint="双击 添加标记"
+      data-hint={t('双击 添加标记')}
       onDoubleClick={(e) => e.target === e.currentTarget && session.addMarker(1 + snap(barsAt(e, zoom), session.grid))}
     >
       {markers.map(({ id, bar, name }, i) => {
@@ -79,7 +80,7 @@ function MarkerStrip({ session, state, onMenu }: { session: Session; state: Sess
             <input
               key={id}
               className="marker-name"
-              aria-label="标记名称"
+              aria-label={t('标记名称')}
               defaultValue={name}
               autoFocus
               maxLength={40}
@@ -102,7 +103,7 @@ function MarkerStrip({ session, state, onMenu }: { session: Session; state: Sess
             key={id}
             className="marker"
             style={style}
-            data-hint={`${name}　点击跳转　双击重命名　, 和 . 上一个和下一个`}
+            data-hint={t('{0}　点击跳转　双击重命名　, 和 . 上一个和下一个', name)}
             onPointerDown={(e) => {
               if (e.button !== 0) return
               e.currentTarget.setPointerCapture(e.pointerId)
@@ -125,9 +126,9 @@ function MarkerStrip({ session, state, onMenu }: { session: Session; state: Sess
                 y: e.clientY,
                 groups: [
                   [
-                    { label: '循环这一段', disabled: !sectionAt(song, id), run: () => session.loopSection(id) },
-                    { label: '重命名', run: () => setNaming(id) },
-                    { label: '删除标记', run: () => session.changeMarker(id, null) },
+                    { label: t('循环这一段'), disabled: !sectionAt(song, id), run: () => session.loopSection(id) },
+                    { label: t('重命名'), run: () => setNaming(id) },
+                    { label: t('删除标记'), run: () => session.changeMarker(id, null) },
                   ],
                 ],
               })
@@ -173,7 +174,7 @@ function LoopStrip({ session, state }: { session: Session; state: SessionState }
   return (
     <div
       className="loop-strip"
-      data-hint="循环区域　拖动设定，点击开关"
+      data-hint={t('循环区域　拖动设定，点击开关')}
       onPointerDown={grab}
       onPointerMove={(e) => {
         if (!drag.current) return

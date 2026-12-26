@@ -9,6 +9,7 @@ import { NameField } from './NameField'
 import type { Session } from './session'
 import { Fader, Slider } from './Slider'
 import { NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
+import { t } from '../shared/text'
 
 interface Props {
   session: Session
@@ -30,16 +31,16 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
       y: e.clientY,
       groups: [
         [
-          { label: '选择全部片段', disabled: track.clips.length === 0, run: () => session.pickAll({ track: index }) },
-          { label: '轨道效果', run: () => session.showEffects(index) },
-          { label: '重命名', run: () => name.select() },
+          { label: t('选择全部片段'), disabled: track.clips.length === 0, run: () => session.pickAll({ track: index }) },
+          { label: t('轨道效果'), run: () => session.showEffects(index) },
+          { label: t('重命名'), run: () => name.select() },
         ],
-        Array.from({ length: HUES }, (_, i) => ({ label: `颜色 ${i + 1}`, swatch: `hue-${i}`, run: () => session.changeTrack(index, { color: i }) })),
+        Array.from({ length: HUES }, (_, i) => ({ label: t('颜色 {0}', i + 1), swatch: `hue-${i}`, run: () => session.changeTrack(index, { color: i }) })),
         [
-          { label: '上移', disabled: index === 0, run: () => session.moveTrack(index, index - 1) },
-          { label: '下移', disabled: index === song.tracks.length - 1, run: () => session.moveTrack(index, index + 1) },
-          { label: '复制轨道', run: () => session.duplicateTrack(index) },
-          { label: '删除轨道', run: () => session.removeTrack(index) },
+          { label: t('上移'), disabled: index === 0, run: () => session.moveTrack(index, index - 1) },
+          { label: t('下移'), disabled: index === song.tracks.length - 1, run: () => session.moveTrack(index, index + 1) },
+          { label: t('复制轨道'), run: () => session.duplicateTrack(index) },
+          { label: t('删除轨道'), run: () => session.removeTrack(index) },
         ],
       ],
     })
@@ -47,7 +48,7 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
   return (
     <div
       className="head"
-      data-hint="单击 选择轨道　拖动 调整顺序　右键 更多"
+      data-hint={t('单击 选择轨道　拖动 调整顺序　右键 更多')}
       onPointerDown={(e) => {
         // A click selects the track, a drag moves it. Its buttons and faders leave the selection alone.
         if (e.button === 0 && !(e.target as Element).closest('input, button, select')) onGrab(e)
@@ -57,15 +58,15 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
       <div className="head-top">
         <NameField
           name={track.name}
-          label="轨道名称"
-          hint="轨道名称　右键 更多"
+          label={t('轨道名称')}
+          hint={t('轨道名称　右键 更多')}
           onRename={(name) => session.changeTrack(index, { name })}
         />
         <button
           className="toggle mute"
           aria-pressed={track.mute}
-          aria-label={`${track.name}：静音`}
-          data-hint="静音　M"
+          aria-label={t('{0}：静音', track.name)}
+          data-hint={t('静音　M')}
           onClick={() => session.changeTrack(index, { mute: !track.mute })}
         >
           M
@@ -73,8 +74,8 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
         <button
           className="toggle solo"
           aria-pressed={track.solo}
-          aria-label={`${track.name}：独奏`}
-          data-hint={`独奏　S　${MOD} 点击 只独奏这条`}
+          aria-label={t('{0}：独奏', track.name)}
+          data-hint={t('独奏　S　{0} 点击 只独奏这条', MOD)}
           onClick={(e) => (e.ctrlKey || e.metaKey ? session.soloOnly(index) : session.changeTrack(index, { solo: !track.solo }))}
         >
           S
@@ -82,8 +83,8 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
         <button
           className={track.fx && track.fx !== NO_EFFECTS ? 'toggle fx used' : 'toggle fx'}
           aria-pressed={isOpen}
-          aria-label={`${track.name}：轨道效果`}
-          data-hint="轨道效果"
+          aria-label={t('{0}：轨道效果', track.name)}
+          data-hint={t('轨道效果')}
           onClick={() => session.showEffects(index, !isOpen)}
         >
           FX
@@ -94,8 +95,8 @@ export function TrackHead({ session, song, index, onMenu, onGrab }: Props) {
         <RidePicker session={session} id={track.id} rides={TRACK_RIDES} automation={track.automation} />
       ) : (
       <Slider
-        label="声像"
-        hint="声像　双击复位"
+        label={t('声像')}
+        hint={t('声像　双击复位')}
         min={-1}
         value={track.pan}
         readout={inSides(track.pan)}
@@ -116,13 +117,13 @@ export function MasterHead({ session, song }: { session: Session; song: Song }) 
   return (
     <div className="head">
       <div className="head-top">
-        <strong>主输出</strong>
+        <strong>{t('主输出')}</strong>
         <Peak session={session} />
         <button
           className={fx && fx !== NO_MASTER_EFFECTS ? 'toggle fx used' : 'toggle fx'}
           aria-pressed={isOpen}
-          aria-label="主输出：效果"
-          data-hint="主输出效果　均衡、压缩、限制器"
+          aria-label={t('主输出：效果')}
+          data-hint={t('主输出效果　均衡、压缩、限制器')}
           onClick={() => session.showMasterEffects(!isOpen)}
         >
           FX
@@ -138,8 +139,8 @@ export function MasterHead({ session, song }: { session: Session; song: Song }) 
 /** What the lane beside it shows. A dot marks what has points. */
 function RidePicker({ session, id, rides, automation }: { session: Session; id: string; rides: Ride[]; automation?: Automation }) {
   return (
-    <label className="ride-picker" data-hint="自动化参数">
-      自动化
+    <label className="ride-picker" data-hint={t('自动化参数')}>
+      {t('自动化')}
       <select value={session.state.rides[id] ?? 'volume'} onChange={(e) => session.showRide(id, e.target.value as Ride)}>
         {rides.map((ride) => (
           <option key={ride} value={ride}>

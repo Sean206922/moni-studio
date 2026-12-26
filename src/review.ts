@@ -2,6 +2,7 @@ import type { Edit, Piece } from '../shared/chat'
 import { blockSrc, songBars, type Song } from '../shared/song'
 import { markersOf } from './arrange'
 import type { Range } from './player'
+import { t } from '../shared/text'
 
 /** Drafts in the order of the song: people hear a part of it, not a file. */
 
@@ -53,7 +54,7 @@ export function sectionsOf(song: Song, changes: Changes): Section[] {
   })
 }
 
-const barsTitle = (startBar: number, bars: number) => (bars === 1 ? `第 ${startBar} 小节` : `第 ${startBar}–${startBar + bars - 1} 小节`)
+const barsTitle = (startBar: number, bars: number) => (bars === 1 ? t('第 {0} 小节', startBar) : t('第 {0}–{1} 小节', startBar, startBar + bars - 1))
 
 function betweenMarkers(song: Song, markers: { bar: number; name: string }[]) {
   const end = Math.ceil(songBars(song)) + 1

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from '../shared/text'
 
 /** Asks for the name of the song. Stays open with the reason if the name cannot be used. */
 export function NameDialog({ title, name, action, onDone, onClose }: { title: string; name: string; action: string; onDone: (name: string) => Promise<void>; onClose: () => void }) {
@@ -28,11 +29,11 @@ export function NameDialog({ title, name, action, onDone, onClose }: { title: st
         }}
       >
         <h2>{title}</h2>
-        <input name="name" aria-label="歌曲名称" defaultValue={name} maxLength={64} autoComplete="off" />
+        <input name="name" aria-label={t('歌曲名称')} defaultValue={name} maxLength={64} autoComplete="off" />
         {error && <p role="alert">{error}</p>}
         <div className="dialog-buttons">
           <button type="button" className="plain" onClick={() => box.current!.close()}>
-            取消
+            {t('取消')}
           </button>
           <button className="apply" disabled={isBusy}>
             {action}

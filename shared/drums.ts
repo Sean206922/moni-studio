@@ -1,3 +1,4 @@
+import { t } from './text'
 /**
  * The drum kit. Every sound is calculated here, so there are no recordings of others in it
  * and it needs no download. The names are the usual ones in Strudel.
@@ -116,20 +117,20 @@ const tambourine = () => {
 }
 
 export const DRUMS: Drum[] = [
-  { name: 'bd', label: '底鼓', midi: 36, variants: [kick(190, 50, 0.07, 0.4, 0.5, 1.6), kick(120, 42, 0.12, 1.1, 0.1, 1.2), kick(260, 58, 0.05, 0.26, 0.9, 3)] },
-  { name: 'sd', label: '军鼓', midi: 38, variants: [snare(185, 0.22, 0.9), snare(160, 0.32, 0.6), snare(240, 0.14, 1.2)] },
-  { name: 'rim', label: '边击', midi: 37, variants: [() => draw(0.05, (t) => (Math.sin(2 * Math.PI * 1720 * t) + Math.sin(2 * Math.PI * 520 * t)) * fall(t, 0.035), 0.7)] },
-  { name: 'cp', label: '拍手', midi: 39, variants: [clap(0.2), clap(0.42)] },
-  { name: 'hh', label: '闭镲', midi: 42, variants: [hat(0.06, 7000), hat(0.035, 8500), hat(0.11, 6000)] },
-  { name: 'oh', label: '开镲', midi: 46, variants: [hat(0.4, 7000), hat(0.75, 6000)] },
-  { name: 'cr', label: '碎音镲', midi: 49, variants: [cymbal(1.8, 0.7, 0)] },
-  { name: 'rd', label: '叮叮镲', midi: 51, variants: [cymbal(1.1, 0.35, 0.25)] },
-  { name: 'ht', label: '高嗵', midi: 50, variants: [tom(196)] },
-  { name: 'mt', label: '中嗵', midi: 47, variants: [tom(142)] },
-  { name: 'lt', label: '低嗵', midi: 45, variants: [tom(98)] },
-  { name: 'sh', label: '沙锤', midi: 70, variants: [shaker] },
-  { name: 'cb', label: '牛铃', midi: 56, variants: [cowbell] },
-  { name: 'tb', label: '铃鼓', midi: 54, variants: [tambourine] },
+  { name: 'bd', label: t('底鼓'), midi: 36, variants: [kick(190, 50, 0.07, 0.4, 0.5, 1.6), kick(120, 42, 0.12, 1.1, 0.1, 1.2), kick(260, 58, 0.05, 0.26, 0.9, 3)] },
+  { name: 'sd', label: t('军鼓'), midi: 38, variants: [snare(185, 0.22, 0.9), snare(160, 0.32, 0.6), snare(240, 0.14, 1.2)] },
+  { name: 'rim', label: t('边击'), midi: 37, variants: [() => draw(0.05, (t) => (Math.sin(2 * Math.PI * 1720 * t) + Math.sin(2 * Math.PI * 520 * t)) * fall(t, 0.035), 0.7)] },
+  { name: 'cp', label: t('拍手'), midi: 39, variants: [clap(0.2), clap(0.42)] },
+  { name: 'hh', label: t('闭镲'), midi: 42, variants: [hat(0.06, 7000), hat(0.035, 8500), hat(0.11, 6000)] },
+  { name: 'oh', label: t('开镲'), midi: 46, variants: [hat(0.4, 7000), hat(0.75, 6000)] },
+  { name: 'cr', label: t('碎音镲'), midi: 49, variants: [cymbal(1.8, 0.7, 0)] },
+  { name: 'rd', label: t('叮叮镲'), midi: 51, variants: [cymbal(1.1, 0.35, 0.25)] },
+  { name: 'ht', label: t('高嗵'), midi: 50, variants: [tom(196)] },
+  { name: 'mt', label: t('中嗵'), midi: 47, variants: [tom(142)] },
+  { name: 'lt', label: t('低嗵'), midi: 45, variants: [tom(98)] },
+  { name: 'sh', label: t('沙锤'), midi: 70, variants: [shaker] },
+  { name: 'cb', label: t('牛铃'), midi: 56, variants: [cowbell] },
+  { name: 'tb', label: t('铃鼓'), midi: 54, variants: [tambourine] },
 ]
 
 /** The sounds of the engine that are made from code and not from a recording. */

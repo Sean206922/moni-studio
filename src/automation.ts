@@ -3,13 +3,14 @@ import { KNOBS, placeOf, valueAt as knobAt, type KnobName } from './knobs'
 import { faderOf, gainAt, inDb, inSides } from './level'
 import type { Range } from './player'
 import type { Effects } from './effects'
+import { t } from '../shared/text'
 
 /** What can move while the song plays: the fader, the pan, and the knobs that turn without a click. */
 export type Ride = 'volume' | 'pan' | KnobName
 export const TRACK_RIDES: Ride[] = ['volume', 'pan', 'lpf', 'lpq', 'hpf', 'low', 'mid', 'high', 'room', 'delay', 'delayfeedback']
 export const MASTER_RIDES: Ride[] = ['volume', 'lpf', 'lpq', 'hpf', 'low', 'mid', 'high']
 
-export const labelOf = (ride: Ride) => (ride === 'volume' ? '音量' : ride === 'pan' ? '声像' : KNOBS[ride].label)
+export const labelOf = (ride: Ride) => (ride === 'volume' ? t('音量') : ride === 'pan' ? t('声像') : KNOBS[ride].label)
 export const showValue = (ride: Ride, value: number) => (ride === 'volume' ? `${inDb(value)} dB` : ride === 'pan' ? inSides(value) : KNOBS[ride].show(value))
 
 /** From 0 at the bottom to 1 at the top, spread as on the fader or the knob. Lines are straight on this scale. */

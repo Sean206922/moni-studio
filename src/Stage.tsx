@@ -9,6 +9,7 @@ import { midiOf } from './notes'
 import type { Session, SessionState } from './session'
 import { lanesAt, linesOf, litSpans, placeIn, type Lane } from './sounding'
 import { columnsFor, evenSizes, keepSizes, MAX_COLUMNS, rowLengths, shared, sizesOf, type Sizes } from './stageLayout'
+import { t } from '../shared/text'
 
 /** What the notes and waveforms cover, before and after now. All tracks share it, so the present is one line down the page. */
 const [PAST, NEXT] = [1, 3]
@@ -89,21 +90,21 @@ export function Stage({ session, state }: { session: Session; state: SessionStat
   )
   let first = 0
   return (
-    <main ref={main} className={`stage ${isTiles && !isOneLarge ? 'tiles' : 'rows'}`} aria-label="现场" style={{ '--letters': `${panels.stageLetters}px` } as CSSProperties}>
+    <main ref={main} className={`stage ${isTiles && !isOneLarge ? 'tiles' : 'rows'}`} aria-label={t('现场')} style={{ '--letters': `${panels.stageLetters}px` } as CSSProperties}>
       <div className="stage-bar">
-        <div className="ab" role="group" aria-label="排列">
-          <button aria-pressed={isTiles} data-hint="方格　V" onClick={() => session.setPanels({ stageView: 'tiles' })}>
-            方格
+        <div className="ab" role="group" aria-label={t('排列')}>
+          <button aria-pressed={isTiles} data-hint={t('方格　V')} onClick={() => session.setPanels({ stageView: 'tiles' })}>
+            {t('方格')}
           </button>
-          <button aria-pressed={!isTiles} data-hint="横排　V" onClick={() => session.setPanels({ stageView: 'rows' })}>
-            横排
+          <button aria-pressed={!isTiles} data-hint={t('横排　V')} onClick={() => session.setPanels({ stageView: 'rows' })}>
+            {t('横排')}
           </button>
         </div>
         {isTiles && (
           <label>
-            列数
+            {t('列数')}
             <select value={panels.stageColumns} onChange={(e) => session.setPanels({ stageColumns: Number(e.target.value) })}>
-              <option value={0}>自动</option>
+              <option value={0}>{t('自动')}</option>
               {Array.from({ length: MAX_COLUMNS }, (_, i) => (
                 <option key={i} value={i + 1}>
                   {i + 1}
@@ -112,21 +113,21 @@ export function Stage({ session, state }: { session: Session; state: SessionStat
             </select>
           </label>
         )}
-        <div className="letters" role="group" aria-label="字号" data-hint={`字号　${MOD} 滚轮`}>
-          <button className="icon" aria-label="缩小字号" disabled={panels.stageLetters <= LETTERS[0]} onClick={() => session.setPanels({ stageLetters: panels.stageLetters - 1 })}>
+        <div className="letters" role="group" aria-label={t('字号')} data-hint={t('字号　{0} 滚轮', MOD)}>
+          <button className="icon" aria-label={t('缩小字号')} disabled={panels.stageLetters <= LETTERS[0]} onClick={() => session.setPanels({ stageLetters: panels.stageLetters - 1 })}>
             <AArrowDown size={16} />
           </button>
           {panels.stageLetters}
-          <button className="icon" aria-label="放大字号" disabled={panels.stageLetters >= LETTERS[1]} onClick={() => session.setPanels({ stageLetters: panels.stageLetters + 1 })}>
+          <button className="icon" aria-label={t('放大字号')} disabled={panels.stageLetters >= LETTERS[1]} onClick={() => session.setPanels({ stageLetters: panels.stageLetters + 1 })}>
             <AArrowUp size={16} />
           </button>
         </div>
         {kept && (
-          <button className="plain" data-hint="所有轨道恢复一样大" onClick={() => resize(evenSizes(lengths))}>
-            还原大小
+          <button className="plain" data-hint={t('所有轨道恢复一样大')} onClick={() => resize(evenSizes(lengths))}>
+            {t('还原大小')}
           </button>
         )}
-        <button className="icon leave" aria-label="关闭现场" data-hint="回到时间线　L" onClick={() => session.setPanels({ stage: false })}>
+        <button className="icon leave" aria-label={t('关闭现场')} data-hint={t('回到时间线　L')} onClick={() => session.setPanels({ stage: false })}>
           <X size={16} />
         </button>
       </div>
@@ -138,11 +139,11 @@ export function Stage({ session, state }: { session: Session; state: SessionStat
               const weights = sizes.cells[row]!
               return (
                 <Fragment key={row}>
-                  {row > 0 && <Grip axis="y" label="行高" weights={sizes.rows} index={row - 1} min={56} onChange={(rows) => resize({ rows })} />}
+                  {row > 0 && <Grip axis="y" label={t('行高')} weights={sizes.rows} index={row - 1} min={56} onChange={(rows) => resize({ rows })} />}
                   <div className="voice-row" style={{ flexGrow: sizes.rows[row], minHeight: Math.max(56, usual * sizes.rows[row]!) }}>
                     {lanes.map((lane, i) => (
                       <Fragment key={lane.track.id}>
-                        {i > 0 && <Grip axis="x" label="列宽" weights={weights} index={i - 1} min={120} onChange={(cells) => resize({ cells: sizes.cells.map((old, r) => (r === row ? cells : old)) })} />}
+                        {i > 0 && <Grip axis="x" label={t('列宽')} weights={weights} index={i - 1} min={120} onChange={(cells) => resize({ cells: sizes.cells.map((old, r) => (r === row ? cells : old)) })} />}
                         {voice(lane, '', weights[i])}
                       </Fragment>
                     ))}
@@ -151,7 +152,7 @@ export function Stage({ session, state }: { session: Session; state: SessionStat
               )
             })}
       </div>
-      {song.tracks.length === 0 && <p className="nothing">没有轨道</p>}
+      {song.tracks.length === 0 && <p className="nothing">{t('没有轨道')}</p>}
     </main>
   )
 }
@@ -173,7 +174,7 @@ function Grip({ axis, label, weights, index, min, onChange }: { axis: 'x' | 'y';
       aria-label={label}
       aria-valuenow={Math.round((weights[index]! / (weights[index]! + weights[index + 1]!)) * 100)}
       tabIndex={0}
-      data-hint={`拖动 调整${label}　双击 平均`}
+      data-hint={t('拖动 调整{0}　双击 平均', label)}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId)
         from.current = { at: placeOf(e), ...measure(e.currentTarget) }
@@ -214,15 +215,15 @@ function LaneView({ lane, size, weight, split, onSplit, onLarge, session, state 
   const events = id === null ? undefined : session.notesIn(id)
   return (
     <section className={`voice ${trackHue(track, index)}${isOn && !isMuted ? '' : ' waits'}${clip && id === null ? ' sound' : ''}${size}`} aria-label={track.name} style={{ flexGrow: weight }}>
-      <button className="voice-head" aria-expanded={size === ' large'} data-hint={size === ' large' ? '单击 还原' : '单击 放大这条轨道'} onClick={onLarge}>
+      <button className="voice-head" aria-expanded={size === ' large'} data-hint={size === ' large' ? t('单击 还原') : t('单击 放大这条轨道')} onClick={onLarge}>
         <strong>{track.name}</strong>
         {clip && <small>{name(clip)}</small>}
-        {isMuted && <small>静音</small>}
+        {isMuted && <small>{t('静音')}</small>}
       </button>
       <button
         className="voice-code"
-        aria-label={clip && `在时间线上编辑 ${name(clip)}`}
-        data-hint="单击 在时间线上编辑"
+        aria-label={clip && t('在时间线上编辑 {0}', name(clip))}
+        data-hint={t('单击 在时间线上编辑')}
         disabled={!clip}
         style={split && { flexGrow: split[0] }}
         onClick={() => {
@@ -233,7 +234,7 @@ function LaneView({ lane, size, weight, split, onSplit, onLarge, session, state 
       >
         {clip && code !== null && <Lines key={code} code={code} letters={state.panels.stageLetters} events={events} isOn={isOn && !isMuted} clip={clip} session={session} />}
       </button>
-      {split && size !== ' thin' && <Grip axis="x" label="代码宽度" weights={split} index={0} min={120} onChange={onSplit} />}
+      {split && size !== ' thin' && <Grip axis="x" label={t('代码宽度')} weights={split} index={0} min={120} onChange={onSplit} />}
       <Strip track={track} weight={split?.[1]} session={session} />
     </section>
   )

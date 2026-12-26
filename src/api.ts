@@ -5,6 +5,7 @@ import type { AiReply, AiRequest, CodeReply, CodeRequest, CodeState, Needs, Prog
 import type { ChatLine } from '../shared/chat'
 import type { Song } from '../shared/song'
 import { fromFile, toFile } from './treatment'
+import { t } from '../shared/text'
 
 /** Differs from song to song. */
 let token = document.querySelector<HTMLMetaElement>('meta[name=session-token]')?.content ?? ''
@@ -42,13 +43,13 @@ async function call(method: 'GET' | 'PUT' | 'POST' | 'DELETE', route: string, bo
     res = await fetch(`/api/${route}`, { method, body, signal, headers: { 'x-session-token': token } })
   } catch {
     signal?.throwIfAborted()
-    throw new Error('本机服务已断开，改动尚未保存。运行 start.bat 后自动恢复')
+    throw new Error(t('本机服务已断开，改动尚未保存。运行 start.bat 后自动恢复'))
   }
   if (res.ok) return res
-  if (res.status === 403) throw new Error('改动未保存：服务已打开另一首歌。请刷新页面')
+  if (res.status === 403) throw new Error(t('改动未保存：服务已打开另一首歌。请刷新页面'))
   // Files can be missing, but not whole functions: then the page is newer than the service that is still running.
-  if (res.status === 404 && !route.includes('/')) throw new Error('软件已更新。请关闭 start.bat 窗口后重新运行')
-  const { error, needs } = await res.json().catch(() => ({ error: `服务出错（${res.status}），未保存` }))
+  if (res.status === 404 && !route.includes('/')) throw new Error(t('软件已更新。请关闭 start.bat 窗口后重新运行'))
+  const { error, needs } = await res.json().catch(() => ({ error: t('服务出错（{0}），未保存', res.status) }))
   throw needs ? new NotReady(error, needs) : new Error(error)
 }
 
@@ -89,14 +90,14 @@ async function ask<T>(route: string, request: object, signal: AbortSignal, onPro
   for (;;) {
     const { done, value } = await reader.read().catch((e) => {
       signal.throwIfAborted()
-      throw new Error('本机服务已断开，请求没有完成', { cause: e })
+      throw new Error(t('本机服务已断开，请求没有完成'), { cause: e })
     })
     if (done) break
     const lines = (rest + value).split('\n')
     rest = lines.pop()!
     for (const line of lines) onProgress(JSON.parse(line))
   }
-  if (!rest) throw new Error('本机服务已断开，请求没有完成')
+  if (!rest) throw new Error(t('本机服务已断开，请求没有完成'))
   const { done, error, needs } = JSON.parse(rest)
   if (done) return done
   throw needs ? new NotReady(error, needs) : new Error(error)

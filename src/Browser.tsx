@@ -8,6 +8,7 @@ import { usesOf } from './arrange'
 import { clipHue } from './hue'
 import { Menu, type MenuState } from './Menu'
 import { NO_CHAT, type Session, type SessionState } from './session'
+import { t } from '../shared/text'
 
 /** What a drag from here to the timeline carries: the source of the new clip. */
 export const SOURCE = 'application/x-song-source'
@@ -21,12 +22,12 @@ export function Browser({ session, state }: { session: Session; state: SessionSt
   const used = all.filter((src) => session.usesOf(src) > 0)
   const source = (src: string) => <Source key={src} src={src} session={session} state={state} onMenu={setMenu} />
   const groups = [
-    { label: '代码块', items: used.filter((src) => blockIdOf(src)) },
-    { label: '音频', items: used.filter((src) => audioNameOf(src)) },
-    { label: '未使用', items: all.filter((src) => !used.includes(src)) },
+    { label: t('代码块'), items: used.filter((src) => blockIdOf(src)) },
+    { label: t('音频'), items: used.filter((src) => audioNameOf(src)) },
+    { label: t('未使用'), items: all.filter((src) => !used.includes(src)) },
   ]
   return (
-    <nav className="browser" aria-label="浏览器" hidden={!panels.browser}>
+    <nav className="browser" aria-label={t('浏览器')} hidden={!panels.browser}>
       <Songs session={session} state={state} onMenu={setMenu} />
       {groups.map(({ label, items }) => items.length > 0 && <Group key={label} label={label} children={items.map(source)} />)}
       {menu && <Menu {...menu} onClose={closeMenu} />}
@@ -68,9 +69,9 @@ function Songs({ session, state, onMenu }: { session: Session; state: SessionSta
 
   return (
     <Group
-      label="歌曲"
+      label={t('歌曲')}
       action={
-        <button className="icon" aria-label="新建歌曲" data-hint="新建歌曲" onClick={() => void session.goTo(newSong)}>
+        <button className="icon" aria-label={t('新建歌曲')} data-hint={t('新建歌曲')} onClick={() => void session.goTo(newSong)}>
           <Plus size={14} />
         </button>
       }
@@ -111,8 +112,8 @@ function SongRow({ song: { id, name: title, open, place, changed, chats: stored 
       y: e.clientY,
       groups: [
         [
-          { label: '重命名', keys: 'F2', run: () => setRenaming(chat.id) },
-          { label: '删除', disabled: state.ai.step !== null && chat.id === state.ai.chat, run: () => onRemove(chat) },
+          { label: t('重命名'), keys: 'F2', run: () => setRenaming(chat.id) },
+          { label: t('删除'), disabled: state.ai.step !== null && chat.id === state.ai.chat, run: () => onRemove(chat) },
         ],
       ],
     })
@@ -120,7 +121,7 @@ function SongRow({ song: { id, name: title, open, place, changed, chats: stored 
   return (
     <>
       <div className="source song">
-        <button className="fold" aria-label={`${name} 的对话`} aria-expanded={isOpen} disabled={chats.length === 0} onClick={() => setOpen(!isOpen)}>
+        <button className="fold" aria-label={t('{0} 的对话', name)} aria-expanded={isOpen} disabled={chats.length === 0} onClick={() => setOpen(!isOpen)}>
           {chats.length > 0 && (isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />)}
         </button>
         <button className="row" aria-current={open || undefined} data-hint={place ?? name} onClick={() => (open ? setOpen(!isOpen) : void session.goTo(() => openSong(id)))}>
@@ -128,7 +129,7 @@ function SongRow({ song: { id, name: title, open, place, changed, chats: stored 
           <span>{name}</span>
           <small>{place ? folderOf(place) : dayOf(changed)}</small>
         </button>
-        <button className="icon" aria-label={`在 ${name} 中新建对话`} data-hint="新对话" onClick={() => go(NO_CHAT)}>
+        <button className="icon" aria-label={t('在 {0} 中新建对话', name)} data-hint={t('新对话')} onClick={() => go(NO_CHAT)}>
           <Plus size={13} />
         </button>
       </div>
@@ -160,7 +161,7 @@ function SongRow({ song: { id, name: title, open, place, changed, chats: stored 
         )}
       {isOpen && !isLong && chats.length > FEW && (
         <button className="row chat" onClick={() => setLong(true)}>
-          {`其他 ${chats.length - FEW} 个对话`}
+          {t('其他 {0} 个对话', chats.length - FEW)}
         </button>
       )}
     </>
@@ -173,7 +174,7 @@ function ChatName({ title, onDone }: { title: string; onDone: (title: string | n
   return (
     <input
       className="name chat-name"
-      aria-label="对话名称"
+      aria-label={t('对话名称')}
       defaultValue={title}
       maxLength={64}
       autoFocus
@@ -193,12 +194,12 @@ function RemoveChat({ chat, session, onClose }: { chat: ChatInfo; session: Sessi
   const box = useRef<HTMLDialogElement>(null)
   useEffect(() => box.current!.showModal(), [])
   return (
-    <dialog ref={box} className="dialog name-dialog" aria-label="删除对话" onClose={onClose}>
-      <h2>删除对话</h2>
-      <p>{`“${chat.title}”会从硬盘删除，无法撤销。歌曲不变`}</p>
+    <dialog ref={box} className="dialog name-dialog" aria-label={t('删除对话')} onClose={onClose}>
+      <h2>{t('删除对话')}</h2>
+      <p>{t('“{0}”会从硬盘删除，无法撤销。歌曲不变', chat.title)}</p>
       <div className="dialog-buttons">
         <button className="plain" onClick={() => box.current!.close()}>
-          取消
+          {t('取消')}
         </button>
         <button
           className="apply"
@@ -207,7 +208,7 @@ function RemoveChat({ chat, session, onClose }: { chat: ChatInfo; session: Sessi
             box.current!.close()
           }}
         >
-          删除
+          {t('删除')}
         </button>
       </div>
     </dialog>
@@ -234,8 +235,8 @@ function Source({ src, session, state, onMenu }: { src: string; session: Session
       y: e.clientY,
       groups: [
         [
-          { label: '添加到时间线', keys: '双击', run: add },
-          { label: '选择片段', disabled: uses.length === 0, run: () => session.pickAll({ src }) },
+          { label: t('添加到时间线'), keys: t('双击'), run: add },
+          { label: t('选择片段'), disabled: uses.length === 0, run: () => session.pickAll({ src }) },
         ],
       ],
     })
@@ -247,7 +248,7 @@ function Source({ src, session, state, onMenu }: { src: string; session: Session
         className={first ? `row ${clipHue(first, song.tracks[track]!, track)}` : 'row unused'}
         aria-pressed={isPicked}
         draggable
-        data-hint="拖到时间线，或双击添加"
+        data-hint={t('拖到时间线，或双击添加')}
         onDragStart={(e: DragEvent) => {
           e.dataTransfer.setData(SOURCE, src)
           e.dataTransfer.effectAllowed = 'copy'
@@ -260,7 +261,7 @@ function Source({ src, session, state, onMenu }: { src: string; session: Session
         <span>{nameOf(src)}</span>
         {uses.length > 1 && <small>×{uses.length}</small>}
       </button>
-      <button className="icon listen" aria-label={`试听 ${nameOf(src)}`} aria-pressed={isHeard} data-hint={isHeard ? '停止试听' : '试听'} onClick={() => void session.listen(src)}>
+      <button className="icon listen" aria-label={t('试听 {0}', nameOf(src))} aria-pressed={isHeard} data-hint={isHeard ? t('停止试听') : t('试听')} onClick={() => void session.listen(src)}>
         {isHeard ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
       </button>
     </div>
@@ -274,7 +275,7 @@ const folderOf = (place: string) => place.split(/[\\/]/).at(-1)
 function dayOf(time: number): string {
   const [then, now] = [new Date(time), new Date()]
   const days = Math.round((now.setHours(0, 0, 0, 0) - new Date(time).setHours(0, 0, 0, 0)) / 86_400_000)
-  if (days <= 0) return '今天'
-  if (days === 1) return '昨天'
+  if (days <= 0) return t('今天')
+  if (days === 1) return t('昨天')
   return then.getFullYear() === new Date().getFullYear() ? `${then.getMonth() + 1}/${then.getDate()}` : String(then.getFullYear())
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { t } from '../shared/text'
 
 /** Small things that belong to the user account: the key, how agents reach the app, and where the rest is. */
 export const SETTINGS_DIR = path.join(homedir(), '.music-ide')
@@ -20,7 +21,7 @@ export function chosenHome(settingsDir = SETTINGS_DIR): string | undefined {
   } catch {
     // Said below.
   }
-  throw new Error(`无法读取存放位置：${path.join(settingsDir, 'places.json')}`)
+  throw new Error(t('无法读取存放位置：{0}', path.join(settingsDir, 'places.json')))
 }
 
 export const songsIn = (home: string | undefined) => (home ? path.join(home, 'songs') : path.join(homedir(), 'Music', 'music-ide'))

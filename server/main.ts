@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +6,11 @@ import { AGENT_FILE } from './agentFile'
 import { createApp } from './app'
 import { ClaudeCode } from './claudeCode'
 import { Library } from './library'
+import { openOutside } from './openOutside'
 import { chosenHome, SETTINGS_DIR, songsIn } from './places'
+import { SettingsFile } from './settings'
+import { t } from '../shared/text'
+import type { FromService, ToService } from '../shared/client'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const args = process.argv.slice(2)
@@ -17,7 +20,17 @@ const firstPort = Number(process.env.PORT ?? 4600)
 if (process.env.CLAUDECODE) for (const name of Object.keys(process.env)) if (/^ANTHROPIC_/i.test(name)) delete process.env[name]
 
 /** The window that started this, in the desktop program. */
-const client = (process as { parentPort?: { postMessage: (message: unknown) => void; on: (event: 'message', heard: () => void) => void } }).parentPort
+const client = (process as { parentPort?: { postMessage: (message: FromService) => void; on: (event: 'message', heard: (event: { data: ToService }) => void) => void } }).parentPort
+/** Who waits for the folder that the person is choosing. */
+let picked = (_folder: string | null) => {}
+const pickFolder = (from: string) =>
+  new Promise<string | null>((resolve) => {
+    picked(null)
+    picked = resolve
+    client!.postMessage({ pickFrom: from })
+  })
+const settings = new SettingsFile(SETTINGS_DIR)
+settings.speak()
 
 try {
   const library = await Library.open({
@@ -25,8 +38,9 @@ try {
     sample: path.join(root, 'demo-song'),
     songsDir: process.env.MUSIC_IDE_SONGS ?? songsIn(chosenHome()),
     settingsDir: SETTINGS_DIR,
+    settings,
   })
-  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), new Ai(), new ClaudeCode(), path.join(root, 'dist', 'server', 'mcp.js'))
+  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), new Ai(), new ClaudeCode(), { mcpFile: path.join(root, 'dist', 'server', 'mcp.js'), ...(client && { pickFolder }) })
   let port = firstPort
   server.on('error', (e: NodeJS.ErrnoException) => {
     if (e.code !== 'EADDRINUSE' || port >= firstPort + 20) throw e
@@ -34,14 +48,13 @@ try {
   })
   server.on('listening', () => {
     const url = `http://localhost:${port}/`
-    void announce(port, agentToken).catch(() => console.error('外部 Agent 无法连接：没有写入 agent.json'))
-    console.log(`工程：${library.current.dir}\n打开：${url}\n关掉这个窗口就会停止。`)
-    if (!args.includes('--no-open')) openBrowser(url)
+    void announce(port, agentToken).catch(() => console.error(t('外部 Agent 无法连接：没有写入 agent.json')))
+    console.log(t('工程：{0}\n打开：{1}\n关掉这个窗口就会停止。', library.current.dir, url))
+    if (!args.includes('--no-open')) openOutside(url)
     client?.postMessage({ url })
   })
   server.listen(port, '127.0.0.1')
-  // It only ever says that it is time to stop.
-  client?.on('message', () => void library.settled().then(() => process.exit()))
+  client?.on('message', ({ data }) => (data === 'stop' ? void library.settled().then(() => process.exit()) : picked(data.folder)))
 } catch (e) {
   console.error((e as Error).message)
   process.exitCode = 1
@@ -51,14 +64,4 @@ try {
 async function announce(port: number, token: string) {
   await mkdir(path.dirname(AGENT_FILE), { recursive: true, mode: 0o700 })
   await writeFile(AGENT_FILE, JSON.stringify({ port, token }), { mode: 0o600 })
-}
-
-function openBrowser(url: string) {
-  const [command, ...rest] =
-    process.platform === 'win32'
-      ? ['cmd', '/c', 'start', '', url]
-      : [process.platform === 'darwin' ? 'open' : 'xdg-open', url]
-  spawn(command!, rest, { stdio: 'ignore', detached: true })
-    .on('error', () => {})
-    .unref()
 }

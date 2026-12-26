@@ -14,6 +14,7 @@ import type { Session, SessionState } from './session'
 import { Stage } from './Stage'
 import { StatusBar } from './StatusBar'
 import { Timeline } from './Timeline'
+import { t } from '../shared/text'
 
 export function App({ session }: { session: Session }) {
   const state = useSyncExternalStore(session.subscribe, session.getState)
@@ -53,7 +54,7 @@ export function App({ session }: { session: Session }) {
       {message && (
         <div className={message.bad ? 'message bad' : 'message'} role="alert">
           {message.text}
-          <button className="icon" aria-label="关闭提示" onClick={() => session.dismissMessage()}>
+          <button className="icon" aria-label={t('关闭提示')} onClick={() => session.dismissMessage()}>
             <X size={16} />
           </button>
         </div>
@@ -141,42 +142,42 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
       <div className="views start">
         <button
           className="icon"
-          aria-label="浏览器"
+          aria-label={t('浏览器')}
           aria-pressed={panels.browser}
-          data-hint={`浏览器　${MOD} B`}
+          data-hint={t('浏览器　{0} B', MOD)}
           onClick={() => session.showPanel('browser', !panels.browser)}
         >
           <PanelLeft size={16} />
         </button>
         <MenuBar session={session} state={state} onDialog={setDialog} onNew={() => void session.goTo(newSong)} />
-        <button className="icon" aria-label="撤销" data-hint={`撤销　${MOD} Z`} disabled={!session.canUndo} onClick={() => session.undo()}>
+        <button className="icon" aria-label={t('撤销')} data-hint={t('撤销　{0} Z', MOD)} disabled={!session.canUndo} onClick={() => session.undo()}>
           <Undo2 size={16} />
         </button>
-        <button className="icon" aria-label="重做" data-hint={`重做　${MOD} Y`} disabled={!session.canRedo} onClick={() => session.redo()}>
+        <button className="icon" aria-label={t('重做')} data-hint={t('重做　{0} Y', MOD)} disabled={!session.canRedo} onClick={() => session.redo()}>
           <Redo2 size={16} />
         </button>
-        <h1 data-hint={state.canRename ? '双击重命名' : state.name} onDoubleClick={() => setDialog(state.canRename ? 'rename' : 'copy')}>
+        <h1 data-hint={state.canRename ? t('双击重命名') : state.name} onDoubleClick={() => setDialog(state.canRename ? 'rename' : 'copy')}>
           {state.name}
         </h1>
       </div>
-      <div className="transport" role="group" aria-label="走带">
-        <button className="icon" aria-label="回到开头" data-hint="回到开头　Home" onClick={() => session.seekBar(1)}>
+      <div className="transport" role="group" aria-label={t('走带')}>
+        <button className="icon" aria-label={t('回到开头')} data-hint={t('回到开头　Home')} onClick={() => session.seekBar(1)}>
           <SkipBack size={16} fill="currentColor" />
         </button>
         <button
           className="icon play"
-          aria-label={playing ? '暂停' : '播放'}
+          aria-label={playing ? t('暂停') : t('播放')}
           aria-pressed={playing}
-          data-hint={`${playing ? '暂停' : '播放'}　空格`}
+          data-hint={t('{0}　空格', playing ? t('暂停') : t('播放'))}
           onClick={() => session.toggle()}
         >
           {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
         </button>
         <button
           className="icon record"
-          aria-label="录音"
+          aria-label={t('录音')}
           aria-pressed={recording !== null}
-          data-hint={recording ? '停止录音　F9' : '录音到当前轨道　F9　右键 录音设置'}
+          data-hint={recording ? t('停止录音　F9') : t('录音到当前轨道　F9　右键 录音设置')}
           onContextMenu={(e) => {
             e.preventDefault()
             if (!recording) setDialog('record')
@@ -187,18 +188,18 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         </button>
         <button
           className="icon loop"
-          aria-label="循环"
+          aria-label={t('循环')}
           aria-pressed={loop.on}
-          data-hint="循环　C"
+          data-hint={t('循环　C')}
           onClick={() => session.setLoop({ on: !loop.on })}
         >
           <Repeat size={16} />
         </button>
         <button
           className="icon metronome"
-          aria-label="节拍器"
+          aria-label={t('节拍器')}
           aria-pressed={panels.metronome}
-          data-hint={`节拍器　${MOD} M`}
+          data-hint={t('节拍器　{0} M', MOD)}
           onClick={() => session.setMetronome(!panels.metronome)}
         >
           <Metronome size={16} />
@@ -206,20 +207,20 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
         <div className="display">
           <Position session={session} />
           <Tempo key={`${song.bpm} ${tapped}`} bpm={tapped ?? song.bpm} onChange={(bpm) => session.setTempo(bpm)} />
-          <button className="tap" aria-label="打拍测速" data-hint="打拍测速　连按三次以上" onClick={() => session.tap()}>
+          <button className="tap" aria-label={t('打拍测速')} data-hint={t('打拍测速　连按三次以上')} onClick={() => session.tap()}>
             TAP
           </button>
         </div>
       </div>
       <div className="views">
-        <button className="icon" aria-label="现场" aria-pressed={panels.stage} data-hint="现场　看正在响的代码　L" onClick={() => session.setPanels({ stage: !panels.stage })}>
+        <button className="icon" aria-label={t('现场')} aria-pressed={panels.stage} data-hint={t('现场　看正在响的代码　L')} onClick={() => session.setPanels({ stage: !panels.stage })}>
           <AudioLines size={16} />
         </button>
         <button
           className="icon"
-          aria-label="编辑器"
+          aria-label={t('编辑器')}
           aria-pressed={session.isEditorOpen}
-          data-hint="编辑器　E"
+          data-hint={t('编辑器　E')}
           onClick={() => session.showPanel('editor', !session.isEditorOpen)}
         >
           <PanelBottom size={16} />
@@ -236,18 +237,18 @@ function TopBar({ session, state }: { session: Session; state: SessionState }) {
       </div>
       {dialog === 'record' && <RecordDialog session={session} state={state} onClose={close} />}
       {dialog === 'export' && <ExportDialog session={session} state={state} onClose={close} />}
-      {dialog === 'rename' && <NameDialog title="重命名" name={state.name} action="重命名" onDone={(name) => session.rename(name)} onClose={close} />}
-      {dialog === 'copy' && <NameDialog title="另存为" name={state.name} action="保存" onDone={(name) => session.saveAs(name)} onClose={close} />}
+      {dialog === 'rename' && <NameDialog title={t('重命名')} name={state.name} action={t('重命名')} onDone={(name) => session.rename(name)} onClose={close} />}
+      {dialog === 'copy' && <NameDialog title={t('另存为')} name={state.name} action={t('保存')} onDone={(name) => session.saveAs(name)} onClose={close} />}
     </header>
   )
 }
 
 function Tempo({ bpm, onChange }: { bpm: number; onChange: (bpm: number) => void }) {
   return (
-    <label className="tempo" data-hint="速度　20 到 400 BPM。未跟随速度的音频保持原速">
+    <label className="tempo" data-hint={t('速度　20 到 400 BPM。未跟随速度的音频保持原速')}>
       <input
         type="number"
-        aria-label="速度"
+        aria-label={t('速度')}
         min={20}
         max={400}
         defaultValue={bpm}
@@ -284,8 +285,8 @@ function Position({ session }: { session: Session }) {
   }, [session])
   return (
     <>
-      <output ref={bars} className="position" aria-label="位置" data-hint="位置　小节.拍.十六分音符" />
-      <small ref={time} className="time" data-hint="位置　分:秒" />
+      <output ref={bars} className="position" aria-label={t('位置')} data-hint={t('位置　小节.拍.十六分音符')} />
+      <small ref={time} className="time" data-hint={t('位置　分:秒')} />
     </>
   )
 }

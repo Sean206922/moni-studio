@@ -5,7 +5,10 @@ import path from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { AGENT_FILE } from '../server/agentFile'
-import { chosenHome } from '../server/places'
+import { chosenHome, SETTINGS_DIR } from '../server/places'
+import { SettingsFile } from '../server/settings'
+import type { FromService, ToService } from '../shared/client'
+import { t } from '../shared/text'
 
 /** The program as a window of its own. The same service and the same pages as in the browser, so there is one kind of song. */
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -51,6 +54,7 @@ function keepDataWithSongs() {
 
 async function start() {
   nativeTheme.themeSource = 'dark'
+  speak()
   // The page has its own menus and keys. Those of Electron would take Ctrl+R, Ctrl+M and Ctrl+W away from it.
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
   if ((await isOpenInBrowser()) && !goesOnAnyway()) return app.quit()
@@ -59,7 +63,7 @@ async function start() {
     guard(new URL(url).origin)
     open(url)
   } catch (e) {
-    dialog.showErrorBox('music-ide 没有启动', (e as Error).message)
+    dialog.showErrorBox(t('music-ide 没有启动'), (e as Error).message)
     app.quit()
   }
 }
@@ -67,25 +71,38 @@ async function start() {
 /** Resolves with the address of the page. */
 function startService(port: number) {
   return new Promise<string>((resolve, reject) => {
-    const child = utilityProcess.fork(path.join(here, 'main.js'), ['--no-open'], { stdio: 'pipe', serviceName: 'music-ide', env: { ...process.env, PORT: String(port) } })
+    const child = utilityProcess.fork(path.join(here, 'main.js'), ['--no-open'], { stdio: 'pipe', serviceName: 'music-ide', env: { ...process.env, PORT: String(port), MUSIC_IDE_LOCALE: locale() } })
     let problems = ''
     child.stderr?.on('data', (text) => (problems = `${problems}${text}`.slice(-2000)))
     child.stdout?.resume()
     let started = 0
-    child.on('message', ({ url }: { url: string }) => {
+    child.on('message', (message: FromService) => {
+      if ('pickFrom' in message) return void pickFolder(message.pickFrom).then((folder) => child.postMessage({ folder } satisfies ToService))
       started = Date.now()
-      resolve(url)
+      resolve(message.url)
     })
     child.on('exit', () => {
       service = null
-      if (!started) return reject(new Error(problems.trim() || '本地服务没有启动'))
+      if (!started) return reject(new Error(problems.trim() || t('本地服务没有启动')))
       if (isQuitting) return
+      speak()
       // The page goes on trying to save, and its token is still good after a restart.
       if (Date.now() - started > 10_000) void startService(Number(new URL(window!.webContents.getURL()).port)).catch(() => {})
-      else dialog.showErrorBox('music-ide 的本地服务停止了', `${problems.trim()}\n\n请重新打开软件。`)
+      else dialog.showErrorBox(t('music-ide 的本地服务停止了'), t('{0}\n\n请重新打开软件。', problems.trim()))
     })
     service = child
   })
+}
+
+/** The languages that the person has set in the system, best first. */
+const locale = () => app.getPreferredSystemLanguages()[0] ?? app.getLocale()
+
+/** The person can change the language at any time, so this looks before every message. */
+const speak = () => new SettingsFile(SETTINGS_DIR).speak(locale())
+
+async function pickFolder(from: string) {
+  const { canceled, filePaths } = await dialog.showOpenDialog(window!, { defaultPath: from, properties: ['openDirectory', 'createDirectory'] })
+  return canceled ? null : (filePaths[0] ?? null)
 }
 
 /** The service finishes what it is writing first. */
@@ -93,7 +110,7 @@ async function stopService() {
   isQuitting = true
   const child = service!
   const gone = new Promise<void>((done) => child.once('exit', () => done()))
-  child.postMessage('stop')
+  child.postMessage('stop' satisfies ToService)
   await Promise.race([gone, setTimeout(SAVE_TIME)])
   child.kill()
   service = null
@@ -155,7 +172,8 @@ function waitForSaving(own: BrowserWindow) {
     since ||= Date.now()
     if (Date.now() - since < SAVE_TIME) return void setTimeout(200).then(() => !own.isDestroyed() && own.close())
     since = 0
-    const answer = dialog.showMessageBoxSync(own, { type: 'warning', message: '还有没完成的内容', detail: '可能是没保存的修改、没应用的代码、正在录的音，或正在工作的 Agent。现在关闭会丢失它们。', buttons: ['取消', '仍然关闭'], defaultId: 0, cancelId: 0, noLink: true })
+    speak()
+    const answer = dialog.showMessageBoxSync(own, { type: 'warning', message: t('还有没完成的内容'), detail: t('可能是没保存的修改、没应用的代码、正在录的音，或正在工作的 Agent。现在关闭会丢失它们。'), buttons: [t('取消'), t('仍然关闭')], defaultId: 0, cancelId: 0, noLink: true })
     if (answer === 1) e.preventDefault()
     else isQuitting = false
   })
@@ -173,7 +191,8 @@ function comeBack(own: BrowserWindow) {
     }
     const isAgain = Date.now() - last < 30_000
     last = Date.now()
-    if (isAgain && dialog.showMessageBoxSync(own, { type: 'error', message: '页面又停止了', detail: '歌曲已保存。', buttons: ['重新打开', '退出'], defaultId: 0, cancelId: 1, noLink: true }) === 1) return own.destroy()
+    speak()
+    if (isAgain && dialog.showMessageBoxSync(own, { type: 'error', message: t('页面又停止了'), detail: t('歌曲已保存。'), buttons: [t('重新打开'), t('退出')], defaultId: 0, cancelId: 1, noLink: true }) === 1) return own.destroy()
     own.webContents.reload()
   })
 }
@@ -190,7 +209,7 @@ async function isOpenInBrowser() {
 }
 
 function goesOnAnyway() {
-  return dialog.showMessageBoxSync({ type: 'warning', message: '浏览器版还在运行', detail: '两边同时打开同一首歌，后保存的会覆盖先保存的。请先关掉浏览器版。', buttons: ['退出', '仍然打开'], defaultId: 0, cancelId: 0, noLink: true }) === 1
+  return dialog.showMessageBoxSync({ type: 'warning', message: t('浏览器版还在运行'), detail: t('两边同时打开同一首歌，后保存的会覆盖先保存的。请先关掉浏览器版。'), buttons: [t('退出'), t('仍然打开')], defaultId: 0, cancelId: 0, noLink: true }) === 1
 }
 
 const windowFile = () => path.join(app.getPath('userData'), 'window.json')

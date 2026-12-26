@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import electron from 'electron'
@@ -8,6 +8,8 @@ import { _electron } from 'playwright-core'
 /** The program in its own window: opens, saves before it closes, and opens the same song again. `APP` tests a packaged one. */
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-desktop-'))
 const { CLAUDECODE: _, MUSIC_IDE_SONGS: __, ...env } = process.env
+await mkdir(path.join(home, '.music-ide'))
+await writeFile(path.join(home, '.music-ide', 'settings.json'), '{"language":"zh","isWelcomed":true}')
 const options = {
   executablePath: process.env.APP ?? electron,
   args: [...(process.env.APP ? [] : [path.join(import.meta.dirname, '..')]), ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--user-data-dir=${path.join(home, 'data')}`],

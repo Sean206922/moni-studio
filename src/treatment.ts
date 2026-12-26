@@ -4,6 +4,7 @@ import { followTempo, reverseClips, changeClips, withFades } from './arrange'
 import { MASTER_RIDES, TRACK_RIDES, type Ride } from './automation'
 import { callsOn, KNOBS, knobCalled, withCall } from './knobs'
 import { MASTER_KNOBS, NO_EFFECTS, NO_MASTER_EFFECTS, TRACK_KNOBS } from './effects'
+import { listed, t } from '../shared/text'
 
 /**
  * How sounds are treated, as code. Everything that is done to a track or a clip can be read, typed and drafted here:
@@ -25,7 +26,7 @@ function laneFrom(text: string, ride: Ride): Point[] {
   const { min, max } = ride === 'volume' ? { min: 0, max: 2 } : ride === 'pan' ? { min: -1, max: 1 } : KNOBS[ride]
   const points = text.trim().split(/\s+/).map((point): Point => {
     const [, bar, value] = /^(\d+(?:\.\d+)?):(-?(?:\d+\.?\d*|\.\d+))$/.exec(point) ?? []
-    if (!bar || !value || Number(bar) < 1) throw new Error(`自动化写成“小节:数值”，例如 "5:0.5 9:1"`)
+    if (!bar || !value || Number(bar) < 1) throw new Error(t('自动化写成“小节:数值”，例如 "5:0.5 9:1"'))
     return { bar: Number(bar), value: Math.min(max, Math.max(min, Number(value))) }
   })
   return points.toSorted((a, b) => a.bar - b.bar)
@@ -72,9 +73,9 @@ export function trackFrom(code: string, tracks: Named[] | null, before: Owner = 
     const ride = rides.find((r) => r === (knob ?? name))
     const cut = () => (fx = fx.slice(0, call.from) + fx.slice(call.to))
     if (name === 'sidechain' && tracks) {
-      if (typeof value !== 'string') throw new Error('.sidechain() 里要写轨道的名字，例如 .sidechain("鼓")')
+      if (typeof value !== 'string') throw new Error(t('.sidechain() 里要写轨道的名字，例如 .sidechain("鼓")'))
       const key = trackCalled(tracks, value)
-      if (!key) throw new Error(`没有叫“${value}”的轨道`)
+      if (!key) throw new Error(t('没有叫“{0}”的轨道', value))
       sidechain ??= key.id
       cut()
     } else if (typeof value === 'string' && ride) {
@@ -84,9 +85,9 @@ export function trackFrom(code: string, tracks: Named[] | null, before: Owner = 
       if (knob) fx = fx.slice(0, at.from) + String(typeof number === 'number' ? number : points[0]!.value) + fx.slice(at.to)
       else cut()
     } else if (!knob) {
-      if (ride) throw new Error(`.${name}() 里要写自动化，例如 .${name}("5:0.5 9:1")。固定的值用推子调`)
-      throw new Error(`这里没有 .${name}()。能用的有 ${[...knobs, ...(tracks ? ['volume', 'pan', 'sidechain'] : ['volume'])].join('、')}`)
-    } else if (typeof value !== 'number') throw new Error(value === null ? `.${name}() 里要写一个数字` : `.${name}() 不能自动化`)
+      if (ride) throw new Error(t('.{0}() 里要写自动化，例如 .{1}("5:0.5 9:1")。固定的值用推子调', name, name))
+      throw new Error(t('这里没有 .{0}()。能用的有 {1}', name, listed([...knobs, ...(tracks ? ['volume', 'pan', 'sidechain'] : ['volume'])])))
+    } else if (typeof value !== 'number') throw new Error(value === null ? t('.{0}() 里要写一个数字', name) : t('.{0}() 不能自动化', name))
   }
   return {
     ...(fx !== root && { fx }),
@@ -135,13 +136,13 @@ export function clipFrom(code: string, src: string): Treatment {
   const treatment: Record<string, number | boolean> = {}
   for (const { name, value } of callsOn(code, 'clip', 'clip.gain(0.8)')) {
     const call = Object.hasOwn(CLIP_CALLS, name) ? CLIP_CALLS[name]! : null
-    if (!call) throw new Error(`这里没有 .${name}()。能用的有 ${Object.keys(CLIP_CALLS).join('、')}`)
-    if (call.isAudio && blockIdOf(src)) throw new Error(`.${name}() 只用于音频片段。代码片段在代码里改`)
+    if (!call) throw new Error(t('这里没有 .{0}()。能用的有 {1}', name, listed(Object.keys(CLIP_CALLS))))
+    if (call.isAudio && blockIdOf(src)) throw new Error(t('.{0}() 只用于音频片段。代码片段在代码里改', name))
     if (call.min === undefined) {
-      if (value !== null) throw new Error(`.${name}() 里不用写东西`)
+      if (value !== null) throw new Error(t('.{0}() 里不用写东西', name))
       treatment[call.field] = true
     } else {
-      if (typeof value !== 'number') throw new Error(`.${name}() 里要写一个数字`)
+      if (typeof value !== 'number') throw new Error(t('.{0}() 里要写一个数字', name))
       treatment[call.field] = Math.min(call.max, Math.max(call.min, value))
     }
   }
@@ -228,7 +229,7 @@ export function fromFile(song: Song): Song {
         try {
           return { ...clip, ...clipFrom(fx, clip.src) }
         } catch (e) {
-          throw new Error(`song.json：轨道“${track.name}”第 ${clip.startBar} 小节的片段：${(e as Error).message}`)
+          throw new Error(t('song.json：轨道“{0}”第 {1} 小节的片段：{2}', track.name, clip.startBar, (e as Error).message))
         }
       }),
     })),

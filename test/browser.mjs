@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { cp, mkdtemp } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
@@ -10,10 +10,11 @@ const root = path.resolve(import.meta.dirname, '..')
  * Starts the built app on a private copy of the demo song and opens it in Chrome.
  * With `blank`, it starts as it does for a user, without a song.
  * `agent` says who answers in the panel, unless it is null: then the app finds out.
+ * `settings` is what the user has chosen before. Without a choice, it speaks Chinese and the first start is over.
  * With `plain`, the browser slows down what is out of sight, as it does for a user.
  * With `record`, the page keeps in `recorded` what goes to the speakers.
  */
-export async function openDemo({ env = process.env, record = false, plain = false, blank = false, agent = 'key' } = {}) {
+export async function openDemo({ env = process.env, record = false, plain = false, blank = false, agent = 'key', settings = { language: 'zh', isWelcomed: true } } = {}) {
   const song = path.join(await mkdtemp(path.join(tmpdir(), 'music-ide-')), 'demo-song')
   await cp(path.join(root, 'demo-song'), song, { recursive: true, filter: (f) => !f.endsWith('.wav') })
   const port = String(5100 + Math.floor(Math.random() * 900))
@@ -22,6 +23,8 @@ export async function openDemo({ env = process.env, record = false, plain = fals
     const home = path.dirname(song)
     env = { ...env, HOME: home, USERPROFILE: home }
   }
+  await mkdir(path.join(env.HOME, '.music-ide'), { recursive: true })
+  await writeFile(path.join(env.HOME, '.music-ide', 'settings.json'), JSON.stringify(settings), { flag: 'wx' }).catch(() => {})
   let service
   const start = () => {
     service = spawn('node', [path.join(root, 'dist/server/main.js'), ...(blank ? [] : [song]), '--no-open'], {

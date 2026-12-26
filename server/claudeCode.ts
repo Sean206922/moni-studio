@@ -7,6 +7,7 @@ import { AiError } from './ai'
 import { GUIDE } from './guide'
 import { progressOf } from './progress'
 import type { CodeReply, CodeRequest, CodeState, Progress } from '../shared/ai'
+import { t } from '../shared/text'
 
 const SYSTEM = `你是 music-ide 里的 Agent。用户在软件右边的面板里对你说话，你的回答显示在那里。
 
@@ -23,8 +24,8 @@ ${GUIDE}
 const OWN_SETTINGS = ['--setting-sources', '']
 
 /** What the page finds when the person has to do something first. */
-const NOT_THERE = '没有找到 Claude Code'
-const SIGNED_OUT = 'Claude Code 未登录'
+const notThere = () => t('没有找到 Claude Code')
+const signedOut = () => t('Claude Code 未登录')
 
 /**
  * Runs the Claude Code that the user has installed and signed in to, as it is.
@@ -79,7 +80,7 @@ export class ClaudeCode {
       const progress = message?.type === 'stream_event' && progressOf(message.event)
       if (progress) report(progress)
     }).catch((e) => {
-      throw hasTools ? e : new AiError('Claude Code 没有连上软件，请重试')
+      throw hasTools ? e : new AiError(t('Claude Code 没有连上软件，请重试'))
     })
     if (!result) throw explain(err || out)
     if (result.is_error || typeof result.result !== 'string') throw explain([result.result, ...(result.errors ?? [])].filter(Boolean).join('\n') || err)
@@ -96,7 +97,7 @@ export class ClaudeCode {
   /** Starts the sign-in of Claude Code itself, which opens the browser. */
   async startSignIn() {
     const program = await this.find()
-    if (!program) throw new AiError(NOT_THERE, 'missing')
+    if (!program) throw new AiError(notThere(), 'missing')
     this.signIn?.kill()
     const child = (this.signIn = spawn(program.file, [...program.args, ...OWN_SETTINGS, 'auth', 'login', '--claudeai'], { env: this.cleanEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }))
     child.on('error', () => {})
@@ -105,7 +106,7 @@ export class ClaudeCode {
 
   private async run(args: string[], input: string, signal?: AbortSignal, onLine?: (line: string) => void) {
     const program = await this.find()
-    if (!program) throw new AiError(NOT_THERE, 'missing')
+    if (!program) throw new AiError(notThere(), 'missing')
     await mkdir(this.dir, { recursive: true, mode: 0o700 })
     return new Promise<{ out: string; err: string }>((resolve, reject) => {
       const child = spawn(program.file, [...program.args, ...args], { cwd: this.dir, env: this.cleanEnv(), signal, windowsHide: true })
@@ -182,8 +183,8 @@ function parse(line: string): Message | null {
 
 function explain(text: string): AiError {
   const line = text.trim().split('\n')[0] ?? ''
-  if (/log ?in|logged in|oauth|authenticat|api key/i.test(line)) return new AiError(SIGNED_OUT, 'signed-out')
-  if (/No conversation found/i.test(text)) return new AiError('这次对话已经找不到了', 'forgotten')
-  if (/limit/i.test(line)) return new AiError(`Claude 套餐额度已用完：${line}`)
-  return new AiError(line ? `Claude Code 出错：${line}` : 'Claude Code 没有回答，请重试')
+  if (/log ?in|logged in|oauth|authenticat|api key/i.test(line)) return new AiError(signedOut(), 'signed-out')
+  if (/No conversation found/i.test(text)) return new AiError(t('这次对话已经找不到了'), 'forgotten')
+  if (/limit/i.test(line)) return new AiError(t('Claude 套餐额度已用完：{0}', line))
+  return new AiError(line ? t('Claude Code 出错：{0}', line) : t('Claude Code 没有回答，请重试'))
 }

@@ -26,6 +26,7 @@ import { Ruler } from './Ruler'
 import type { Session, SessionState } from './session'
 import { MasterHead, TrackHead } from './TrackHead'
 import { effectsIn, NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
+import { t } from '../shared/text'
 
 const HEADS = 230
 const AXIS = 56
@@ -323,32 +324,32 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       y: e.clientY,
       groups: [
         [
-          { label: '剪切', keys: `${MOD} X`, run: () => session.cutSelected() },
-          { label: '复制', keys: `${MOD} C`, run: () => session.copySelected() },
-          { label: '重复', keys: `${MOD} D`, run: () => session.repeatSelected() },
-          { label: '删除', keys: 'Delete', run: () => session.removeSelected() },
+          { label: t('剪切'), keys: `${MOD} X`, run: () => session.cutSelected() },
+          { label: t('复制'), keys: `${MOD} C`, run: () => session.copySelected() },
+          { label: t('重复'), keys: `${MOD} D`, run: () => session.repeatSelected() },
+          { label: t('删除'), keys: 'Delete', run: () => session.removeSelected() },
         ],
-        [{ label: '重命名', keys: 'F2', run: () => setNaming(clip.id) }],
+        [{ label: t('重命名'), keys: 'F2', run: () => setNaming(clip.id) }],
         [
-          ...Array.from({ length: HUES }, (_, i) => ({ label: `颜色 ${i + 1}`, swatch: `hue-${i}`, run: () => session.colorPicked(i) })),
-          { label: '轨道颜色', swatch: `${trackHue(state.song.tracks[track], track)} own`, run: () => session.colorPicked(null) },
-        ],
-        [
-          { label: '在播放头处分割', keys: `${MOD} E`, disabled: !inside, run: () => session.splitSelected() },
-          { label: '合并为音频', keys: `${MOD} J`, run: () => void session.bouncePicked() },
-          { label: clip.reverse ? '取消倒放' : '倒放', keys: 'R', run: () => session.reversePicked() },
-          { label: clip.mute ? '启用' : '停用', keys: '0', run: () => session.mutePicked() },
-          { label: many ? '循环这一段' : '循环这个片段', keys: 'U', run: () => session.loopSelected() },
+          ...Array.from({ length: HUES }, (_, i) => ({ label: t('颜色 {0}', i + 1), swatch: `hue-${i}`, run: () => session.colorPicked(i) })),
+          { label: t('轨道颜色'), swatch: `${trackHue(state.song.tracks[track], track)} own`, run: () => session.colorPicked(null) },
         ],
         [
-          { label: '选择共用此代码的片段', disabled: session.usesOf(src) < 2, run: () => session.pickAll({ src }) },
-          { label: '选择轨道上的全部片段', run: () => session.pickAll({ track }) },
+          { label: t('在播放头处分割'), keys: `${MOD} E`, disabled: !inside, run: () => session.splitSelected() },
+          { label: t('合并为音频'), keys: `${MOD} J`, run: () => void session.bouncePicked() },
+          { label: clip.reverse ? t('取消倒放') : t('倒放'), keys: 'R', run: () => session.reversePicked() },
+          { label: clip.mute ? t('启用') : t('停用'), keys: '0', run: () => session.mutePicked() },
+          { label: many ? t('循环这一段') : t('循环这个片段'), keys: 'U', run: () => session.loopSelected() },
+        ],
+        [
+          { label: t('选择共用此代码的片段'), disabled: session.usesOf(src) < 2, run: () => session.pickAll({ src }) },
+          { label: t('选择轨道上的全部片段'), run: () => session.pickAll({ track }) },
         ],
         id && !many
           ? [
-              { label: '设为独立', disabled: session.usesOf(src) < 2, run: () => session.separateSelected() },
-              { label: '导出代码块', disabled: !session.canExport(id), run: () => session.exportBlock(id) },
-              { label: '导出 MIDI', run: () => void session.exportBlockMidi(id) },
+              { label: t('设为独立'), disabled: session.usesOf(src) < 2, run: () => session.separateSelected() },
+              { label: t('导出代码块'), disabled: !session.canExport(id), run: () => session.exportBlock(id) },
+              { label: t('导出 MIDI'), run: () => void session.exportBlockMidi(id) },
             ]
           : [],
       ],
@@ -364,10 +365,10 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
       y: e.clientY,
       groups: [
         [
-          ...waysToAdd(session).map(({ label, run }) => ({ label, run, ...(label === '新建片段' && { keys: '双击' }) })),
+          ...waysToAdd(session).map(({ label, run }) => ({ label, run, ...(label === t('新建片段') && { keys: t('双击') }) })),
         ],
         [
-          { label: '粘贴', keys: `${MOD} V`, disabled: !session.canPaste, run: () => session.paste(startBar) },
+          { label: t('粘贴'), keys: `${MOD} V`, disabled: !session.canPaste, run: () => session.paste(startBar) },
         ],
       ],
     })
@@ -418,21 +419,21 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
         onPointerCancel={cancelDrag}
       >
         <div className="corner">
-          <button className="icon" aria-label="添加轨道" data-hint="添加轨道" onClick={() => session.addTrack()}>
+          <button className="icon" aria-label={t('添加轨道')} data-hint={t('添加轨道')} onClick={() => session.addTrack()}>
             <Plus size={16} />
           </button>
-          <button className="icon" aria-label="缩小" data-hint={`缩小时间线　-　或 ${MOD} 加滚轮`} onClick={() => zoomTo(zoom / ZOOM_STEP)}>
+          <button className="icon" aria-label={t('缩小')} data-hint={t('缩小时间线　-　或 {0} 加滚轮', MOD)} onClick={() => zoomTo(zoom / ZOOM_STEP)}>
             <ZoomOut size={16} />
           </button>
-          <button className="icon" aria-label="放大" data-hint={`放大时间线　+　或 ${MOD} 加滚轮`} onClick={() => zoomTo(zoom * ZOOM_STEP)}>
+          <button className="icon" aria-label={t('放大')} data-hint={t('放大时间线　+　或 {0} 加滚轮', MOD)} onClick={() => zoomTo(zoom * ZOOM_STEP)}>
             <ZoomIn size={16} />
           </button>
           <GridChoice session={session} state={state} />
           <button
             className="icon"
-            aria-label="自动化"
+            aria-label={t('自动化')}
             aria-pressed={state.panels.automation}
-            data-hint="自动化　A"
+            data-hint={t('自动化　A')}
             onClick={() => session.setPanels({ automation: !state.panels.automation })}
           >
             <Spline size={16} />
@@ -448,7 +449,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
             <div
               className="lane"
               style={{ width }}
-              data-hint="单击或拖动 选择　双击 新建片段　拖入 音频或 MIDI　右键 更多"
+              data-hint={t('单击或拖动 选择　双击 新建片段　拖入 音频或 MIDI　右键 更多')}
               onPointerDown={(e) => e.target === e.currentTarget && beginBand(e)}
               onDoubleClick={(e) => {
                 if (e.target === e.currentTarget) {
@@ -502,7 +503,7 @@ export function Timeline({ session, state }: { session: Session; state: SessionS
             </div>
           </div>
         ))}
-        <div className="more" data-hint="双击 添加轨道" onPointerDown={beginBand} onDoubleClick={() => session.addTrack()} />
+        <div className="more" data-hint={t('双击 添加轨道')} onPointerDown={beginBand} onDoubleClick={() => session.addTrack()} />
         {area && <Area {...area} zoom={zoom} axis={axis} rows={song.tracks.length} isEmpty={clipsIn(area).length === 0} />}
         {state.offering && state.spot && !proposal && !state.recording && !area && <AddHere session={session} style={offerAt(scroller.current!, state.track, state.spot.startBar, zoom)} />}
         <div className="track master">
@@ -553,7 +554,7 @@ function ClipName({ name, left, width, onDone }: { name: string; left: number; w
   return (
     <input
       className="clip-name"
-      aria-label="片段名称"
+      aria-label={t('片段名称')}
       defaultValue={name}
       autoFocus
       maxLength={64}

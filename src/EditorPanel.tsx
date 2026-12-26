@@ -24,6 +24,7 @@ import { MASTER_GROUPS, MASTER_KNOBS, NO_EFFECTS, NO_MASTER_EFFECTS, TRACK_GROUP
 import { clipCode, trackCode, trackFrom, withTrackCode } from './treatment'
 import { reversed } from './voices'
 import { Waveform } from './Waveform'
+import { t } from '../shared/text'
 
 const LENGTHS = Array.from({ length: MAX_BLOCK_BARS }, (_, i) => i + 1)
 
@@ -33,7 +34,7 @@ export function EditorPanel({ session, state }: { session: Session; state: Sessi
   const hue =
     state.effects === 'master' ? 'hue-master' : selected ? clipHue(selected.clip, tracks[selected.ref.track]!, selected.ref.track) : trackHue(tracks[state.track], state.track)
   return (
-    <section className={`code ${hue}`} aria-label="编辑器" hidden={!session.isEditorOpen}>
+    <section className={`code ${hue}`} aria-label={t('编辑器')} hidden={!session.isEditorOpen}>
       <Divider session={session} height={state.panels.height} />
       <Content session={session} state={state} />
     </section>
@@ -55,7 +56,7 @@ function Content({ session, state }: { session: Session; state: SessionState }) 
           <Tabs session={session} state={state} />
         </div>
         <div className="nothing">
-          <p>未选择片段</p>
+          <p>{t('未选择片段')}</p>
         </div>
       </>
     )
@@ -71,13 +72,13 @@ function Tabs({ session, state }: { session: Session; state: SessionState }) {
   const isCode = session.pickedClips.length === 0 || session.pickedClips.some(({ src }) => blockIdOf(src))
   const shown = state.effects ? 'effects' : isCode ? state.panels.tab : 'clip'
   const tabs = [
-    ['code', '代码', '代码和声音旋钮　N 切换音符'],
-    ['notes', '音符', '钢琴卷帘和步进　N 切换代码'],
-    ['clip', '片段', '增益、淡入淡出、倒放、变调'],
-    ['effects', '效果', '整条轨道的效果'],
+    ['code', t('代码'), t('代码和声音旋钮　N 切换音符')],
+    ['notes', t('音符'), t('钢琴卷帘和步进　N 切换代码')],
+    ['clip', t('片段'), t('增益、淡入淡出、倒放、变调')],
+    ['effects', t('效果'), t('整条轨道的效果')],
   ] as const
   return (
-    <div className="ab tabs" role="group" aria-label="编辑方式">
+    <div className="ab tabs" role="group" aria-label={t('编辑方式')}>
       {tabs.map(([tab, label, hint]) => (
         <button
           key={tab}
@@ -130,42 +131,42 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
     <>
       <div className="code-bar">
         <Tabs session={session} state={state} />
-        <NameField name={id} label="代码块名称" hint="代码块名称" onRename={(name) => session.renameBlock(id, name)} />
-        <label data-hint="代码块长度　片段更长时循环">
-          长度{' '}
+        <NameField name={id} label={t('代码块名称')} hint={t('代码块名称')} onRename={(name) => session.renameBlock(id, name)} />
+        <label data-hint={t('代码块长度　片段更长时循环')}>
+          {t('长度')}{' '}
           <select value={state.song.blocks[id]!.bars} onChange={(e) => session.setBlockBars(id, Number(e.target.value))}>
             {LENGTHS.map((n) => (
               <option key={n} value={n}>
-                {`${n} 小节`}
+                {t('{0} 小节', n)}
               </option>
             ))}
           </select>
         </label>
         {uses > 1 && (
           <span>
-            {`${uses} 个片段共用`}
+            {t('{0} 个片段共用', uses)}
             {picked < uses && (
-              <button className="plain" data-hint="复制一份代码，只用于选中的片段" onClick={() => session.separateSelected()}>
-                {picked > 1 ? `选中的 ${picked} 个设为独立` : '设为独立'}
+              <button className="plain" data-hint={t('复制一份代码，只用于选中的片段')} onClick={() => session.separateSelected()}>
+                {picked > 1 ? t('选中的 {0} 个设为独立', picked) : t('设为独立')}
               </button>
             )}
           </span>
         )}
         <span className="code-state">
-          {changed ? '未应用' : block.status === 'rendering' && '渲染中'}
+          {changed ? t('未应用') : block.status === 'rendering' && t('渲染中')}
           {changed && (
-            <button className="plain" data-hint="放弃未应用的改动" onClick={() => session.edit(id, block.code)}>
-              还原
+            <button className="plain" data-hint={t('放弃未应用的改动')} onClick={() => session.edit(id, block.code)}>
+              {t('还原')}
             </button>
           )}
         </span>
         <button
           className="apply"
           disabled={!changed && block.status !== 'failed'}
-          data-hint={`应用并渲染　${MOD} Enter`}
+          data-hint={t('应用并渲染　{0} Enter', MOD)}
           onClick={() => session.apply(id)}
         >
-          应用 <kbd>{MOD} Enter</kbd>
+          {t('应用')} <kbd>{MOD} Enter</kbd>
         </button>
       </div>
       {state.panels.tab === 'clip' ? (
@@ -196,16 +197,16 @@ function Block({ id, src, session, state }: { id: string; src: string; session: 
       {block.error && !changed && (
         <p className="code-error" role="alert">
           {block.error}
-          {session.sounds.has(src) && <small>播放的是上一版</small>}
+          {session.sounds.has(src) && <small>{t('播放的是上一版')}</small>}
           <button
             className="plain"
             disabled={state.ai.step !== null}
             onClick={() => {
               session.showPanel('agent', true)
-              void session.ai.ask({ text: '修复报错，声音不变' })
+              void session.ai.ask({ text: t('修复报错，声音不变') })
             }}
           >
-            用 Agent 修复
+            {t('用 Agent 修复')}
           </button>
         </p>
       )}
@@ -223,9 +224,9 @@ function Many({ srcs, session, state }: { srcs: string[]; session: Session; stat
       <div className="code-bar">
         <Tabs session={session} state={state} />
         <strong>
-          {`${clips.length} 个片段，${ids.length} 个代码块`}
+          {t('{0} 个片段，{1} 个代码块', clips.length, ids.length)}
         </strong>
-        {outside > 0 && <span>{`另有 ${outside} 个音频片段`}</span>}
+        {outside > 0 && <span>{t('另有 {0} 个音频片段', outside)}</span>}
       </div>
       {state.panels.tab === 'clip' || ids.length === 0 ? (
         <ClipPage session={session} />
@@ -236,7 +237,7 @@ function Many({ srcs, session, state }: { srcs: string[]; session: Session; stat
               <section key={id}>
                 <button
                   className="plain"
-                  data-hint="单独打开"
+                  data-hint={t('单独打开')}
                   onClick={() => session.pick(clips.filter(({ src }) => blockIdOf(src) === id).map((c) => c.id))}
                 >
                   {id}
@@ -288,7 +289,7 @@ function EffectsEditor({ track, session, state }: { track: Track | null; session
     <>
       <div className="code-bar">
         <Tabs session={session} state={state} />
-        <strong>{track ? `${track.name} · 轨道效果` : '主输出 · 效果'}</strong>
+        <strong>{track ? t('{0} · 轨道效果', track.name) : t('主输出 · 效果')}</strong>
       </div>
       <div className="work effects">
         <CodeEditor text={typed?.text ?? (code === root ? '' : code)} example={`${root}.${track ? 'hpf(200).room(0.3)' : 'low(1.5).limit(-1)'}`} onEdit={edit} onApply={() => {}} onUndo={() => session.undo()} />
@@ -321,10 +322,10 @@ function EffectsEditor({ track, session, state }: { track: Track | null; session
 /** Which track the compressor listens to. */
 function Sidechain({ track, session, state }: { track: Track; session: Session; state: SessionState }) {
   return (
-    <label className="sidechain" data-hint="侧链　由另一条轨道触发压缩">
-      侧链
+    <label className="sidechain" data-hint={t('侧链　由另一条轨道触发压缩')}>
+      {t('侧链')}
       <select value={track.sidechain ?? ''} onChange={(e) => session.changeTrack(state.track, { sidechain: e.target.value || undefined })}>
-        <option value="">关</option>
+        <option value="">{t('关')}</option>
         {state.song.tracks
           .filter(({ id }) => id !== track.id)
           .map(({ id, name }) => (
@@ -341,15 +342,15 @@ function Sidechain({ track, session, state }: { track: Track; session: Session; 
 export function titleOf({ drafts, edits }: Proposal): string {
   const [first] = [...drafts.map((d) => `${d.id}.js`), ...edits.map((e) => e.title)]
   const count = drafts.length + edits.length
-  return count === 1 ? first! : edits.length === 0 ? `${count} 个代码块` : `${count} 处改动`
+  return count === 1 ? first! : edits.length === 0 ? t('{0} 个代码块', count) : t('{0} 处改动', count)
 }
 
 /** The drafts and the decision about them, for the whole song or the section that is heard. Code only shows on demand. */
 function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean; session: Session }) {
   const { drafts, edits, hearing, louder, looking } = proposal
   const changes = [
-    ...drafts.map(({ id, piece, block }) => ({ id, title: id, before: piece.before ?? '', after: block.recipe.code, kind: piece.before === null ? '新片段' : piece.isNew ? '仅此片段' : '草稿' })),
-    ...edits.map(({ id, title, before, after }) => ({ id, title, before, after, kind: '草稿' })),
+    ...drafts.map(({ id, piece, block }) => ({ id, title: id, before: piece.before ?? '', after: block.recipe.code, kind: piece.before === null ? t('新片段') : piece.isNew ? t('仅此片段') : t('草稿') })),
+    ...edits.map(({ id, title, before, after }) => ({ id, title, before, after, kind: t('草稿') })),
   ]
   const { section } = session.ai
   const isMany = changes.length > 1
@@ -359,27 +360,27 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
   const amount = louder === null ? 0 : Math.abs(louder)
   // Without a sound of the old version there is nothing to compare with.
   const isAlone = louder === null && edits.length === 0 && drafts.length === 1 && drafts[0]!.piece.before !== null
-  const [no, yes] = section ? ['拒绝此段', '接受此段'] : isMany ? ['全部拒绝', '全部接受'] : ['拒绝', '接受']
+  const [no, yes] = section ? [t('拒绝此段'), t('接受此段')] : isMany ? [t('全部拒绝'), t('全部接受')] : [t('拒绝'), t('接受')]
   return (
     <>
       <div className="code-bar draft-bar">
         <strong>{section ? section.title : titleOf(proposal)}</strong>
-        <span>{section ? `${ids.length} 处改动` : isMany ? '' : shown!.kind}</span>
+        <span>{section ? t('{0} 处改动', ids.length) : isMany ? '' : shown!.kind}</span>
         {section && (
-          <button className="plain" data-hint="回到全部改动" onClick={() => session.ai.listen(null)}>
-            全部
+          <button className="plain" data-hint={t('回到全部改动')} onClick={() => session.ai.listen(null)}>
+            {t('全部')}
           </button>
         )}
-        <div className="ab" role="group" aria-label="对比试听" data-hint={`A/B 对比　按住 O 听原版${louder === null ? '' : '　响度已匹配'}`}>
+        <div className="ab" role="group" aria-label={t('对比试听')} data-hint={t('A/B 对比　按住 O 听原版{0}', louder === null ? '' : t('　响度已匹配'))}>
           {(['before', 'after'] as const).map((version) => (
             <button key={version} aria-pressed={hearing === version} disabled={version === 'before' && isAlone} onClick={() => session.ai.hear(version)}>
-              {version === 'before' ? '原版' : '草稿'}
+              {version === 'before' ? t('原版') : t('草稿')}
             </button>
           ))}
         </div>
         {amount >= 0.5 && (
           <span>
-            {`${louder! > 0 ? '+' : '−'}${amount.toFixed(1)} dB，试听已匹配`}
+            {t('{0}{1} dB，试听已匹配', louder! > 0 ? '+' : '−', amount.toFixed(1))}
           </span>
         )}
         <button className="plain push" disabled={busy} data-hint={`${no}　${MOD} Shift Backspace`} onClick={() => session.ai.reject()}>
@@ -390,17 +391,17 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
         </button>
       </div>
       {isMany && (
-        <div className="draft-rows" role="group" aria-label="按轨道">
+        <div className="draft-rows" role="group" aria-label={t('按轨道')}>
           {rows.map(({ key, title, ids }) => (
             <div key={key} className="chip">
               <button
                 aria-pressed={ids.includes(looking ?? '')}
-                data-hint={ids.length > 1 ? `${title}　${ids.length} 处改动　点击逐个查看代码` : `${title}　查看代码`}
+                data-hint={ids.length > 1 ? t('{0}　{1} 处改动　点击逐个查看代码', title, ids.length) : t('{0}　查看代码', title)}
                 onClick={() => session.ai.look(ids.at((ids.indexOf(looking ?? '') + 1) % (ids.length + 1)) ?? null)}
               >
                 {title} {ids.length > 1 && <small>{ids.length}</small>}
               </button>
-              <button className="icon" disabled={busy} aria-label={`拒绝 ${title}`} data-hint={`拒绝 ${title} 的改动`} onClick={() => session.ai.reject(ids)}>
+              <button className="icon" disabled={busy} aria-label={t('拒绝 {0}', title)} data-hint={t('拒绝 {0} 的改动', title)} onClick={() => session.ai.reject(ids)}>
                 <X size={12} />
               </button>
             </div>
@@ -413,7 +414,7 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
             <div className="draft-of">
               <strong>{shown.title}</strong>
               <span>{shown.kind}</span>
-              <button className="icon push" aria-label="收起代码" data-hint="收起代码" onClick={() => session.ai.look(null)}>
+              <button className="icon push" aria-label={t('收起代码')} data-hint={t('收起代码')} onClick={() => session.ai.look(null)}>
                 <X size={14} />
               </button>
             </div>
@@ -435,10 +436,10 @@ function Divider({ session, height }: { session: Session; height: number }) {
       className="divider"
       role="separator"
       aria-orientation="horizontal"
-      aria-label="编辑器的高度"
+      aria-label={t('编辑器的高度')}
       aria-valuenow={height}
       tabIndex={0}
-      data-hint="调整编辑器高度"
+      data-hint={t('调整编辑器高度')}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId)
         from.current = e.clientY + height
@@ -486,7 +487,7 @@ function OutsideAudio({ src, session, state }: { src: string; session: Session; 
         <strong>{audioNameOf(src)}</strong>
         {sound && (
           <span>
-            {`${sound.duration.toFixed(1)} 秒`}　{sound.numberOfChannels > 1 ? '立体声' : '单声道'}
+            {t('{0} 秒', sound.duration.toFixed(1))}　{sound.numberOfChannels > 1 ? t('立体声') : t('单声道')}
           </span>
         )}
         {sound && <Tempo session={session} clip={session.selectedClip!.clip} />}
@@ -516,14 +517,14 @@ function ClipLine({ session }: { session: Session }) {
   }
   return (
     <div className="clip-line">
-      <small>片段代码</small>
+      <small>{t('片段代码')}</small>
       <input
         key={about}
-        aria-label="片段代码"
-        data-hint="片段的处理　Enter 应用"
+        aria-label={t('片段代码')}
+        data-hint={t('片段的处理　Enter 应用')}
         spellCheck={false}
         defaultValue={code}
-        placeholder={codes.length > 1 ? '各不相同' : ''}
+        placeholder={codes.length > 1 ? t('各不相同') : ''}
         onBlur={(e) => e.target.value.trim() !== '' && apply(e.target)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') apply(e.currentTarget)
@@ -544,8 +545,8 @@ function Tempo({ session, clip: { id, tempo } }: { session: Session; clip: Clip 
   const set = (value: number) => session.followPicked(true, Number(value.toFixed(2)))
   return (
     <span className="tempo-of-clip">
-      <button aria-pressed={isOn} data-hint="音频跟随歌曲速度，音高不变" onClick={() => session.followPicked(!isOn)}>
-        跟随速度
+      <button aria-pressed={isOn} data-hint={t('音频跟随歌曲速度，音高不变')} onClick={() => session.followPicked(!isOn)}>
+        {t('跟随速度')}
       </button>
       {isOn && (
         <>
@@ -556,8 +557,8 @@ function Tempo({ session, clip: { id, tempo } }: { session: Session; clip: Clip 
             max={400}
             step="any"
             defaultValue={tempo}
-            aria-label="原始速度"
-            data-hint="录音原来的速度"
+            aria-label={t('原始速度')}
+            data-hint={t('录音原来的速度')}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             onBlur={(e) => {
               const value = Number(e.target.value)
@@ -566,10 +567,10 @@ function Tempo({ session, clip: { id, tempo } }: { session: Session; clip: Clip 
             }}
           />
           BPM
-          <button data-hint="原始速度减半" disabled={tempo / 2 < 20} onClick={() => set(tempo / 2)}>
+          <button data-hint={t('原始速度减半')} disabled={tempo / 2 < 20} onClick={() => set(tempo / 2)}>
             ÷2
           </button>
-          <button data-hint="原始速度加倍" disabled={tempo * 2 > 400} onClick={() => set(tempo * 2)}>
+          <button data-hint={t('原始速度加倍')} disabled={tempo * 2 > 400} onClick={() => set(tempo * 2)}>
             ×2
           </button>
         </>

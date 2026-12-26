@@ -1,3 +1,5 @@
+import { t } from './text'
+
 /** The arrangement file (song.json). Bars are 1-based and every bar is 4/4. */
 export interface Song {
   version: 1
@@ -126,20 +128,20 @@ export function freeId(wanted: string, taken: (id: string) => boolean): string {
 }
 
 export const songBars = (song: Song) =>
-  Math.max(0, ...song.tracks.flatMap((t) => t.clips.map((c) => c.startBar - 1 + c.bars)))
+  Math.max(0, ...song.tracks.flatMap((track) => track.clips.map((c) => c.startBar - 1 + c.bars)))
 
 type Obj = Record<string, unknown>
 
 /** Validates untrusted JSON. Errors name the exact field, because people edit this file by hand. */
 export function parseSong(data: unknown): Song {
   const root = object(data, 'song.json')
-  if (root.version !== 1) throw new Error('song.json：version 必须是 1')
+  if (root.version !== 1) throw new Error(t('song.json：version 必须是 1'))
 
   const blocks: Song['blocks'] = {}
   for (const [id, value] of Object.entries(object(root.blocks, 'blocks'))) {
-    if (!isBlockId(id)) throw new Error(`blocks：块名 "${id}" 只能用文字、数字、- 和 _`)
+    if (!isBlockId(id)) throw new Error(t('blocks：块名 "{0}" 只能用文字、数字、- 和 _', id))
     const bars = number(object(value, `blocks.${id}`).bars, `blocks.${id}.bars`, 1, MAX_BLOCK_BARS)
-    if (!Number.isInteger(bars)) throw new Error(`blocks.${id}.bars 必须是整数`)
+    if (!Number.isInteger(bars)) throw new Error(t('blocks.{0}.bars 必须是整数', id))
     blocks[id] = { bars }
   }
 
@@ -152,24 +154,24 @@ export function parseSong(data: unknown): Song {
   }
   const tracks = array(root.tracks, 'tracks').map((value, i): Track => {
     const at = `tracks[${i}]`
-    const t = object(value, at)
+    const track = object(value, at)
     return {
-      id: idOf(t.id),
-      name: string(t.name, `${at}.name`),
-      volume: number(t.volume ?? 1, `${at}.volume`, 0, 2),
-      pan: number(t.pan ?? 0, `${at}.pan`, -1, 1),
-      mute: boolean(t.mute ?? false, `${at}.mute`),
-      solo: boolean(t.solo ?? false, `${at}.solo`),
-      ...(t.color !== undefined && { color: number(t.color, `${at}.color`, 0, HUES - 1) }),
-      ...(t.fx !== undefined && { fx: string(t.fx, `${at}.fx`) }),
-      ...(t.sidechain !== undefined && { sidechain: string(t.sidechain, `${at}.sidechain`) }),
-      ...(t.automation !== undefined && { automation: automation(t.automation, `${at}.automation`) }),
-      clips: array(t.clips, `${at}.clips`).map((clipValue, j): Clip => {
+      id: idOf(track.id),
+      name: string(track.name, `${at}.name`),
+      volume: number(track.volume ?? 1, `${at}.volume`, 0, 2),
+      pan: number(track.pan ?? 0, `${at}.pan`, -1, 1),
+      mute: boolean(track.mute ?? false, `${at}.mute`),
+      solo: boolean(track.solo ?? false, `${at}.solo`),
+      ...(track.color !== undefined && { color: number(track.color, `${at}.color`, 0, HUES - 1) }),
+      ...(track.fx !== undefined && { fx: string(track.fx, `${at}.fx`) }),
+      ...(track.sidechain !== undefined && { sidechain: string(track.sidechain, `${at}.sidechain`) }),
+      ...(track.automation !== undefined && { automation: automation(track.automation, `${at}.automation`) }),
+      clips: array(track.clips, `${at}.clips`).map((clipValue, j): Clip => {
         const where = `${at}.clips[${j}]`
         const c = object(clipValue, where)
         const src = string(c.src, `${where}.src`)
         const id = blockIdOf(src)
-        if (id ? !Object.hasOwn(blocks, id) : !audioNameOf(src)) throw new Error(`${where}.src：找不到 "${src}"`)
+        if (id ? !Object.hasOwn(blocks, id) : !audioNameOf(src)) throw new Error(t('{0}.src：找不到 "{1}"', where, src))
         const clip: Clip = {
           id: idOf(c.id),
           src,
@@ -229,22 +231,22 @@ function automation(value: unknown, at: string): Automation {
 }
 
 function object(v: unknown, at: string): Obj {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error(`${at} 必须是对象`)
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error(t('{0} 必须是对象', at))
   return v as Obj
 }
 function array(v: unknown, at: string): unknown[] {
-  if (!Array.isArray(v)) throw new Error(`${at} 必须是数组`)
+  if (!Array.isArray(v)) throw new Error(t('{0} 必须是数组', at))
   return v
 }
 function string(v: unknown, at: string): string {
-  if (typeof v !== 'string') throw new Error(`${at} 必须是文字`)
+  if (typeof v !== 'string') throw new Error(t('{0} 必须是文字', at))
   return v
 }
 function boolean(v: unknown, at: string): boolean {
-  if (typeof v !== 'boolean') throw new Error(`${at} 必须是 true 或 false`)
+  if (typeof v !== 'boolean') throw new Error(t('{0} 必须是 true 或 false', at))
   return v
 }
 function number(v: unknown, at: string, min: number, max: number): number {
-  if (typeof v !== 'number' || !(v >= min && v <= max)) throw new Error(`${at} 必须是 ${min} 到 ${max} 之间的数字`)
+  if (typeof v !== 'number' || !(v >= min && v <= max)) throw new Error(t('{0} 必须是 {1} 到 {2} 之间的数字', at, min, max))
   return v
 }

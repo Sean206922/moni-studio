@@ -6,6 +6,7 @@ import { voicesOf } from './knobs'
 import { Menu, type MenuState } from './Menu'
 import { addVoice, keyOf, midiOf, nameOf, orderOf, readNotes, isWord, tidy, TICKS, usesFlats, writeNotes, type Note } from './notes'
 import type { Session, SessionState } from './session'
+import { t } from '../shared/text'
 
 const KEYS = 56
 const ROW = 14
@@ -21,9 +22,9 @@ const EDGE = 6
 const GRIDS: [number, string][] = [
   [1 / 4, '1/4'],
   [1 / 8, '1/8'],
-  [1 / 12, '1/8 三连音'],
+  [1 / 12, t('1/8 三连音')],
   [1 / 16, '1/16'],
-  [1 / 24, '1/16 三连音'],
+  [1 / 24, t('1/16 三连音')],
   [1 / 32, '1/32'],
 ]
 
@@ -53,7 +54,7 @@ export function NoteEditor({ session, state, id, voice, onVoice }: Props) {
   return (
     <div className="roll" tabIndex={-1}>
       <div className="roll-bar">
-        <div className="chips" role="group" aria-label="声音">
+        <div className="chips" role="group" aria-label={t('声音')}>
           {voices.map((v, i) => (
             <button key={i} aria-pressed={i === at} onClick={() => onVoice(i)}>
               {v.name}
@@ -62,18 +63,18 @@ export function NoteEditor({ session, state, id, voice, onVoice }: Props) {
         </div>
         <button
           className="icon"
-          aria-label="添加声音"
-          data-hint="添加声音"
+          aria-label={t('添加声音')}
+          data-hint={t('添加声音')}
           onClick={(e) =>
             setMenu({
               x: e.clientX,
               y: e.clientY,
               groups: [
                 [
-                  { label: '旋律', run: () => add('note("~").s("triangle").decay(.3).sustain(.2)') },
-                  { label: '贝斯', run: () => add('note("~").s("sawtooth").lpf(600).decay(.3).sustain(.4)') },
-                  { label: '和弦', run: () => add('note("~").s("supersaw").attack(.03).release(.3).lpf(1800).gain(.4)') },
-                  { label: '鼓组', run: () => add('s("~")') },
+                  { label: t('旋律'), run: () => add('note("~").s("triangle").decay(.3).sustain(.2)') },
+                  { label: t('贝斯'), run: () => add('note("~").s("sawtooth").lpf(600).decay(.3).sustain(.4)') },
+                  { label: t('和弦'), run: () => add('note("~").s("supersaw").attack(.03).release(.3).lpf(1800).gain(.4)') },
+                  { label: t('鼓组'), run: () => add('s("~")') },
                 ],
               ],
             })
@@ -83,9 +84,9 @@ export function NoteEditor({ session, state, id, voice, onVoice }: Props) {
         </button>
         {'kind' in sheet && (
           <>
-            <label className="push" data-hint="音符的网格">
-              网格{' '}
-              <select aria-label="音符网格" value={grid} onChange={(e) => setGrid(Number(e.target.value))}>
+            <label className="push" data-hint={t('音符的网格')}>
+              {t('网格')}{' '}
+              <select aria-label={t('音符网格')} value={grid} onChange={(e) => setGrid(Number(e.target.value))}>
                 {GRIDS.map(([value, label]) => (
                   <option key={label} value={value}>
                     {label}
@@ -94,8 +95,8 @@ export function NoteEditor({ session, state, id, voice, onVoice }: Props) {
               </select>
             </label>
             {sheet.kind === 'notes' && (
-              <button className="plain" data-hint="把音符的起点对齐到网格" onClick={() => write(sheet.notes.map((n) => ({ ...n, start: Math.round(n.start / (grid * TICKS)) * grid * TICKS })))}>
-                <Grid3x3 size={12} /> 量化
+              <button className="plain" data-hint={t('把音符的起点对齐到网格')} onClick={() => write(sheet.notes.map((n) => ({ ...n, start: Math.round(n.start / (grid * TICKS)) * grid * TICKS })))}>
+                <Grid3x3 size={12} /> {t('量化')}
               </button>
             )}
           </>
@@ -103,9 +104,9 @@ export function NoteEditor({ session, state, id, voice, onVoice }: Props) {
       </div>
       {!('kind' in sheet) ? (
         <div className="nothing">
-          <p>{voices.length === 0 ? '没有声音' : sheet.reason}</p>
+          <p>{voices.length === 0 ? t('没有声音') : sheet.reason}</p>
           <button className="plain" onClick={() => session.showTab('code')}>
-            打开代码
+            {t('打开代码')}
           </button>
         </div>
       ) : (
@@ -401,7 +402,7 @@ function Sheet({ session, id, grid, bars, sheet, onWrite, onMenu }: SheetProps) 
   const known = [...DRUMS.map(({ name, label }) => ({ name, label: `${label}　${name}` })), ...session.state.audio.filter(isWord).map((name) => ({ name, label: name }))]
   const addRow = (name: string) => setEmpty((rows) => (sounds.includes(name) ? rows : [...rows, name]))
   return (
-    <div ref={scroller} className="sheet" tabIndex={0} aria-label={isSteps ? '步进' : '钢琴卷帘'} role="application" onKeyDown={onKeyDown}>
+    <div ref={scroller} className="sheet" tabIndex={0} aria-label={isSteps ? t('步进') : t('钢琴卷帘')} role="application" onKeyDown={onKeyDown}>
       <svg className="roll-head" width={KEYS + barWidth * bars} height={HEAD} aria-hidden>
         {Array.from({ length: bars }, (_, bar) => (
           <text key={bar} x={xOf(bar * TICKS) + 5} y={14}>
@@ -414,7 +415,7 @@ function Sheet({ session, id, grid, bars, sheet, onWrite, onMenu }: SheetProps) 
         className="roll-notes"
         width={KEYS + barWidth * bars}
         height={height}
-        data-hint={isSteps ? '点击开关　拖动连续绘制' : '点击添加　拖动移动　拖右边缘改长度　右键删除　Shift 拖动框选'}
+        data-hint={isSteps ? t('点击开关　拖动连续绘制') : t('点击添加　拖动移动　拖右边缘改长度　右键删除　Shift 拖动框选')}
         onPointerDown={press}
         onPointerMove={move}
         onPointerUp={release}
@@ -470,7 +471,7 @@ function Sheet({ session, id, grid, bars, sheet, onWrite, onMenu }: SheetProps) 
         className="velocity"
         width={KEYS + barWidth * bars}
         height={VELOCITY}
-        data-hint={hasVelocity ? '力度　上下拖动' : '力度由代码控制'}
+        data-hint={hasVelocity ? t('力度　上下拖动') : t('力度由代码控制')}
         onPointerDown={(e) => {
           if (!hasVelocity || e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -488,7 +489,7 @@ function Sheet({ session, id, grid, bars, sheet, onWrite, onMenu }: SheetProps) 
           })}
       </svg>
       <span className="velocity-name" style={{ width: KEYS }}>
-        力度
+        {t('力度')}
       </span>
       <div className="roll-keys" style={{ width: KEYS, height }}>
         {isSteps ? (
@@ -496,7 +497,7 @@ function Sheet({ session, id, grid, bars, sheet, onWrite, onMenu }: SheetProps) 
               <button
                 key={sound}
                 style={{ top: row * rowHeight, height: rowHeight }}
-                data-hint={`${DRUMS.find((d) => d.name === sound.split(':')[0])?.label ?? sound}　点击试听　右键 更换`}
+                data-hint={t('{0}　点击试听　右键 更换', DRUMS.find((d) => d.name === sound.split(':')[0])?.label ?? sound)}
                 onClick={() => hear(sound)}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -510,7 +511,7 @@ function Sheet({ session, id, grid, bars, sheet, onWrite, onMenu }: SheetProps) 
                     groups: [
                       [
                         {
-                          label: '删除这一行',
+                          label: t('删除这一行'),
                           run: () => {
                             setEmpty((rows) => rows.filter((r) => r !== sound))
                             commit(sheet.notes.filter((n) => n.value !== sound))
@@ -546,7 +547,7 @@ function Sheet({ session, id, grid, bars, sheet, onWrite, onMenu }: SheetProps) 
       {isSteps && (
         <button
           className="plain add-row"
-          data-hint="添加鼓或者歌里的音频"
+          data-hint={t('添加鼓或者歌里的音频')}
           onClick={(e) =>
             onMenu({
               x: e.clientX,
@@ -555,7 +556,7 @@ function Sheet({ session, id, grid, bars, sheet, onWrite, onMenu }: SheetProps) 
             })
           }
         >
-          <Plus size={12} /> 添加一行
+          <Plus size={12} /> {t('添加一行')}
         </button>
       )}
     </div>

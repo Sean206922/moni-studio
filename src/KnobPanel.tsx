@@ -6,6 +6,7 @@ import { CompressorView, EnvelopeView, EqualizerView, FilterView } from './KnobV
 import type { Session } from './session'
 import type { Automation } from '../shared/song'
 import { isRidden, type Ride } from './automation'
+import { listed, t, type Words } from '../shared/text'
 
 const VIEWS: Record<string, (props: { voices: Pick<Voice, 'settings'>[] }) => ReactNode> = {
   包络: EnvelopeView,
@@ -19,7 +20,7 @@ interface Props {
   /** Whose code the knobs are for: blocks, or the effects of a track. */
   ids: string[]
   /** The devices to show, and which of their knobs make sense here. */
-  groups?: string[]
+  groups?: Words[]
   only?: KnobName[]
   /** The automation of the track, or of the master. */
   automation?: { owner: string; rides: Ride[]; lanes?: Automation }
@@ -43,9 +44,9 @@ export function KnobPanel(props: Props) {
   const { session } = props
   if (session.state.panels.knobs) return <Rack {...props} />
   return (
-    <button className="rack-bar" aria-expanded={false} data-hint="展开旋钮　B" onClick={() => session.showPanel('knobs', true)}>
+    <button className="rack-bar" aria-expanded={false} data-hint={t('展开旋钮　B')} onClick={() => session.showPanel('knobs', true)}>
       <SlidersVertical size={14} />
-      <span>旋钮</span>
+      <span>{t('旋钮')}</span>
     </button>
   )
 }
@@ -70,36 +71,37 @@ function Rack({ session, ids, groups: wanted = BLOCK_GROUPS, only, automation, e
   const fold = (label: string) =>
     session.setPanels({ folded: folded.includes(label) ? folded.filter((other) => other !== label) : [...folded, label] })
   return (
-    <div className="knobs" role="group" aria-label="旋钮">
+    <div className="knobs" role="group" aria-label={t('旋钮')}>
       <div className="rack-top">
-        <div className="chips" role="group" aria-label="声音" hidden={chips.length < 2}>
-          <button aria-pressed={shown.length === sounds.length} data-hint="全部声音" onClick={() => (isOne ? onVoice?.(null) : setName(null))}>
-            全部
+        <div className="chips" role="group" aria-label={t('声音')} hidden={chips.length < 2}>
+          <button aria-pressed={shown.length === sounds.length} data-hint={t('全部声音')} onClick={() => (isOne ? onVoice?.(null) : setName(null))}>
+            {t('全部')}
           </button>
           {chips.map(({ key, label, on, pick }) => (
-            <button key={key} aria-pressed={on} data-hint={`只调整 ${label}`} onClick={pick}>
+            <button key={key} aria-pressed={on} data-hint={t('只调整 {0}', label)} onClick={pick}>
               {label}
             </button>
           ))}
         </div>
-        <button className="icon push" aria-label="收起旋钮" data-hint="收起旋钮　B" onClick={() => session.showPanel('knobs', false)}>
+        <button className="icon push" aria-label={t('收起旋钮')} data-hint={t('收起旋钮　B')} onClick={() => session.showPanel('knobs', false)}>
           <PanelRightClose size={14} />
         </button>
       </div>
       {sounds.length === 0 ? (
-        <p className="no-knobs">{broken.length > 0 ? '代码有语法错误' : '没有声音'}</p>
+        <p className="no-knobs">{broken.length > 0 ? t('代码有语法错误') : t('没有声音')}</p>
       ) : (
         <div className="devices">
           {groups.map(({ label, knobs }) => {
+            const title = t(label)
             const isOpen = !folded.includes(label)
             const isUsed = shown.some(({ settings }) => knobs.some((knob) => settings[knob].kind === 'set' || settings[knob].kind === 'code'))
             const Icon = isOpen ? ChevronDown : ChevronRight
             const View = VIEWS[label]
             return (
-              <section key={label} className="device" aria-label={label}>
-                <button className="device-title" aria-expanded={isOpen} data-hint={isOpen ? `收起${label}` : `展开${label}`} onClick={() => fold(label)}>
+              <section key={label} className="device" aria-label={title}>
+                <button className="device-title" aria-expanded={isOpen} data-hint={isOpen ? t('收起{0}', title) : t('展开{0}', title)} onClick={() => fold(label)}>
                   <i className={isUsed ? 'lamp on' : 'lamp'} />
-                  {label}
+                  {title}
                   <Icon size={12} />
                 </button>
                 {isOpen && View && <View voices={shown} />}
@@ -116,7 +118,7 @@ function Rack({ session, ids, groups: wanted = BLOCK_GROUPS, only, automation, e
           })}
         </div>
       )}
-      {broken.length > 0 && sounds.length > 0 && <small>{broken.join('、')} 有语法错误</small>}
+      {broken.length > 0 && sounds.length > 0 && <small>{t('{0} 有语法错误', listed(broken))}</small>}
     </div>
   )
 }
@@ -132,11 +134,11 @@ function KnobView({ session, knob, sounds, onShow, automation }: { session: Sess
   if (isRidden(automation?.lanes, knob))
     return (
       <div className="knob off">
-        <button className="dial" aria-label={`${label}：自动化`} data-hint={`${label}由自动化控制　点击显示`} onClick={showRide}>
+        <button className="dial" aria-label={t('{0}：自动化', label)} data-hint={t('{0}由自动化控制　点击显示', label)} onClick={showRide}>
           <Cap place={null} />
         </button>
         <span>{label}</span>
-        <output>自动</output>
+        <output>{t('自动')}</output>
       </div>
     )
   const settings = sounds.map((s) => s.settings[knob])
@@ -151,14 +153,14 @@ function KnobView({ session, knob, sounds, onShow, automation }: { session: Sess
         <button
           className="dial"
           disabled={!first || !onShow}
-          aria-label={`${label}：由代码控制`}
-          data-hint={first ? `${label}由代码控制${onShow ? '　点击定位' : ''}` : `此声音没有${label}`}
+          aria-label={t('{0}：由代码控制', label)}
+          data-hint={first ? t('{0}由代码控制{1}', label, onShow ? t('　点击定位') : '') : t('此声音没有{0}', label)}
           onClick={() => first?.kind === 'code' && onShow?.(first.at)}
         >
           <Cap place={null} />
         </button>
         <span>{label}</span>
-        <output>{first ? '代码' : '–'}</output>
+        <output>{first ? t('代码') : '–'}</output>
       </div>
     )
   }
@@ -168,11 +170,11 @@ function KnobView({ session, knob, sounds, onShow, automation }: { session: Sess
   const middle = values.reduce((sum, v) => sum + placeOf(knob, v), 0) / values.length
   const readout = low === high ? show(low) : `${brief(low)}–${brief(high)}`
   const parts = sounds.map(({ id, voice }) => ({ id, voice }))
-  const kept = byCode.length > 0 ? `　${byCode.length} 个由代码控制` : ''
+  const kept = byCode.length > 0 ? t('　{0} 个由代码控制', byCode.length) : ''
   return (
     <Dial
       label={label}
-      hint={`${hint}　Shift 微调　双击复位${showRide ? '　右键 自动化' : ''}${kept}`}
+      hint={t('{0}　Shift 微调　双击复位{1}{2}', hint, showRide ? t('　右键 自动化') : '', kept)}
       onMenu={showRide}
       readout={readout}
       place={middle}

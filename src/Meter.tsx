@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { inDb } from './level'
 import type { Session } from './session'
+import { t } from '../shared/text'
 
 /** The meter goes from here to +6 dB. */
 const LOWEST = -54
@@ -61,8 +62,8 @@ export function Peak({ session }: { session: Session }) {
   return (
     <button
       className={peak > 1.00001 ? 'peak clipped' : 'peak'}
-      aria-label={`峰值 ${inDb(peak)} dB`}
-      data-hint={`峰值${peak > 1.00001 ? '　已削波' : ''}　点击复位`}
+      aria-label={t('峰值 {0} dB', inDb(peak))}
+      data-hint={t('峰值{0}　点击复位', peak > 1.00001 ? t('　已削波') : '')}
       onClick={() => setPeak(0)}
     >
       {inDb(peak)}
@@ -80,11 +81,11 @@ export function Reduction({ session, track, kind }: { session: Session; track?: 
     text.current!.textContent = reduction < 0.05 ? '0.0' : `-${reduction.toFixed(1)}`
   })
   return (
-    <div className="reduction" data-hint="增益衰减　dB">
+    <div className="reduction" data-hint={t('增益衰减　dB')}>
       <span>
         <i ref={bar} />
       </span>
-      <output ref={text} aria-label="增益衰减" />
+      <output ref={text} aria-label={t('增益衰减')} />
     </div>
   )
 }

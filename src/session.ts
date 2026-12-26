@@ -44,6 +44,7 @@ import { delayOfMaster } from './mixer'
 import { NO_EFFECTS, NO_MASTER_EFFECTS } from './effects'
 import { withClipCode, withTrackCode } from './treatment'
 import { warp } from './warp'
+import { listed, t } from '../shared/text'
 
 const ENGINE = `superdough@${superdoughPackage.version}`
 const NEW_DRUMS = 's("bd ~ bd ~, ~ sd ~ sd, hh hh hh hh hh hh hh hh")\n'
@@ -310,7 +311,7 @@ export class Session {
     }
     session.player.onLost = () => {
       session.update({ playing: false })
-      session.tell('声音设备出错，已暂停。请重新播放', true)
+      session.tell(t('声音设备出错，已暂停。请重新播放'), true)
     }
     void session.ai.prepare()
     const wanted = sessionStorage.getItem(CHAT_KEY)
@@ -487,7 +488,7 @@ export class Session {
         ids,
         startBar,
         bars: Math.max(...coded.map((c) => c.startBar + c.bars)) - startBar,
-        title: `${on.length === 1 ? `${on[0]!.name} · ` : ''}${ids.length} 个代码块`.trim(),
+        title: t('{0}{1} 个代码块', on.length === 1 ? `${on[0]!.name} · ` : '', ids.length).trim(),
       }
     }
     const clip = isTrack || ids.length > 0 ? coded[0] : this.selectedClip?.clip
@@ -496,11 +497,11 @@ export class Session {
     if (clip) {
       const startBar = Math.floor(clip.startBar + 1e-9)
       const bars = Math.min(MAX_BLOCK_BARS, Math.max(1, Math.ceil(clip.bars - 1e-9)))
-      return { kind: 'place', track: null, startBar, bars, title: `新轨道 · ${barsLabel(startBar, bars)}` }
+      return { kind: 'place', track: null, startBar, bars, title: t('新轨道 · {0}', barsLabel(startBar, bars)) }
     }
     const track = song.tracks[index] ?? null
     const place = isTrack && track ? { startBar: this.freeBar(index, 1), bars: NEW_CLIP_BARS } : spot
-    if (!place || !track) return { kind: 'song', title: '整首歌' }
+    if (!place || !track) return { kind: 'song', title: t('整首歌') }
     return { kind: 'place', track, ...place, isTrack, title: isTrack ? track.name : `${track.name} · ${barsLabel(place.startBar, place.bars)}` }
   }
 
@@ -662,7 +663,7 @@ export class Session {
       return arrange.clipAt(song, parts.ref)!.id
     })
     if (behind.length > 0) this.commit(song, { picked: behind })
-    else this.tell('播放头不在选中的片段内')
+    else this.tell(t('播放头不在选中的片段内'))
   }
 
   /** `steps` are grid steps in time, `tracks` go down. */
@@ -683,7 +684,7 @@ export class Session {
   }
 
   addTrack() {
-    const { song, track } = arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
+    const { song, track } = arrange.addTrack(this.state.song, t('轨道 {0}', this.state.song.tracks.length + 1))
     this.commit(song)
     this.update({ track, picked: [], effects: false, spot: null, offering: false })
   }
@@ -738,7 +739,7 @@ export class Session {
 
   addMarker(bar = this.bar) {
     const { song } = this.state
-    this.commit(arrange.addMarker(song, bar, `标记 ${(song.markers?.length ?? 0) + 1}`))
+    this.commit(arrange.addMarker(song, bar, t('标记 {0}', (song.markers?.length ?? 0) + 1)))
   }
 
   changeMarker(id: string, change: Partial<Marker> | null, merge?: string) {
@@ -761,7 +762,7 @@ export class Session {
   removeTrack(index: number) {
     const { name, clips } = this.state.song.tracks[index]!
     this.commit(arrange.removeTrack(this.state.song, index))
-    if (clips.length > 0) this.tell(`已删除轨道“${name}”和 ${clips.length} 个片段`)
+    if (clips.length > 0) this.tell(t('已删除轨道“{0}”和 {1} 个片段', name, clips.length))
   }
 
   setTempo(bpm: number) {
@@ -938,7 +939,7 @@ export class Session {
     const id = kind === 'drums' ? this.createBlock('drums', NEW_DRUMS) : this.createBlock(on?.name.replace(/\s+/g, '') || 'block', NEW_BLOCK)
     const { song, track } = on
       ? { song: this.state.song, track: this.state.track }
-      : arrange.addTrack(this.state.song, `轨道 ${this.state.song.tracks.length + 1}`)
+      : arrange.addTrack(this.state.song, t('轨道 {0}', this.state.song.tracks.length + 1))
     this.place(arrange.addClip(arrange.withBlock(song, id, length), track, { src: blockSrc(id), startBar, bars }))
     this.setPanels({ editor: true, tab: kind === 'drums' ? 'notes' : this.state.panels.tab === 'clip' ? 'code' : this.state.panels.tab })
   }
@@ -1025,7 +1026,7 @@ export class Session {
     const original = new Uint8Array(await file.arrayBuffer())
     if (/\.midi?$/i.test(file.name)) return this.importMidi(file.name, title, original, track, startBar)
     const sound = await this.decode(original).catch(() => {
-      throw new Error(`无法导入 ${file.name}。支持 WAV、MP3、M4A、FLAC、OGG 和 MIDI`)
+      throw new Error(t('无法导入 {0}。支持 WAV、MP3、M4A、FLAC、OGG 和 MIDI', file.name))
     })
     // A WAV is stored untouched. Everything else becomes one, so that any music program can open the folder.
     const isWav = /^RIFF....WAVE/s.test(String.fromCharCode(...original.subarray(0, 12)))
@@ -1050,16 +1051,16 @@ export class Session {
     try {
       read = readMidi(file)
     } catch (e) {
-      throw new Error(`无法导入 ${name}：${e instanceof RangeError ? '文件不完整' : (e as Error).message}`)
+      throw new Error(t('无法导入 {0}：{1}', name, e instanceof RangeError ? t('文件不完整') : (e as Error).message))
     }
     const parts = read.tracks.map((t) => ({ ...t, pieces: piecesOf(t, MAX_BLOCK_BARS) })).filter(({ pieces }) => pieces.length > 0)
-    if (parts.length === 0) throw new Error(`${name} 里没有音符`)
+    if (parts.length === 0) throw new Error(t('{0} 里没有音符', name))
     let { song } = this.state
     const bpm = read.bpm && Math.round(read.bpm * 100) / 100
     if (bpm && bpm >= 20 && bpm <= 400 && songBars(song) === 0) song = arrange.withTempo(song, bpm)
     const picked: string[] = []
     for (const { name: own, isDrums, pieces } of parts) {
-      const label = own || (isDrums ? '鼓' : title)
+      const label = own || (isDrums ? t('鼓') : title)
       let to = track
       track = null
       if (to === null || to >= song.tracks.length) ({ song, track: to } = arrange.addTrack(song, label))
@@ -1076,14 +1077,14 @@ export class Session {
     }
     this.commit(song, { picked })
     const loose = parts.filter(isLoose).map((part) => part.name || title)
-    if (loose.length > 0) this.tell(`已量化到网格：${loose.join('、')}`)
+    if (loose.length > 0) this.tell(t('已量化到网格：{0}', listed(loose)))
   }
 
   /** The notes of one block as a MIDI file. */
   async exportBlockMidi(id: string) {
     await this.attempt(
       this.notesOf(id).then((notes) => {
-        if (notes.length === 0) return this.tell('没有可以导出的音符', true)
+        if (notes.length === 0) return this.tell(t('没有可以导出的音符'), true)
         this.downloadMidi(id, [{ name: id, notes }])
       }),
     )
@@ -1102,7 +1103,7 @@ export class Session {
           notes: t.clips.flatMap((clip) => clipNotes(clip, notes.get(blockIdOf(clip.src) ?? '') ?? [], song.blocks[blockIdOf(clip.src) ?? '']?.bars ?? 1, range)),
         }))
         const used = tracks.filter((t) => t.notes.length > 0)
-        if (used.length === 0) return this.tell('没有可以导出的音符', true)
+        if (used.length === 0) return this.tell(t('没有可以导出的音符'), true)
         this.downloadMidi(name, used)
       })(),
     )
@@ -1129,7 +1130,7 @@ export class Session {
     let { song } = this.state
     const sound = this.sounds.get(src)
     const bars = id ? song.blocks[id]?.bars : sound && sound.duration / secondsPerBar(song.bpm)
-    if (bars === undefined) return this.tell(this.state.missing[src] ?? `找不到 ${src}`, true)
+    if (bars === undefined) return this.tell(this.state.missing[src] ?? t('找不到 {0}', src), true)
     if (track === null || track >= song.tracks.length) ({ song, track } = arrange.addTrack(song, id ?? audioNameOf(src)!))
     this.place(arrange.addClip(song, track, { src, startBar, bars }))
   }
@@ -1195,7 +1196,7 @@ export class Session {
       if (clip.src in missing || status === 'failed' || warpFailed.includes(name)) return false
       return !this.sounds.has(name) || status === 'waiting' || status === 'rendering'
     })
-    if (isWaiting) this.tell('渲染完成后再试')
+    if (isWaiting) this.tell(t('渲染完成后再试'))
     return isWaiting
   }
 
@@ -1206,12 +1207,12 @@ export class Session {
     this.update({ exporting: true })
     await this.attempt(
       exportSong(song, this.sounds, name, options).then((file) => {
-        if (!file) return this.tell('这一段没有声音', true)
+        if (!file) return this.tell(t('这一段没有声音'), true)
         download(file.name, file.blob)
         const silent = [...new Set(clips.filter((clip) => !this.sounds.has(soundOf(clip, song.bpm))).map(({ src }) => src))]
         const notes = [
-          file.turnedDown > 0 && `已导出。为避免削波，电平降低了 ${file.turnedDown.toFixed(1)} dB`,
-          silent.length > 0 && `未导出的片段：${silent.join('、')}`,
+          file.turnedDown > 0 && t('已导出。为避免削波，电平降低了 {0} dB', file.turnedDown.toFixed(1)),
+          silent.length > 0 && t('未导出的片段：{0}', listed(silent)),
         ].filter((note) => note !== false)
         if (notes.length > 0) this.tell(notes.join('；'), silent.length > 0)
       }),
@@ -1306,7 +1307,7 @@ export class Session {
         tape.input.close()
         const { name } = this.state.song.tracks.find((t) => t.id === recording.track) ?? { name: '' }
         const wav = encode24(sound)
-        const { src } = await this.addOutsideAudio(`${name} 录音`.trim(), await this.decode(wav), wav)
+        const { src } = await this.addOutsideAudio(t('{0} 录音', name).trim(), await this.decode(wav), wav)
         this.placeTake(src, recording)
       })(),
     )
@@ -1333,7 +1334,7 @@ export class Session {
 
   /** While recording, the song keeps its tempo and its place. */
   private get isLocked() {
-    if (this.tape) this.tell('录音中')
+    if (this.tape) this.tell(t('录音中'))
     return this.tape !== null
   }
 
@@ -1427,7 +1428,7 @@ export class Session {
   /** Resolves when the files are up to date. */
   async whenSaved() {
     for (let i = 0; this.state.save !== 'saved'; i++) {
-      if (i > 100) throw new Error('改动尚未保存，请稍后再试')
+      if (i > 100) throw new Error(t('改动尚未保存，请稍后再试'))
       await new Promise((done) => setTimeout(done, 50))
     }
   }
@@ -1458,7 +1459,7 @@ export class Session {
 
   /** Leaves the song. `chat` is the conversation to open in the other one. */
   async goTo(work: () => Promise<unknown>, chat?: string) {
-    if (this.state.ai.step) return this.tell('Agent 正在工作，请先停止')
+    if (this.state.ai.step) return this.tell(t('Agent 正在工作，请先停止'))
     try {
       await this.whenSaved()
       await work()
@@ -1482,7 +1483,7 @@ export class Session {
     this.tape = null
     this.player.pause()
     this.update({ playing: false, recording: null })
-    this.tell('这首歌已在另一个页面打开，本页已停止保存', true)
+    this.tell(t('这首歌已在另一个页面打开，本页已停止保存'), true)
   }
 
   // View
@@ -1589,7 +1590,7 @@ export class Session {
       this.update({})
       void this.warpAll()
     } catch {
-      this.update({ missing: { ...this.state.missing, [src]: `找不到 ${src}。放回工程文件夹后刷新页面` } })
+      this.update({ missing: { ...this.state.missing, [src]: t('找不到 {0}。放回工程文件夹后刷新页面', src) } })
     }
   }
 
@@ -1614,7 +1615,7 @@ export class Session {
         this.update({})
       } catch (e) {
         this.update({ warpFailed: [...warpFailed, name] })
-        this.tell(`变调或变速失败：${(e as Error).message}`, true)
+        this.tell(t('变调或变速失败：{0}', (e as Error).message), true)
       }
     }
     const needed = new Set(this.clipsHeard.map((c) => soundOf(c, this.state.song.bpm)))
@@ -1747,7 +1748,7 @@ export class Session {
   }
 }
 
-const barsLabel = (startBar: number, bars: number) => (bars === 1 ? `第 ${startBar} 小节` : `${startBar}–${startBar + bars - 1} 小节`)
+const barsLabel = (startBar: number, bars: number) => (bars === 1 ? t('第 {0} 小节', startBar) : t('{0}–{1} 小节', startBar, startBar + bars - 1))
 
 /** A clip that is longer than a block can be repeats it, whole times if that is possible. */
 export function blockBarsFor(bars: number): number {

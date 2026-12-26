@@ -5,6 +5,7 @@ import path from 'node:path'
 import type { AiReply, AiRequest, Needs, Progress } from '../shared/ai'
 import { CODE, TREATMENT } from './guide'
 import { progressOf } from './progress'
+import { t } from '../shared/text'
 
 const SYSTEM = `你在一个音乐制作软件里帮用户改歌。时间线上的每个音频块是一段 Strudel 代码渲染出来的声音。请求里有 <selected_block> 时，你改这一块；有好几个 <selected_block> 时，你一次改这一批；有 <new_clip> 时，你在那条轨道的那几个小节新写一块；有 <whole_song /> 时，用户没有选中任何地方，范围是整首歌。用户要的只是轨道或片段的处理时，不用写块。块的代码写好就用 try_draft 试渲染。用户会放进整首歌里对比试听，再决定要不要。你的草稿在用户接受之前不会写进工程。
 
@@ -160,14 +161,14 @@ export class Ai {
 }
 
 function explain(e: unknown): unknown {
-  if (e instanceof Anthropic.CredentialsError) return new AiError('未设置 Claude API 密钥', 'key')
-  if (e instanceof Anthropic.AuthenticationError) return new AiError('Claude API 密钥无效', 'key')
-  if (e instanceof Anthropic.APIConnectionError) return new AiError('无法连接 Claude，请检查网络')
-  if (e instanceof Anthropic.RateLimitError) return new AiError('请求过多，请稍后重试')
-  if (e instanceof Anthropic.InternalServerError) return new AiError('Claude 繁忙，请稍后重试')
+  if (e instanceof Anthropic.CredentialsError) return new AiError(t('未设置 Claude API 密钥'), 'key')
+  if (e instanceof Anthropic.AuthenticationError) return new AiError(t('Claude API 密钥无效'), 'key')
+  if (e instanceof Anthropic.APIConnectionError) return new AiError(t('无法连接 Claude，请检查网络'))
+  if (e instanceof Anthropic.RateLimitError) return new AiError(t('请求过多，请稍后重试'))
+  if (e instanceof Anthropic.InternalServerError) return new AiError(t('Claude 繁忙，请稍后重试'))
   if (e instanceof Anthropic.APIError) {
     const detail = (e.error as { error?: { message?: string } } | undefined)?.error?.message
-    return new AiError(`Claude 请求失败：${detail ?? e.message}`)
+    return new AiError(t('Claude 请求失败：{0}', detail ?? e.message))
   }
   return e
 }

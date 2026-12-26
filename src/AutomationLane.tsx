@@ -5,6 +5,7 @@ import { heightOf, showValue, valueFrom, type Ride } from './automation'
 import { FREE_KEY, wantsFree } from './keys'
 import type { MenuState } from './Menu'
 import type { Session } from './session'
+import { t } from '../shared/text'
 
 const PAD = 7
 const REACH = 8
@@ -90,8 +91,8 @@ export function AutomationLane({ session, ride, points: saved, rest, zoom, width
       y: e.clientY,
       groups: [
         [
-          { label: '删除点', keys: '双击', disabled: index < 0, run: () => remove(index) },
-          { label: '清除自动化', disabled: saved.length === 0, run: () => onChange([]) },
+          { label: t('删除点'), keys: t('双击'), disabled: index < 0, run: () => remove(index) },
+          { label: t('清除自动化'), disabled: saved.length === 0, run: () => onChange([]) },
         ],
       ],
     })
@@ -106,7 +107,7 @@ export function AutomationLane({ session, ride, points: saved, rest, zoom, width
       className="automation"
       width={width}
       height={height}
-      data-hint={`点击添加点　拖动移动　双击删除　${FREE_KEY} 忽略网格`}
+      data-hint={t('点击添加点　拖动移动　双击删除　{0} 忽略网格', FREE_KEY)}
       onPointerDown={press}
       onPointerMove={move}
       onPointerUp={release}

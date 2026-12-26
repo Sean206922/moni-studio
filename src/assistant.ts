@@ -1,4 +1,5 @@
 import type { AiReply, Conversation, ToolResult } from '../shared/ai'
+import { t } from '../shared/text'
 
 /** For each block that the request is about. */
 const MAX_DRAFTS = 4
@@ -47,9 +48,9 @@ export class Assistant {
       for (let turn = 0; turn < MAX_TURNS * blocks; turn++) {
         const { content, stop_reason } = await this.send(this.messages, signal)
         const calls = content.filter((block) => block.type === 'tool_use')
-        if (stop_reason === 'refusal') throw new Error('Claude 拒绝了这个请求')
-        if (stop_reason === 'max_tokens') throw new Error('回复过长，未完成。请缩小范围重试')
-        if (stop_reason !== (calls.length > 0 ? 'tool_use' : 'end_turn')) throw new Error(`Claude 中断（${stop_reason}），请重试`)
+        if (stop_reason === 'refusal') throw new Error(t('Claude 拒绝了这个请求'))
+        if (stop_reason === 'max_tokens') throw new Error(t('回复过长，未完成。请缩小范围重试'))
+        if (stop_reason !== (calls.length > 0 ? 'tool_use' : 'end_turn')) throw new Error(t('Claude 中断（{0}），请重试', stop_reason))
         this.messages.push({ role: 'assistant', content })
         if (calls.length === 0) return content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n').trim()
 
@@ -64,7 +65,7 @@ export class Assistant {
         }
         this.messages.push({ role: 'user', content: results })
       }
-      throw new Error('尝试次数过多，已停止')
+      throw new Error(t('尝试次数过多，已停止'))
     } catch (e) {
       this.messages.length = before
       throw e

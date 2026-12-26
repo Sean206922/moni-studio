@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ExportOptions } from './exporter'
 import type { Session, SessionState } from './session'
+import { t } from '../shared/text'
 
 const CONTENTS = [
-  ['mix', '混音'],
-  ['stems', '分轨'],
-  ['raw', '分轨，无效果'],
-  ['midi', '音符'],
+  ['mix', t('混音')],
+  ['stems', t('分轨')],
+  ['raw', t('分轨，无效果')],
+  ['midi', t('音符')],
 ] as const
 const FORMATS = [
-  ['wav', 'WAV 24 位'],
+  ['wav', t('WAV 24 位')],
   ['mp3', 'MP3 320 kbps'],
 ] as const
 
@@ -22,7 +23,7 @@ export function ExportDialog({ session, state, onClose }: { session: Session; st
   useEffect(() => box.current!.showModal(), [])
   const number = (bar: number) => Number(bar.toFixed(2))
   return (
-    <dialog ref={box} className="dialog" aria-label="导出" onClose={onClose}>
+    <dialog ref={box} className="dialog" aria-label={t('导出')} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -31,16 +32,16 @@ export function ExportDialog({ session, state, onClose }: { session: Session; st
           void work.then(() => box.current?.close())
         }}
       >
-        <h2>导出</h2>
-        <Choice label="范围" value={part} onChange={setPart} options={[['song', '整首'], ['loop', `循环区域　${number(loop.startBar)}–${number(loop.startBar + loop.bars)}`]]} />
-        <Choice label="内容" value={content} onChange={setContent} options={CONTENTS} />
-        {content === 'midi' ? <Choice label="格式" value="midi" onChange={() => {}} options={[['midi', 'MIDI']]} /> : <Choice label="格式" value={format} onChange={setFormat} options={FORMATS} />}
+        <h2>{t('导出')}</h2>
+        <Choice label={t('范围')} value={part} onChange={setPart} options={[['song', t('整首')], ['loop', t('循环区域　{0}–{1}', number(loop.startBar), number(loop.startBar + loop.bars))]]} />
+        <Choice label={t('内容')} value={content} onChange={setContent} options={CONTENTS} />
+        {content === 'midi' ? <Choice label={t('格式')} value="midi" onChange={() => {}} options={[['midi', 'MIDI']]} /> : <Choice label={t('格式')} value={format} onChange={setFormat} options={FORMATS} />}
         <div className="dialog-buttons">
           <button type="button" className="plain" onClick={() => box.current!.close()}>
-            取消
+            {t('取消')}
           </button>
           <button className="apply" disabled={exporting}>
-            {exporting ? '导出中' : '导出'}
+            {exporting ? t('导出中') : t('导出')}
           </button>
         </div>
       </form>

@@ -14,6 +14,9 @@ import { Bridge } from './bridge'
 import type { ClaudeCode } from './claudeCode'
 import type { Library } from './library'
 import type { Project } from './project'
+import { openOutside } from './openOutside'
+import { MAX_WISHES, type Choices, type PageSettings } from '../shared/settings'
+import { languageNow, t } from '../shared/text'
 
 const MAX_BODY = 200 * 1024 * 1024
 const TYPES: Record<string, string> = {
@@ -46,7 +49,7 @@ class HttpError extends Error {
  * The local service. Only the app page may use /api: it carries a token for its
  * song that no other page, the render room included, can read.
  */
-export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: ClaudeCode, mcpFile = '') {
+export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: ClaudeCode, { mcpFile = '', pickFolder }: { mcpFile?: string; /** Shows the window of the system. Null if the person closed it. */ pickFolder?: (from: string) => Promise<string | null> } = {}) {
   const bridge = new Bridge()
   // For the agent of the panel. Another program would have to start first, and Claude Code does not always wait for that.
   const ownTools = createMcpHandler(() => agentTools((tool, input) => bridge.ask(library.current.key, { tool, input, client: OWN_AGENT })))
@@ -96,7 +99,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     const [kind, id] = route.split('/')
     const json = (value: unknown) => send(res, 200, 'application/json', JSON.stringify(value))
 
-    if (req.method === 'GET' && route === 'project') return json({ ...(await project.read()), canRename: library.canRename(project) })
+    if (req.method === 'GET' && route === 'project') return json({ ...(await project.read()), canRename: library.canRename(project), place: project.dir })
     if (req.method === 'PUT' && route === 'song') {
       const song = badRequest(await body(req), (b) => parseSong(JSON.parse(b.toString('utf8'))))
       await project.writeSong(song)
@@ -106,7 +109,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     if (req.method === 'POST' && ['new-song', 'open-song', 'rename-song', 'copy-song'].includes(route)) {
       const wanted = (await body(req)).toString('utf8')
       const work = {
-        'new-song': () => library.create(),
+        'new-song': () => library.create(wanted ? JSON.parse(wanted) : undefined),
         'open-song': () => library.select(wanted),
         'rename-song': () => library.rename(project, wanted),
         'copy-song': () => library.saveAs(project, wanted),
@@ -116,7 +119,24 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
       })
       if (route === 'copy-song') bridge.release(project.key)
       const { current } = library
-      return json({ token: library.tokenOf(current), name: path.basename(current.dir), canRename: library.canRename(current) })
+      return json({ token: library.tokenOf(current), name: path.basename(current.dir), canRename: library.canRename(current), place: current.dir })
+    }
+    if (req.method === 'POST' && route === 'forget-song') {
+      library.forget((await body(req)).toString('utf8'))
+      return json({})
+    }
+    if (route === 'settings') {
+      if (req.method === 'PUT') {
+        library.settings.change(badRequest(await body(req), (b) => choicesIn(JSON.parse(b.toString('utf8')))))
+        library.settings.speak()
+      }
+      const { language, isWelcomed, wishes } = library.settings.now
+      return json({ language, isWelcomed, wishes, folder: library.folder, canPick: pickFolder !== undefined } satisfies PageSettings)
+    }
+    if (req.method === 'POST' && route === 'pick-folder') return json({ folder: (await pickFolder?.((await body(req)).toString('utf8'))) ?? null })
+    if (req.method === 'POST' && route === 'show-folder') {
+      openOutside(project.dir)
+      return json({})
     }
     if (req.method === 'GET' && route === 'ai-key') return json({ ready: await ai.hasKey() })
     if (req.method === 'GET' && route === 'claude-code') return json({ state: await claudeCode.state() })
@@ -152,7 +172,7 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     if (kind === 'chat') {
       if (req.method === 'GET') {
         const text = await project.readChat(id)
-        if (text === null) throw new HttpError(404, '找不到这个对话')
+        if (text === null) throw new HttpError(404, t('找不到这个对话'))
         return json({ text })
       }
       if (req.method === 'POST') await project.addToChat(id, badRequest(await body(req), (b) => JSON.parse(b.toString('utf8')) as ChatLine[]))
@@ -171,15 +191,15 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     }
     if (req.method === 'PUT' && kind === 'render') {
       const wav = await body(req)
-      if (!readRecipe(wav)) throw new HttpError(400, '渲染结果没有保存：文件里没有代码')
+      if (!readRecipe(wav)) throw new HttpError(400, t('渲染结果没有保存：文件里没有代码'))
       await project.writeRender(id, wav)
       return json({})
     }
     if (req.method === 'PUT' && kind === 'audio') {
       const wav = await body(req)
       if (wav.toString('latin1', 0, 4) !== 'RIFF' || wav.toString('latin1', 8, 12) !== 'WAVE')
-        throw new HttpError(400, '没有导入：不是 WAV 文件')
-      if (!(await project.addAudio(id, wav))) throw new HttpError(409, '没有导入：工程里已经有同名的音频')
+        throw new HttpError(400, t('没有导入：不是 WAV 文件'))
+      if (!(await project.addAudio(id, wav))) throw new HttpError(409, t('没有导入：工程里已经有同名的音频'))
       return json({})
     }
     throw new HttpError(404, 'not found')
@@ -194,14 +214,16 @@ export function createApp(library: Library, webDir: string, ai: Ai, claudeCode: 
     const content = await readFile(file).catch(() => {
       throw new HttpError(404, 'not found')
     })
+    // The language has to be there before the first script runs.
+    const inLanguage = () => content.toString('utf8').replace('<html lang="zh-CN">', `<html lang="${languageNow() === 'en' ? 'en' : 'zh-CN'}">`)
     if (name === 'index.html') {
       res.setHeader('content-security-policy', appPolicy(port))
-      return send(res, 200, type, content.toString('utf8').replace('__SESSION_TOKEN__', library.tokenOf(library.current)))
+      return send(res, 200, type, inLanguage().replace('__SESSION_TOKEN__', library.tokenOf(library.current)))
     }
     if (name === 'room.html') res.setHeader('content-security-policy', roomPolicy(port))
     // The sandboxed room has no origin of its own, so its scripts need this. index.html must never have it.
     else res.setHeader('access-control-allow-origin', '*')
-    return send(res, 200, type, content)
+    return send(res, 200, type, name === 'room.html' ? inLanguage() : content)
   }
 
   return { server, agentToken: bridge.token }
@@ -227,7 +249,7 @@ async function body(req: IncomingMessage) {
   let size = 0
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length
-    if (size > MAX_BODY) throw new HttpError(413, '文件超过 200 MB，没有保存')
+    if (size > MAX_BODY) throw new HttpError(413, t('文件超过 200 MB，没有保存'))
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
@@ -238,6 +260,16 @@ function badRequest<T>(data: Buffer, parse: (data: Buffer) => T): T {
     return parse(data)
   } catch (e) {
     throw new HttpError(400, (e as Error).message)
+  }
+}
+
+/** Only what the page may change, and only if it makes sense. */
+function choicesIn({ language, isWelcomed, wishes }: Record<string, unknown>): Choices {
+  return {
+    ...((language === 'zh' || language === 'en') && { language }),
+    ...(language === null && { language: undefined }),
+    ...(isWelcomed === true && { isWelcomed }),
+    ...(typeof wishes === 'string' && { wishes: wishes.trim().slice(0, MAX_WISHES) }),
   }
 }
 

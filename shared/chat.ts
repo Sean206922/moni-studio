@@ -1,4 +1,5 @@
 import type { Conversation } from './ai'
+import { t } from './text'
 
 /**
  * A conversation with the agent is a file in the folder of its song, so it stays with the song wherever that goes.
@@ -119,7 +120,7 @@ export interface Chat {
 }
 
 const MAX_TITLE = 40
-export const NEW_CHAT = '新对话'
+export const newChat = () => t('新对话')
 
 export function readChat(text: string): Chat {
   const chat: Chat = { title: '', log: [], conversation: null, isCopy: false, messages: [], drafts: [], edits: [], outcome: null, verdict: { accepted: [], rejected: [] }, n: 0 }
@@ -135,7 +136,7 @@ export function readChat(text: string): Chat {
 
 /** The first request says what it is about. */
 export function titleFrom(log: Entry[]): string {
-  const text = log.find(({ from }) => from === 'user')?.text.trim().replace(/\s+/g, ' ') ?? NEW_CHAT
+  const text = log.find(({ from }) => from === 'user')?.text.trim().replace(/\s+/g, ' ') ?? newChat()
   return text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE)}…` : text
 }
 

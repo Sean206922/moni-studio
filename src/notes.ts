@@ -1,6 +1,7 @@
 import { mini } from '@strudel/mini'
 import { DRUMS } from '../shared/drums'
 import { parts, voicesOf } from './knobs'
+import { t } from '../shared/text'
 
 /**
  * The piano roll and the steps show what a pattern in the code says, and write it back as a pattern.
@@ -32,13 +33,13 @@ export type Unreadable = { reason: string }
 /** The notes of one voice, or why only its code can change them. */
 export function readNotes(code: string, voice: number, bars: number): NoteSheet | Unreadable {
   const found = voicesOf(code)?.[voice]
-  if (!found) return { reason: '代码有语法错误' }
+  if (!found) return { reason: t('代码有语法错误') }
   const { pattern } = found
-  if (!pattern) return { reason: '由代码控制' }
+  if (!pattern) return { reason: t('由代码控制') }
   const events = eventsIn(pattern.text, bars)
-  if (!events) return { reason: '由代码控制' }
-  if (events.some(({ start, length }) => start % 1 !== 0 || length % 1 !== 0)) return { reason: '节奏过细，由代码控制' }
-  if (pattern.kind === 'notes' && events.some(({ value }) => midiOf(value) === null)) return { reason: '由代码控制' }
+  if (!events) return { reason: t('由代码控制') }
+  if (events.some(({ start, length }) => start % 1 !== 0 || length % 1 !== 0)) return { reason: t('节奏过细，由代码控制') }
+  if (pattern.kind === 'notes' && events.some(({ value }) => midiOf(value) === null)) return { reason: t('由代码控制') }
   const { velocity } = found
   const levels = velocity && velocity.text !== null ? eventsIn(velocity.text, bars) : null
   const velocityAt = (tick: number) => {

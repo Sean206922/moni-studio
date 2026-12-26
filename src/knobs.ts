@@ -1,6 +1,7 @@
 import type { SyntaxNode } from '@lezer/common'
 import { parser } from '@lezer/javascript'
 import { isSample } from '../shared/drums'
+import { listed, t, type Words } from '../shared/text'
 
 /**
  * The knobs beside the code. The code is the only place where a value lives:
@@ -35,43 +36,43 @@ export interface Knob {
   show: (value: number) => string
 }
 
-const seconds = (v: number) => `${short(v)} 秒`
+const seconds = (v: number) => t('{0} 秒', short(v))
 const hertz = (v: number) => (v >= 1000 ? `${short(v / 1000)} kHz` : `${short(v)} Hz`)
 const decibels = (v: number) => `${v > 0 ? '+' : ''}${short(v)} dB`
 const sixteenths = (v: number) => `${Math.round(v * 16)}/16`
 const short = (v: number) => String(Number(v.toPrecision(3)))
 
 export const KNOBS: Record<KnobName, Knob> = {
-  attack: { label: '起音', hint: '起音时间', min: 0, max: 2, curve: 3, otherwise: 0.001, names: ['attack', 'att'], show: seconds },
-  decay: { label: '衰减', hint: '衰减时间', min: 0.01, max: 4, curve: 3, otherwise: 0.05, names: ['decay', 'dec'], show: seconds },
-  sustain: { label: '延音', hint: '延音电平', min: 0, max: 1, curve: 1, otherwise: 0.6, names: ['sustain', 'sus'], show: short },
-  release: { label: '释放', hint: '释放时间', min: 0.01, max: 4, curve: 3, otherwise: 0.01, names: ['release', 'rel'], show: seconds },
-  lpf: { label: '低通', hint: '低通截止频率', min: 40, max: 20000, curve: 'log', otherwise: 20000, names: ['lpf', 'cutoff', 'ctf', 'lp'], show: hertz },
-  lpq: { label: '共振', hint: '低通共振', min: 0, max: 25, curve: 2, otherwise: 1, names: ['lpq', 'resonance'], show: short },
-  hpf: { label: '高通', hint: '高通截止频率', min: 20, max: 12000, curve: 'log', otherwise: 20, names: ['hpf', 'hcutoff', 'hp'], show: hertz },
-  distort: { label: '失真', hint: '失真量', min: 0, max: 4, curve: 1, otherwise: 0, names: ['distort', 'dist'], show: short },
-  crush: { label: '位深', hint: '位深　16 为关闭', min: 1, max: 16, curve: 1, otherwise: 16, names: ['crush'], show: (v) => `${short(v)} 位` },
-  room: { label: '混响', hint: '混响发送', min: 0, max: 1, curve: 1, otherwise: 0, names: ['room'], show: short },
-  delay: { label: '延迟', hint: '延迟发送', min: 0, max: 1, curve: 1, otherwise: 0, names: ['delay'], show: short },
-  gain: { label: '音量', hint: '声音的音量', min: 0, max: 2, curve: 2, otherwise: 0.8, names: ['gain'], show: short },
-  pan: { label: '声像', hint: '声像　0.5 居中', min: 0, max: 1, curve: 1, otherwise: 0.5, names: ['pan'], show: short },
-  low: { label: '低频', hint: '低频增益　120 Hz 以下', min: -18, max: 18, curve: 1, otherwise: 0, names: ['low'], show: decibels },
-  mid: { label: '中频', hint: '中频增益', min: -18, max: 18, curve: 1, otherwise: 0, names: ['mid'], show: decibels },
-  midf: { label: '中频点', hint: '中频的中心频率', min: 100, max: 10000, curve: 'log', otherwise: 1000, names: ['midf'], show: hertz },
-  high: { label: '高频', hint: '高频增益　8 kHz 以上', min: -18, max: 18, curve: 1, otherwise: 0, names: ['high'], show: decibels },
-  compressor: { label: '阈值', hint: '压缩阈值', min: -60, max: 0, curve: 1, otherwise: 0, names: ['compressor'], show: decibels },
-  compressorRatio: { label: '比率', hint: '压缩比率', min: 1, max: 20, curve: 2, otherwise: 4, names: ['compressorRatio'], show: (v) => `${short(v)}:1` },
-  compressorAttack: { label: '起始', hint: '压缩起始时间', min: 0, max: 0.2, curve: 3, otherwise: 0.005, names: ['compressorAttack'], show: seconds },
-  compressorRelease: { label: '恢复', hint: '压缩恢复时间', min: 0.01, max: 1, curve: 2, otherwise: 0.1, names: ['compressorRelease'], show: seconds },
-  postgain: { label: '补偿', hint: '压缩后的增益', min: 0.25, max: 4, curve: 'log', otherwise: 1, names: ['postgain'], show: (v) => decibels(Number((20 * Math.log10(v)).toFixed(1))) },
-  roomsize: { label: '混响长度', hint: '混响长度', min: 0.5, max: 8, curve: 1, step: 0.5, otherwise: 2, names: ['roomsize', 'size'], show: seconds },
-  delaysync: { label: '延迟时间', hint: '延迟时间　以小节为单位', min: 1 / 16, max: 0.5, curve: 1, step: 1 / 16, otherwise: 3 / 16, names: ['delaysync'], show: sixteenths },
-  delayfeedback: { label: '反馈', hint: '延迟反馈', min: 0, max: 0.9, curve: 1, otherwise: 0.5, names: ['delayfeedback', 'delayfb'], show: short },
-  limit: { label: '上限', hint: '限制器上限　0 为不留余量', min: -12, max: 0, curve: 1, otherwise: 0, names: ['limit'], show: decibels },
+  attack: { label: t('起音'), hint: t('起音时间'), min: 0, max: 2, curve: 3, otherwise: 0.001, names: ['attack', 'att'], show: seconds },
+  decay: { label: t('衰减'), hint: t('衰减时间'), min: 0.01, max: 4, curve: 3, otherwise: 0.05, names: ['decay', 'dec'], show: seconds },
+  sustain: { label: t('延音'), hint: t('延音电平'), min: 0, max: 1, curve: 1, otherwise: 0.6, names: ['sustain', 'sus'], show: short },
+  release: { label: t('释放'), hint: t('释放时间'), min: 0.01, max: 4, curve: 3, otherwise: 0.01, names: ['release', 'rel'], show: seconds },
+  lpf: { label: t('低通'), hint: t('低通截止频率'), min: 40, max: 20000, curve: 'log', otherwise: 20000, names: ['lpf', 'cutoff', 'ctf', 'lp'], show: hertz },
+  lpq: { label: t('共振'), hint: t('低通共振'), min: 0, max: 25, curve: 2, otherwise: 1, names: ['lpq', 'resonance'], show: short },
+  hpf: { label: t('高通'), hint: t('高通截止频率'), min: 20, max: 12000, curve: 'log', otherwise: 20, names: ['hpf', 'hcutoff', 'hp'], show: hertz },
+  distort: { label: t('失真'), hint: t('失真量'), min: 0, max: 4, curve: 1, otherwise: 0, names: ['distort', 'dist'], show: short },
+  crush: { label: t('位深'), hint: t('位深　16 为关闭'), min: 1, max: 16, curve: 1, otherwise: 16, names: ['crush'], show: (v) => t('{0} 位', short(v)) },
+  room: { label: t('混响'), hint: t('混响发送'), min: 0, max: 1, curve: 1, otherwise: 0, names: ['room'], show: short },
+  delay: { label: t('延迟'), hint: t('延迟发送'), min: 0, max: 1, curve: 1, otherwise: 0, names: ['delay'], show: short },
+  gain: { label: t('音量'), hint: t('声音的音量'), min: 0, max: 2, curve: 2, otherwise: 0.8, names: ['gain'], show: short },
+  pan: { label: t('声像'), hint: t('声像　0.5 居中'), min: 0, max: 1, curve: 1, otherwise: 0.5, names: ['pan'], show: short },
+  low: { label: t('低频'), hint: t('低频增益　120 Hz 以下'), min: -18, max: 18, curve: 1, otherwise: 0, names: ['low'], show: decibels },
+  mid: { label: t('中频'), hint: t('中频增益'), min: -18, max: 18, curve: 1, otherwise: 0, names: ['mid'], show: decibels },
+  midf: { label: t('中频点'), hint: t('中频的中心频率'), min: 100, max: 10000, curve: 'log', otherwise: 1000, names: ['midf'], show: hertz },
+  high: { label: t('高频'), hint: t('高频增益　8 kHz 以上'), min: -18, max: 18, curve: 1, otherwise: 0, names: ['high'], show: decibels },
+  compressor: { label: t('阈值'), hint: t('压缩阈值'), min: -60, max: 0, curve: 1, otherwise: 0, names: ['compressor'], show: decibels },
+  compressorRatio: { label: t('比率'), hint: t('压缩比率'), min: 1, max: 20, curve: 2, otherwise: 4, names: ['compressorRatio'], show: (v) => `${short(v)}:1` },
+  compressorAttack: { label: t('起始'), hint: t('压缩起始时间'), min: 0, max: 0.2, curve: 3, otherwise: 0.005, names: ['compressorAttack'], show: seconds },
+  compressorRelease: { label: t('恢复'), hint: t('压缩恢复时间'), min: 0.01, max: 1, curve: 2, otherwise: 0.1, names: ['compressorRelease'], show: seconds },
+  postgain: { label: t('补偿'), hint: t('压缩后的增益'), min: 0.25, max: 4, curve: 'log', otherwise: 1, names: ['postgain'], show: (v) => decibels(Number((20 * Math.log10(v)).toFixed(1))) },
+  roomsize: { label: t('混响长度'), hint: t('混响长度'), min: 0.5, max: 8, curve: 1, step: 0.5, otherwise: 2, names: ['roomsize', 'size'], show: seconds },
+  delaysync: { label: t('延迟时间'), hint: t('延迟时间　以小节为单位'), min: 1 / 16, max: 0.5, curve: 1, step: 1 / 16, otherwise: 3 / 16, names: ['delaysync'], show: sixteenths },
+  delayfeedback: { label: t('反馈'), hint: t('延迟反馈'), min: 0, max: 0.9, curve: 1, otherwise: 0.5, names: ['delayfeedback', 'delayfb'], show: short },
+  limit: { label: t('上限'), hint: t('限制器上限　0 为不留余量'), min: -12, max: 0, curve: 1, otherwise: 0, names: ['limit'], show: decibels },
 }
 
 /** In the order of the sound. */
-export const GROUPS: { label: string; knobs: KnobName[] }[] = [
+export const GROUPS: { label: Words; knobs: KnobName[] }[] = [
   { label: '包络', knobs: ['attack', 'decay', 'sustain', 'release'] },
   { label: '滤波', knobs: ['lpf', 'lpq', 'hpf'] },
   { label: '均衡', knobs: ['low', 'mid', 'midf', 'high'] },
@@ -85,7 +86,7 @@ export const GROUPS: { label: string; knobs: KnobName[] }[] = [
 ]
 
 /** The groups for the sounds in a block. */
-export const BLOCK_GROUPS = ['包络', '滤波', '失真', '空间', '输出']
+export const BLOCK_GROUPS: Words[] = ['包络', '滤波', '失真', '空间', '输出']
 
 /** The other methods that set some of the same values. */
 const ALSO: Record<string, KnobName[]> = {
@@ -312,14 +313,14 @@ export interface PlainCall {
 export function callsOn(code: string, root: string, example: string): PlainCall[] {
   const top = parser.parse(code).topNode
   const body = statementsOf(top)
-  if (hasError(top)) throw new Error(`这里还没有写完，例如 ${example}`)
+  if (hasError(top)) throw new Error(t('这里还没有写完，例如 {0}', example))
   const chain = body.length === 1 && body[0]!.name === 'ExpressionStatement' ? chainOf(code, body[0]!.firstChild!, new Map()) : null
-  if (chain?.root !== root) throw new Error(`要以 ${root} 开头，例如 ${example}`)
+  if (chain?.root !== root) throw new Error(t('要以 {0} 开头，例如 {1}', root, example))
   return chain.calls.toReversed().map(({ name, args, at, call }) => {
     const [arg] = args
     const quoted = arg?.name === 'String' ? unquoted(text(code, arg)) : null
     const value = arg ? (quoted ?? numberOf(code, arg)) : null
-    if (!call || args.length > 1 || (arg && value === null)) throw new Error(`.${name}() 里只能写一个数字，或一段引号里的文字`)
+    if (!call || args.length > 1 || (arg && value === null)) throw new Error(t('.{0}() 里只能写一个数字，或一段引号里的文字', name))
     return { name, value, at, call }
   })
 }
@@ -341,8 +342,8 @@ export function numbersOn(code: string, root: string, allowed: KnobName[]): Part
   // Of two that set the same, the last one wins.
   for (const { name, value } of callsOn(code, root, `${root}.${KNOBS[allowed[0]!].names[0]}(800)`)) {
     const knob = knobCalled(name, allowed)
-    if (!knob) throw new Error(`这里没有 .${name}()。能用的有 ${allowed.join('、')}`)
-    if (typeof value !== 'number') throw new Error(`.${name}() 里要写一个数字`)
+    if (!knob) throw new Error(t('这里没有 .{0}()。能用的有 {1}', name, listed(allowed)))
+    if (typeof value !== 'number') throw new Error(t('.{0}() 里要写一个数字', name))
     values[knob] = Math.min(KNOBS[knob].max, Math.max(KNOBS[knob].min, value))
   }
   return values

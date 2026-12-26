@@ -19,6 +19,7 @@ import { encodeBlockWav } from '../shared/blockWav'
 import { DRUM_RATE, DRUMS } from '../shared/drums'
 import { audibleEnd, duckCurve, ringTime, tailLength, type Duck } from './envelope'
 import type { RenderRequest, RoomEvent, RoomMessage, RoomNote, Sample } from './protocol'
+import { t } from '../shared/text'
 
 /**
  * The render room: code in, samples out. It is loaded in a sandboxed frame,
@@ -121,7 +122,7 @@ async function render(request: RenderRequest) {
   const { nodes } = getSuperdoughAudioController()
   for (const [orbit, list] of ducks) {
     const gain = nodes[orbit]?.output.gain
-    if (!gain) throw new Error(`duckorbit(${orbit})：这一块里没有 orbit(${orbit}) 的声音`)
+    if (!gain) throw new Error(t('duckorbit({0})：这一块里没有 orbit({1}) 的声音', orbit, orbit))
     for (const step of duckCurve(list)) {
       if (step.kind === 'set') gain.setValueAtTime(step.value, step.time)
       else gain.exponentialRampToValueAtTime(step.value, step.time)
@@ -154,7 +155,7 @@ function provide(samples: Record<string, Sample>): Map<string, number[]> {
   }
   globalThis.fetch = async (url) => {
     const file = files.get(String(url))
-    if (!file) throw new Error(`这里不能联网：${url}`)
+    if (!file) throw new Error(t('这里不能联网：{0}', url))
     return new Response(file())
   }
   return lengths
@@ -193,7 +194,7 @@ async function patternOf(code: string): Promise<Pattern> {
   }
   const { pattern } = await evaluate(code)
   if (lines.length > 0) return stack(...lines)
-  if (!(pattern instanceof Pattern)) throw new Error('最后一行要是一段声音，比如 note("c3 e3").s("sawtooth")')
+  if (!(pattern instanceof Pattern)) throw new Error(t('最后一行要是一段声音，比如 note("c3 e3").s("sawtooth")'))
   return pattern
 }
 
@@ -215,17 +216,17 @@ function collectDucks(ducks: Map<string, Duck[]>, value: Record<string, unknown>
 
 class UnknownSound extends Error {
   constructor(name: string) {
-    super(`没有叫 "${name}" 的音色。可以用合成器（sine、triangle、sawtooth、square、supersaw、white 等）、鼓（bd、sd、cp、hh、oh 等）或歌里的音频`)
+    super(t('没有叫 "{0}" 的音色。可以用合成器（sine、triangle、sawtooth、square、supersaw、white 等）、鼓（bd、sd、cp、hh、oh 等）或歌里的音频', name))
   }
 }
 
 function explain(e: unknown): string {
   const message = e instanceof Error ? e.message : String(e)
   const missing = /^(\S+) is not defined$/.exec(message)?.[1]
-  if (missing) return `不认识 ${missing}，检查一下拼写或引号`
+  if (missing) return t('不认识 {0}，检查一下拼写或引号', missing)
   const method = /(\w+) is not a function$/.exec(message)?.[1]
-  if (method) return `没有 .${method}() 这个方法`
-  if (e instanceof SyntaxError) return `语法有误：${message}`
+  if (method) return t('没有 .{0}() 这个方法', method)
+  if (e instanceof SyntaxError) return t('语法有误：{0}', message)
   return message
 }
 

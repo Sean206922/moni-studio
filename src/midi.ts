@@ -2,6 +2,7 @@ import type { RoomNote } from '../room/protocol'
 import { DRUMS } from '../shared/drums'
 import type { Clip } from '../shared/song'
 import { nameOf, TICKS, writeNotes, type Note } from './notes'
+import { t } from '../shared/text'
 
 /** Standard MIDI files. Read and written here, because the format is small and stable. */
 
@@ -28,9 +29,9 @@ const PER_BEAT = 480
 export function readMidi(bytes: Uint8Array<ArrayBuffer>): { bpm: number | null; tracks: MidiTrack[] } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const word = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
-  if (word(0) !== 'MThd') throw new Error('不是 MIDI 文件')
+  if (word(0) !== 'MThd') throw new Error(t('不是 MIDI 文件'))
   const perBeat = view.getUint16(12)
-  if (perBeat & 0x8000) throw new Error('不支持以时间码计时的 MIDI 文件')
+  if (perBeat & 0x8000) throw new Error(t('不支持以时间码计时的 MIDI 文件'))
   let bpm: number | null = null
   const tracks: MidiTrack[] = []
   for (let at = 8 + view.getUint32(4); at + 8 <= bytes.length; ) {

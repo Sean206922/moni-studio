@@ -5,6 +5,7 @@ import { setTimeout } from 'node:timers/promises'
 import { readRecipe, type Recipe } from '../shared/blockWav'
 import { readChat, type ChatInfo, type ChatLine } from '../shared/chat'
 import { isBlockId, newId, parseSong, type Song } from '../shared/song'
+import { t } from '../shared/text'
 
 export interface ProjectSnapshot {
   name: string
@@ -33,10 +34,10 @@ export class Project {
   static async open(dir: string): Promise<Project> {
     const project = new Project(path.resolve(dir))
     const files = await readdir(project.dir).catch(() => {
-      throw new Error(`打不开文件夹：${project.dir}`)
+      throw new Error(t('打不开文件夹：{0}', project.dir))
     })
     if (!files.includes('song.json')) {
-      if (files.length > 0) throw new Error(`这个文件夹里没有 song.json，也不是空文件夹：${project.dir}`)
+      if (files.length > 0) throw new Error(t('这个文件夹里没有 song.json，也不是空文件夹：{0}', project.dir))
       await project.createStarter()
     }
     await project.read()
@@ -49,13 +50,13 @@ export class Project {
     try {
       data = JSON.parse(text)
     } catch (e) {
-      throw new Error(`song.json 格式有误：${(e as Error).message}`)
+      throw new Error(t('song.json 格式有误：{0}', (e as Error).message))
     }
     const song = parseSong(data)
     const blocks: ProjectSnapshot['blocks'] = {}
     for (const id of Object.keys(song.blocks)) {
       const text = await readFile(this.codeFile(id), 'utf8').catch(() => {
-        throw new Error(`找不到代码文件 blocks/${id}.js`)
+        throw new Error(t('找不到代码文件 blocks/{0}.js', id))
       })
       const wav = await this.readRender(id)
       // Git on Windows turns every line ending into CRLF. The editor would take that for an edit.
@@ -196,7 +197,7 @@ const starter = (): Song => ({
   version: 1,
   bpm: 120,
   blocks: {},
-  tracks: Array.from({ length: 4 }, (_, i) => ({ id: newId(), name: `轨道 ${i + 1}`, volume: 1, pan: 0, mute: false, solo: false, clips: [] })),
+  tracks: Array.from({ length: 4 }, (_, i) => ({ id: newId(), name: t('轨道 {0}', i + 1), volume: 1, pan: 0, mute: false, solo: false, clips: [] })),
 })
 
 let writes = 0
@@ -218,7 +219,7 @@ async function replaceFile(target: string, data: string | Uint8Array) {
       }
       await rm(temp, { force: true })
       if (!isInUse) throw e
-      throw new Error(`没有保存 ${path.basename(target)}：文件被其他程序占用。请勿关闭页面`)
+      throw new Error(t('没有保存 {0}：文件被其他程序占用。请勿关闭页面', path.basename(target)))
     }
   }
 }
@@ -244,6 +245,6 @@ function readOrNull(file: string): Promise<Buffer | null> {
 }
 
 function checked(id: string) {
-  if (!isBlockId(id)) throw new Error(`块名不合法：${id}`)
+  if (!isBlockId(id)) throw new Error(t('块名不合法：{0}', id))
   return id
 }

@@ -1,4 +1,5 @@
 import { numbersOn, type KnobName } from './knobs'
+import type { Words } from '../shared/text'
 
 /**
  * Effects on a whole track, and on the master. They run while the song plays and work on everything there,
@@ -10,8 +11,8 @@ const EQ: KnobName[] = ['lpf', 'lpq', 'hpf', 'low', 'mid', 'midf', 'high']
 const COMPRESSOR: KnobName[] = ['compressor', 'compressorRatio', 'compressorAttack', 'compressorRelease', 'postgain']
 export const TRACK_KNOBS: KnobName[] = [...EQ, 'distort', ...COMPRESSOR, 'room', 'roomsize', 'delay', 'delaysync', 'delayfeedback']
 export const MASTER_KNOBS: KnobName[] = [...EQ, 'distort', ...COMPRESSOR, 'limit']
-export const TRACK_GROUPS = ['滤波', '均衡', '失真', '压缩', '混响', '延迟']
-export const MASTER_GROUPS = ['滤波', '均衡', '失真', '压缩', '限制']
+export const TRACK_GROUPS: Words[] = ['滤波', '均衡', '失真', '压缩', '混响', '延迟']
+export const MASTER_GROUPS: Words[] = ['滤波', '均衡', '失真', '压缩', '限制']
 
 export type Effects = Partial<Record<KnobName, number>>
 
