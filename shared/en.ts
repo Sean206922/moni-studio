@@ -707,4 +707,5 @@ export const EN = {
   '下一步': 'Next',
   '输入 {0}': 'Input {0}',
   '输出 {0}': 'Output {0}',
+  '检查中': 'Checking',
 } as const

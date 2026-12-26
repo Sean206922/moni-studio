@@ -1,6 +1,6 @@
 import { ArrowUp, AudioLines, Check, ChevronDown, Ellipsis, LoaderCircle, Monitor, Play, Square, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
-import { EFFORTS, nameOfClaude } from '../shared/ai'
+import { AGENT_NAMES, EFFORTS, nameOfClaude } from '../shared/ai'
 import type { Entry, Run } from '../shared/chat'
 import { t, type Words } from '../shared/text'
 import { AgentNeeds } from './AgentSetup'
@@ -429,7 +429,7 @@ function ModelPick({ session, state }: { session: Session; state: SessionState }
   const { source, model, effort, step, agents } = state.ai
   const { isOpen, open, menu } = useMenu(true)
   const { models } = session.ai
-  const name = models.find(({ id }) => id === model)?.name ?? agents.find(({ id }) => id === source)?.name ?? 'Agent'
+  const name = models.find(({ id }) => id === model)?.name ?? AGENT_NAMES[source]
   const sources = agents.filter(({ id, state }) => state !== 'missing' || id === source)
   return (
     <>
@@ -446,7 +446,7 @@ function ModelPick({ session, state }: { session: Session; state: SessionState }
         })),
         EFFORTS.map((one, i) => ({ label: EFFORT_NAMES[one], title: i === 0 ? t('思考') : undefined, hint: t('思考程度　越高越慢，用量越多'), checked: one === effort, run: () => session.ai.chooseModel(model, one) })),
         [
-          ...sources.map(({ id, name }) => ({ label: name, checked: id === source, run: () => void session.ai.choose(id) })),
+          ...sources.map(({ id }) => ({ label: AGENT_NAMES[id], checked: id === source, run: () => void session.ai.choose(id) })),
           { label: t('Agent 设置'), run: () => session.openDialog('settings agent') },
         ],
       ].filter((group) => group.length > 0))}

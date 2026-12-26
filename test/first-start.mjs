@@ -42,6 +42,7 @@ try {
     await language.selectOption('zh')
     await welcome.getByText('选择 Agent').waitFor()
   }
+  await welcome.getByText('检查中').first().waitFor({ state: 'detached' })
   assert.equal(await welcome.getByText('未安装').count(), 3)
   await shot('1-choose')
   step('the first start asks which agent, and none is there')

@@ -1,7 +1,7 @@
 import { blockSrc, isBlockId, MAX_BLOCK_BARS, newId, secondsPerBar, type Clip, type Song } from '../shared/song'
 import { newChat, readChat, titleFrom, type Chat, type ChatInfo, type ChatLine, type Entry, outcomeOf, type Piece, type Run, type SavedDraft, type Verdict } from '../shared/chat'
 import { OWN_AGENT, type AgentCall } from '../shared/agent'
-import { AGENTS, isAgent, isEffort, type AgentId, type AgentInfo, type Effort, type ModelInfo, type Needs, type Progress } from '../shared/ai'
+import { AGENT_NAMES, AGENTS, isAgent, isEffort, type AgentId, type AgentInfo, type Effort, type ModelInfo, type Needs, type Progress } from '../shared/ai'
 import { addToChat, agentInfo, askAgent, listAgents, loadChat, NotReady, removeChat, signInTo } from './api'
 import * as arrange from './arrange'
 import type { ClipRef } from './arrange'
@@ -99,8 +99,8 @@ const MODEL_KEY = 'music-ide:model'
 const EFFORT_KEY = 'music-ide:effort'
 /** The first one had the name for itself once. */
 const modelKey = (source: AgentId) => (source === 'claude-code' ? MODEL_KEY : `${MODEL_KEY}:${source}`)
-const needsOf = ({ name, state }: AgentInfo): AiState['needs'] =>
-  state === 'ready' ? null : { what: state, reason: state === 'missing' ? t('没有安装 {0} 命令行程序', name) : t('{0} 未登录', name) }
+const needsOf = ({ id, state }: AgentInfo): AiState['needs'] =>
+  state === 'ready' ? null : { what: state, reason: state === 'missing' ? t('没有安装 {0} 命令行程序', AGENT_NAMES[id]) : t('{0} 未登录', AGENT_NAMES[id]) }
 /** By the names of the tools, while their input is being written. */
 const CALLS: Record<string, string> = {
   draft_block: t('编写代码'),

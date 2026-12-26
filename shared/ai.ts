@@ -6,6 +6,7 @@ export type Needs = 'signed-out' | 'missing'
 /** The coding agents that can work in the panel. The first is the default. */
 export const AGENTS = ['claude-code', 'codex', 'grok'] as const
 export type AgentId = (typeof AGENTS)[number]
+export const AGENT_NAMES: Record<AgentId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', grok: 'Grok Build' }
 export const isAgent = (name: unknown): name is AgentId => AGENTS.includes(name as AgentId)
 export type AgentState = 'ready' | 'signed-out' | 'missing'
 
@@ -17,7 +18,6 @@ export interface ModelInfo {
 /** A coding agent on this computer. */
 export interface AgentInfo {
   id: AgentId
-  name: string
   state: AgentState
   /** The first is the default. */
   models: ModelInfo[]

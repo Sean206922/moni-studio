@@ -11,7 +11,6 @@ const OWN_SETTINGS = ['--setting-sources', '']
 
 export class ClaudeCode extends CodingAgent {
   readonly id = 'claude-code'
-  readonly name = 'Claude Code'
   protected readonly places = { command: 'claude', npm: '@anthropic-ai/claude-code', folders: ['.local/bin'] }
   protected readonly signInWith = [...OWN_SETTINGS, 'auth', 'login', '--claudeai']
   protected readonly foreignKeys = /^ANTHROPIC_(API_KEY|AUTH_TOKEN)$/i

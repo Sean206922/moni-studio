@@ -13,7 +13,6 @@ const HARMLESS = /^(search_tool|use_tool|todo_write|TodoWrite|CallMcpTool|GetMcp
 /** Grok Build, which was the command line program of Cursor before. */
 export class Grok extends CodingAgent {
   readonly id = 'grok'
-  readonly name = 'Grok Build'
   protected readonly places = { command: 'grok', npm: '@xai-official/grok', folders: ['.grok/bin', '.local/bin'] }
   protected readonly signInWith = ['login']
   protected readonly foreignKeys = /^(XAI_API_KEY|GROK_CODE_XAI_API_KEY|CURSOR_API_KEY)$/i

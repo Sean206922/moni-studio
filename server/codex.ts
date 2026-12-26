@@ -13,7 +13,6 @@ const quoted = (text: string) => JSON.stringify(text)
 
 export class Codex extends CodingAgent {
   readonly id = 'codex'
-  readonly name = 'Codex'
   protected readonly places = { command: 'codex', npm: '@openai/codex', folders: ['AppData/Local/Programs/OpenAI/Codex/bin', '.local/bin'] }
   protected readonly signInWith = ['login']
   protected readonly foreignKeys = /^(OPENAI|CODEX)_API_KEY$/i

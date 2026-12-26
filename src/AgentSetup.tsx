@@ -1,6 +1,6 @@
 import { Check, Copy } from 'lucide-react'
 import { useEffect } from 'react'
-import type { AgentId, AgentInfo } from '../shared/ai'
+import { AGENT_NAMES, AGENTS, type AgentId, type AgentState } from '../shared/ai'
 import { openTerminal } from './api'
 import { WINDOWS } from './keys'
 import type { Session, SessionState } from './session'
@@ -32,6 +32,8 @@ const SETUP: Record<AgentId, { account: string; script: string; npm: string; sig
 }
 const installOf = (id: AgentId) => (WINDOWS ? `powershell -ExecutionPolicy ByPass -c "irm ${SETUP[id].script} | iex"` : `npm install -g ${SETUP[id].npm}`)
 
+const STATES: Record<AgentState, string> = { ready: t('已登录'), 'signed-out': t('未登录'), missing: t('未安装') }
+
 interface Props {
   session: Session
   state: SessionState
@@ -42,48 +44,45 @@ export function AgentRows({ session, state, canConnect = false }: Props & { canC
   const { agents, source, step } = state.ai
   return (
     <div className="agents" role="radiogroup" aria-label={t('使用的 Agent')}>
-      {agents.map((agent) => (
-        <div key={agent.id}>
-          <label>
-            <input type="radio" name="agent" checked={source === agent.id} disabled={step !== null} onChange={() => void session.ai.choose(agent.id)} />
-            {agent.name}
-            <small>{SETUP[agent.id].account}</small>
-          </label>
-          <AgentState agent={agent} />
-          {canConnect && agent.state !== 'ready' && (
-            <button
-              type="button"
-              className="plain"
-              aria-label={t('连接 {0}', agent.name)}
-              disabled={step !== null}
-              onClick={() => {
-                void session.ai.choose(agent.id)
-                session.openDialog('connect')
-              }}
-            >
-              {t('连接')}
-            </button>
-          )}
-        </div>
-      ))}
+      {AGENTS.map((id) => {
+        const at = agents.find((agent) => agent.id === id)?.state
+        return (
+          <div key={id}>
+            <label>
+              <input type="radio" name="agent" checked={source === id} disabled={step !== null} onChange={() => void session.ai.choose(id)} />
+              {AGENT_NAMES[id]}
+              <small>{SETUP[id].account}</small>
+            </label>
+            <span className={at}>{at ? STATES[at] : t('检查中')}</span>
+            {canConnect && at !== 'ready' && (
+              <button
+                type="button"
+                className="plain"
+                aria-label={t('连接 {0}', AGENT_NAMES[id])}
+                disabled={step !== null}
+                onClick={() => {
+                  void session.ai.choose(id)
+                  session.openDialog('connect')
+                }}
+              >
+                {t('连接')}
+              </button>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
 
-function AgentState({ agent: { state } }: { agent: AgentInfo }) {
-  if (state === 'ready') return <span className="ready">{t('已登录')}</span>
-  return <span>{state === 'missing' ? t('未安装') : t('未登录')}</span>
-}
-
 /** How to install the chosen agent and sign in to it. It notices by itself when each is done. */
 export function AgentGuide({ session, state }: Props) {
-  const { source, agents, signingIn } = state.ai
-  const agent = agents.find(({ id }) => id === source)
-  const isReady = agent?.state === 'ready'
-  useEffect(() => (isReady ? undefined : session.ai.watch(source)), [session, source, isReady])
-  if (!agent) return null
-  const { id, name } = agent
-  const isThere = agent.state !== 'missing'
+  const { source: id, agents, signingIn } = state.ai
+  const name = AGENT_NAMES[id]
+  const at = agents.find((agent) => agent.id === id)?.state
+  const isReady = at === 'ready'
+  useEffect(() => (isReady ? undefined : session.ai.watch(id)), [session, id, isReady])
+  const isThere = at === 'ready' || at === 'signed-out'
   return (
     <ol className="guide">
       <Part number={1} title={t('安装')} isDone={isThere} done={t('已安装')}>
@@ -104,7 +103,7 @@ export function AgentGuide({ session, state }: Props) {
       </Part>
       <Part number={2} title={t('登录')} isDone={isReady} done={t('已登录')} isLater={!isThere}>
         <div className="guide-buttons">
-          <SignIn session={session} state={state} id={id} name={name} />
+          <SignIn session={session} state={state} id={id} />
           {signingIn === id && <span role="status">{t('请在浏览器里完成登录')}</span>}
         </div>
         <p>{t('浏览器没有打开时，在新的命令行窗口运行：')}</p>
@@ -147,7 +146,8 @@ export function Command({ session, text }: { session: Session; text: string }) {
 }
 
 /** The sign-in is the one of the agent itself. It opens the browser. */
-function SignIn({ session, state, id, name }: Props & { id: AgentId; name: string }) {
+function SignIn({ session, state, id }: Props & { id: AgentId }) {
+  const name = AGENT_NAMES[id]
   const isWaiting = state.ai.signingIn === id
   return (
     <button type="button" className="plain" aria-label={t('登录 {0}', name)} data-hint={t('打开浏览器，登录 {0}', name)} disabled={isWaiting} onClick={() => void session.ai.signIn(id)}>
@@ -158,16 +158,15 @@ function SignIn({ session, state, id, name }: Props & { id: AgentId; name: strin
 
 /** In the panel: the one thing that is in the way of a request. */
 export function AgentNeeds({ session, state }: Props) {
-  const { needs, source, signingIn, agents } = state.ai
+  const { needs, source, signingIn } = state.ai
   if (!needs) return null
-  const agent = agents.find(({ id }) => id === source)
   return (
     <div className="ai-needs" role="status">
       <p>{signingIn !== null && signingIn === source ? t('请在浏览器里完成登录') : needs.reason}</p>
       <div>
-        {needs.what === 'signed-out' && agent && <SignIn session={session} state={state} id={agent.id} name={agent.name} />}
-        {needs.what === 'missing' && agent && (
-          <button className="plain" aria-label={t('连接 {0}', agent.name)} onClick={() => session.openDialog('connect')}>
+        {needs.what === 'signed-out' && <SignIn session={session} state={state} id={source} />}
+        {needs.what === 'missing' && (
+          <button className="plain" aria-label={t('连接 {0}', AGENT_NAMES[source])} onClick={() => session.openDialog('connect')}>
             {t('连接')}
           </button>
         )}

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { GUIDE, withWishes } from './guide'
 import { pathNow } from './windowsPath'
-import type { AgentId, AgentInfo, AgentReply, AgentRequest, AgentState, ModelInfo, Needs, Progress } from '../shared/ai'
+import { AGENT_NAMES, type AgentId, type AgentInfo, type AgentReply, type AgentRequest, type AgentState, type ModelInfo, type Needs, type Progress } from '../shared/ai'
 import { t } from '../shared/text'
 
 const SYSTEM = `你是 music-ide 里的 Agent。用户在软件右边的面板里对你说话，你的回答显示在那里。
@@ -61,7 +61,6 @@ export const TOKEN = 'MUSIC_IDE_TOKEN'
  */
 export abstract class CodingAgent {
   abstract readonly id: AgentId
-  abstract readonly name: string
   protected abstract readonly places: Places
   /** The arguments that start the sign-in, which opens the browser. */
   protected abstract readonly signInWith: string[]
@@ -75,14 +74,18 @@ export abstract class CodingAgent {
     private readonly wishes: () => string | undefined = () => undefined,
   ) {}
 
+  protected get name() {
+    return AGENT_NAMES[this.id]
+  }
+
   abstract reply(request: AgentRequest, address: Address, signal: AbortSignal, report?: (progress: Progress) => void): Promise<AgentReply>
   /** Whether requests can work, as far as the program knows, and with which models. */
   protected abstract look(): Promise<{ state: AgentState; models: ModelInfo[] }>
 
   async info(): Promise<AgentInfo> {
-    const { id, name } = this
-    if (!(await this.find())) return { id, name, state: 'missing', models: [] }
-    return { id, name, ...(await this.look().catch(() => ({ state: 'signed-out' as const, models: [] }))) }
+    const { id } = this
+    if (!(await this.find())) return { id, state: 'missing', models: [] }
+    return { id, ...(await this.look().catch(() => ({ state: 'signed-out' as const, models: [] }))) }
   }
 
   async startSignIn() {

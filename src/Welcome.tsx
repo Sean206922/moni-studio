@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AGENT_NAMES } from '../shared/ai'
 import { AgentGuide, AgentRows } from './AgentSetup'
 import type { Session, SessionState } from './session'
 import { LanguageChoice } from './SettingsDialog'
@@ -24,16 +25,15 @@ function Steps({ session, state, onClose, isFirstStart = false }: Props & { isFi
   const box = useRef<HTMLDialogElement>(null)
   const [isChoosing, setChoosing] = useState(isFirstStart)
   const { source, agents, step } = state.ai
-  const agent = agents.find(({ id }) => id === source)
-  const isReady = agent?.state === 'ready'
+  const isReady = agents.find(({ id }) => id === source)?.state === 'ready'
   useEffect(() => box.current!.showModal(), [])
-  useEffect(() => box.current!.querySelector<HTMLElement>('.apply:enabled, .guide button')?.focus(), [isChoosing, agent === undefined])
+  useEffect(() => box.current!.querySelector<HTMLElement>('.apply, .guide button')?.focus(), [isChoosing])
   const close = () => box.current!.close()
   return (
     <dialog
       ref={box}
       className="dialog welcome"
-      aria-label={isChoosing ? t('欢迎使用') : t('连接 {0}', agent?.name ?? 'Agent')}
+      aria-label={isChoosing ? t('欢迎使用') : t('连接 {0}', AGENT_NAMES[source])}
       onClose={() => {
         if (isFirstStart) void session.choose({ isWelcomed: true })
         onClose()
@@ -53,7 +53,7 @@ function Steps({ session, state, onClose, isFirstStart = false }: Props & { isFi
         </>
       ) : (
         <>
-          <h2>{t('连接 {0}', agent?.name ?? 'Agent')}</h2>
+          <h2>{t('连接 {0}', AGENT_NAMES[source])}</h2>
           <AgentGuide session={session} state={state} />
         </>
       )}
@@ -69,7 +69,7 @@ function Steps({ session, state, onClose, isFirstStart = false }: Props & { isFi
           </button>
         )}
         {isChoosing && !isReady ? (
-          <button className="apply" disabled={!agent} onClick={() => setChoosing(false)}>
+          <button className="apply" onClick={() => setChoosing(false)}>
             {t('下一步')}
           </button>
         ) : (
