@@ -1,0 +1,83 @@
+<p align="center"><img src="docs/images/icon.png" width="96" alt=""></p>
+
+<h1 align="center">Moni</h1>
+
+<p align="center">时间线上的每个片段都是代码的音乐制作软件。</p>
+
+<p align="center"><a href="README.md">English</a> · 中文</p>
+
+![Moni 打开一首歌：上面是轨道和片段，下面是选中片段的代码和旋钮](docs/images/moni.png)
+
+写几行 [Strudel](https://strudel.cc) 代码，就得到一个片段。可以拖动、循环、分割，给轨道加效果，录一段人声，再导出整首歌。拧旋钮，代码里的数字跟着变；改数字，旋钮也跟着动。
+
+也可以让编程 Agent 和你写同一首歌。它把草稿放在你的片段旁边，你用耳朵对比，接受以后才会改动。
+
+## 下载
+
+**[Windows 版](https://github.com/Sean206922/moni-studio/releases/latest)**（Windows 10 或 11，64 位）
+
+安装包还没有代码签名。Windows 提示“已保护你的电脑”时，点**更多信息**，再点**仍要运行**。
+
+写代码、编排、播放、录音和导出都不用联网，也不用账号。macOS 和 Linux 可以[从源码运行](#从源码运行)浏览器版。
+
+## 功能
+
+- **时间线：** 片段、循环、标记、自动化、淡入淡出，多个片段一起改
+- **代码和旋钮：** 每个声音的包络、滤波、失真、空间和输出，写代码或者拧旋钮
+- **音符：** 钢琴卷帘和鼓的步进，改的就是代码里的音符，支持导入和导出 MIDI
+- **音频：** 导入或录音，音高和速度分开调，倒放，淡入淡出，不改动原文件
+- **混音：** 每条轨道有效果和侧链，主输出有均衡、压缩和限制器
+- **现场：** 用代码显示所有轨道，正在响的音符会亮
+- **导出：** WAV 或 MP3，整首或分轨。片段导出的 WAV 里带着代码，拖回来还能接着改
+- **语言：** 中文和英文
+
+## Agent
+
+Moni 启动的是你自己安装并登录的命令行程序，用你自己的套餐。
+
+| Agent | 需要 |
+| --- | --- |
+| [Claude Code](https://code.claude.com/docs) | Claude 付费套餐 |
+| [Codex](https://learn.chatgpt.com/docs/codex/cli) | ChatGPT 套餐 |
+| [Grok Build](https://docs.grok.com/build/overview) | 包含它的套餐 |
+
+第一次打开时有安装步骤，可以跳过。Agent 只有修改当前这首歌的工具，不能碰别的文件，也不能运行命令。习惯用终端的话，可以通过 MCP 连接。
+
+Moni 是独立项目，和这些程序背后的公司没有关系，也没有得到它们的认可。
+
+## 隐私
+
+- Moni 没有账号，不做统计，也没有自己的服务器。歌曲、对话和崩溃记录都留在你的电脑上。
+- 用 Agent 时，你的要求、编排和它需要的代码会发给那个 Agent 的公司。音频文件不会发出去。
+
+详见 [PRIVACY.md](PRIVACY.md)。
+
+## 目前的限制
+
+- 早期版本，重要的歌请自己留备份
+- Windows 版不会自动更新
+- 只有 4/4 拍
+- 代码块最长 8 小节，片段可以循环它
+- 不支持 VST、AU 插件和 MIDI 键盘输入
+
+## 从源码运行
+
+需要 [Node.js](https://nodejs.org) 20 或更新的版本，以及 Chrome 或 Edge。
+
+```
+npm install
+npm run build
+npm start
+```
+
+`npm run desktop` 打开桌面窗口。`npm run package` 打包安装程序，只能在 Windows 上运行。
+
+全部功能见[使用手册](docs/manual.zh-CN.md)。
+
+## 参与
+
+问题和想法请发到 [Issues](https://github.com/Sean206922/moni-studio/issues)。提交代码前先看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+[AGPL-3.0-or-later](LICENSE)。声音由 [Strudel](https://codeberg.org/uzu/strudel) 和 superdough 生成，它们用同一个许可证。Moni 这个名字和图标不在许可范围内。

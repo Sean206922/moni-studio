@@ -1,0 +1,22 @@
+name: Bug / 问题
+description: Something does not work / 有功能不正常
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 出现了什么
+      description: What you did, what you expected, what you got. / 你做了什么，本来应该怎样，实际怎样。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / 诊断信息
+      description: Settings > General > Copy diagnostics. It holds no songs and no conversations. / 设置 > 通用 > 复制诊断信息，不含歌曲和对话。
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures or files / 截图或文件
+      description: This page is public. Remove the chats folder from a song before you attach it. / 这个页面是公开的，附上歌曲前请删掉里面的 chats 文件夹。

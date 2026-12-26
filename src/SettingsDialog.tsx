@@ -21,6 +21,9 @@ interface Props {
   state: SessionState
 }
 
+/** Where everybody who has the program finds its source, as its license asks. */
+const SOURCE = 'https://github.com/Sean206922/moni-studio'
+
 /** Every choice counts at once, as in other music software. */
 export function SettingsDialog({ session, state, page, onClose }: Props & { page: SettingsPage; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null)
@@ -85,6 +88,9 @@ function General({ session, state }: Props) {
         <span>{version}</span>
         <a className="plain" href="/licenses.md" target="_blank">
           {t('开源许可')}
+        </a>
+        <a className="plain" href={SOURCE} target="_blank" rel="noreferrer">
+          {t('源代码')}
         </a>
         <button className="plain" data-hint={t('版本、系统、Agent 状态和崩溃记录。不含歌曲和对话')} onClick={() => void session.copyReport()}>
           {t('复制诊断信息')}

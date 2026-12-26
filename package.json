@@ -73,7 +73,7 @@
         "nsis"
       ],
       "icon": "desktop/icon.ico",
-      "artifactName": "Moni-${version}-安装.${ext}"
+      "artifactName": "Moni-${version}-setup.${ext}"
     },
     "nsis": {
       "oneClick": true,

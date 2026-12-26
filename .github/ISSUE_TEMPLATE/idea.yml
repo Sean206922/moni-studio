@@ -1,0 +1,11 @@
+name: Idea / 想法
+description: Something Moni should do / 希望 Moni 能做什么
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you want to do / 你想做什么
+      description: Describe the music task. If another program does it well, name it. / 说说做音乐时遇到的事。别的软件做得好，也可以写上。
+    validations:
+      required: true

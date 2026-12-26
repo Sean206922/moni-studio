@@ -657,6 +657,7 @@ export const EN = {
   '未登录': 'Not signed in',
   '文件夹': 'Folder',
   '开源许可': 'Open-source licenses',
+  '源代码': 'Source code',
   '本机服务已断开，改动尚未保存。重新打开软件后继续': 'The app lost its local service. Changes are not saved yet. Open the app again to go on',
   '模型：{0} {1}': 'Model: {0} {1}',
   '欢迎使用': 'Welcome',
