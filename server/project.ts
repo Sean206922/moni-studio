@@ -181,8 +181,9 @@ export class Project {
   /** Whether nobody has done anything with it since it was made. */
   async isBlank(): Promise<boolean> {
     const { song, names, chats } = await this.read()
-    const withoutIds = (s: Song) => JSON.stringify(s, (key, value) => (key === 'id' ? undefined : value))
-    return names.blocks.length + names.audio.length + chats.length === 0 && withoutIds(song) === withoutIds(parseSong(starter()))
+    // The first tracks are named in the language of that day.
+    const plain = (s: Song) => JSON.stringify(s, (key, value) => (key === 'id' ? undefined : key === 'name' ? value.replace(/^(轨道|Track) (?=\d+$)/, '') : value))
+    return names.blocks.length + names.audio.length + chats.length === 0 && plain(song) === plain(parseSong(starter()))
   }
 
   /** Until everything that is being written has arrived. */

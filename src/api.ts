@@ -85,6 +85,7 @@ export const removeChat = (id: string) => call('DELETE', `chat/${id}`)
 export const openSong = (id: string) => call('POST', 'open-song', id)
 export const listAgents = async (): Promise<AgentInfo[]> => (await call('GET', 'agents')).json()
 export const agentInfo = async (id: AgentId): Promise<AgentInfo> => (await call('GET', `agent/${id}`)).json()
+export const loadReport = async (): Promise<string> => (await (await call('GET', 'report')).json()).text
 export const openTerminal = () => call('POST', 'open-terminal')
 export const signInTo = (id: AgentId) => call('POST', `agent-sign-in/${id}`)
 export const askAgent = (request: AgentRequest, signal: AbortSignal, onProgress: (progress: Progress) => void) => ask<AgentReply>('agent', request, signal, onProgress)

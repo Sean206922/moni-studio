@@ -71,13 +71,14 @@ async function start() {
 /** Resolves with the address of the page. */
 function startService(port: number) {
   return new Promise<string>((resolve, reject) => {
-    const child = utilityProcess.fork(path.join(here, 'main.js'), ['--no-open'], { stdio: 'pipe', serviceName: 'music-ide', env: { ...process.env, PORT: String(port), MUSIC_IDE_LOCALE: locale() } })
+    const child = utilityProcess.fork(path.join(here, 'main.js'), ['--no-open'], { stdio: 'pipe', serviceName: 'music-ide', env: { ...process.env, PORT: String(port), MUSIC_IDE_LOCALE: locale(), MUSIC_IDE_CRASHES: crashFile() } })
     let problems = ''
     child.stderr?.on('data', (text) => (problems = `${problems}${text}`.slice(-2000)))
     child.stdout?.resume()
     let started = 0
     child.on('message', (message: FromService) => {
       if ('pickFrom' in message) return void pickFolder(message.pickFrom).then((folder) => child.postMessage({ folder } satisfies ToService))
+      if ('scale' in message) return void (window && setScale(window, message.scale))
       started = Date.now()
       resolve(message.url)
     })
@@ -132,12 +133,18 @@ function guard(origin: string) {
   })
 }
 
+/** Everything gets larger or smaller, and so does the least room that it needs. */
+function setScale(own: BrowserWindow, percent: number) {
+  const factor = percent / 100
+  const { width, height } = screen.getDisplayMatching(own.getBounds()).workAreaSize
+  own.setMinimumSize(Math.min(width, Math.round(1100 * factor)), Math.min(height, Math.round(600 * factor)))
+  own.webContents.setZoomFactor(factor)
+}
+
 function open(url: string) {
   const { isMaximized, ...bounds } = lastWindow()
   const own = (window = new BrowserWindow({
     ...bounds,
-    minWidth: 1100,
-    minHeight: 600,
     show: false,
     title: 'music-ide',
     backgroundColor: '#16181c',
@@ -149,6 +156,10 @@ function open(url: string) {
       backgroundThrottling: false,
     },
   }))
+  const { scale = 100 } = new SettingsFile(SETTINGS_DIR).now
+  setScale(own, scale)
+  // Chromium remembers the size for the address, and may have another one.
+  own.webContents.on('did-navigate', () => setScale(own, new SettingsFile(SETTINGS_DIR).now.scale ?? 100))
   own.once('ready-to-show', () => {
     if (isMaximized) own.maximize()
     own.show()
@@ -185,7 +196,7 @@ function comeBack(own: BrowserWindow) {
   own.webContents.on('render-process-gone', (_, { reason, exitCode }) => {
     if (reason === 'clean-exit' || isQuitting) return
     try {
-      appendFileSync(path.join(app.getPath('userData'), 'crashes.log'), `${new Date().toISOString()} ${app.getVersion()} ${reason} ${exitCode}\n`)
+      appendFileSync(crashFile(), `${new Date().toISOString()} ${app.getVersion()} ${reason} ${exitCode}\n`)
     } catch {
       // Coming back matters more.
     }
@@ -212,6 +223,7 @@ function goesOnAnyway() {
   return dialog.showMessageBoxSync({ type: 'warning', message: t('浏览器版还在运行'), detail: t('两边同时打开同一首歌，后保存的会覆盖先保存的。请先关掉浏览器版。'), buttons: [t('退出'), t('仍然打开')], defaultId: 0, cancelId: 0, noLink: true }) === 1
 }
 
+const crashFile = () => path.join(app.getPath('userData'), 'crashes.log')
 const windowFile = () => path.join(app.getPath('userData'), 'window.json')
 
 function lastWindow(): { width: number; height: number; x?: number; y?: number; isMaximized: boolean } {

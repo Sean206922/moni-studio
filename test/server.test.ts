@@ -195,10 +195,27 @@ it('a song that was moved away is shown as missing until the person takes it off
 
 it('keeps the choices of the person in a file, and nothing that makes no sense', async () => {
   const { body } = await json('PUT', '/api/settings', { language: 'en', wishes: ' no hats ', isWelcomed: true, songs: ['/etc'] })
-  expect(body).toMatchObject({ language: 'en', wishes: 'no hats', isWelcomed: true, canPick: false })
+  expect(body).toMatchObject({ language: 'en', wishes: 'no hats', isWelcomed: true, isClient: false })
   expect(JSON.parse(await readFile(path.join(base, 'settings', 'settings.json'), 'utf8'))).toEqual({ language: 'en', wishes: 'no hats', isWelcomed: true })
   expect((await json('PUT', '/api/settings', { folder: 'not/absolute' })).status).toBe(400)
   expect((await json('PUT', '/api/settings', { language: 'zh' })).body.language).toBe('zh')
+})
+
+it('starts with the song that was changed last when the person wants that, but not with an empty one', async () => {
+  const song = (name: string, tracks: unknown[]) =>
+    mkdir(path.join(base, 'songs', name), { recursive: true }).then(() => writeFile(path.join(base, 'songs', name, 'song.json'), JSON.stringify({ version: 1, bpm: 120, blocks: {}, tracks })))
+  const tracks = [{ id: 't', name: 'Bass', volume: 1, pan: 0, mute: false, solo: false, clips: [] }]
+  await song('Older', tracks)
+  await new Promise((done) => setTimeout(done, 20))
+  await song('Newer', tracks)
+  expect(path.basename((await openLibrary()).current.dir)).not.toBe('Newer')
+  // The blank song that this made is newer, and was named in another language.
+  await json('PUT', '/api/settings', { startWith: 'last', scale: 125, language: 'en' })
+  expect((await json('PUT', '/api/settings', { scale: 33 })).body.scale).toBe(125)
+  expect(path.basename((await openLibrary()).current.dir)).toBe('Newer')
+  await writeFile(path.join(base, 'songs', 'Newer', 'song.json'), 'broken')
+  expect(path.basename((await openLibrary()).current.dir)).toBe('Older')
+  await json('PUT', '/api/settings', { language: 'zh' })
 })
 
 it('says how each agent adds the tools', async () => {

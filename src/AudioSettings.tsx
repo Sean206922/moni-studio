@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { t, type Words } from '../shared/text'
 import { Input } from './recorder'
 import type { Session, SessionState } from './session'
@@ -8,27 +8,38 @@ const COUNT_INS = [
   [1, t('1 小节')],
   [2, t('2 小节')],
 ] as const
+const BUFFERS = [
+  ['interactive', t('低延迟')],
+  ['balanced', t('标准')],
+  ['playback', t('稳定')],
+] as const
 /** The meter starts here. */
 const LOWEST = -54
 
 export function AudioSettings({ session, state }: { session: Session; state: SessionState }) {
   const level = useRef<HTMLElement>(null)
-  const { device, output, countIn, monitor, offset } = state.input
+  const { device, output, buffer, clicks, countIn, monitor, offset } = state.input
+  // A new buffer loads the page again.
+  const isBusy = state.ai.step !== null || state.recording !== null
   const [devices, setDevices] = useState<{ id: string; name: string }[]>([])
   const [outputs, setOutputs] = useState<{ id: string; name: string }[]>([])
+  const [isTesting, setTesting] = useState(false)
   const [found, setFound] = useState<{ latency: number } | { problem: string } | null>(null)
 
-  // The input is open as long as this page, to show its level.
+  // Their names only come with the permission to listen.
+  const list = useCallback(async () => {
+    setDevices(await Input.devices())
+    setOutputs(await Input.devices('audiooutput'))
+  }, [])
+  useEffect(() => void list().catch(() => {}), [list])
+
+  // Only when asked for: an open input switches wireless headphones to the quality of a phone call.
   useEffect(() => {
+    if (!isTesting) return
     let input: Input | null = null
     let isOver = false
     let frame = 0
     setFound(null)
-    // Their names only come with the permission to listen.
-    const list = async () => {
-      setDevices(await Input.devices())
-      setOutputs(await Input.devices('audiooutput'))
-    }
     Input.open(session.player.context, device).then(
       async (opened) => {
         if (isOver) return opened.close()
@@ -55,25 +66,54 @@ export function AudioSettings({ session, state }: { session: Session; state: Ses
       cancelAnimationFrame(frame)
       input?.close()
     }
-  }, [session, device])
+  }, [session, device, isTesting, list])
 
   return (
     <>
+      <h3>{t('回放')}</h3>
       <fieldset>
         <legend>{t('输出')}</legend>
         <Devices label={t('输出设备')} unnamed="输出 {0}" devices={outputs} value={output} onChange={(id) => session.setInput({ output: id })} />
+        <button className="plain" aria-label={t('测试输出')} onClick={() => void session.player.test()}>
+          {t('测试')}
+        </button>
       </fieldset>
+      <fieldset role="radiogroup" aria-label={t('缓冲')}>
+        <legend>{t('缓冲')}</legend>
+        {BUFFERS.map(([id, name]) => (
+          <label key={id}>
+            <input type="radio" name="buffer" checked={buffer === id} disabled={isBusy} onChange={() => session.setInput({ buffer: id })} />
+            {name}
+          </label>
+        ))}
+        <small>{t('有爆音时选“稳定”')}</small>
+      </fieldset>
+      <fieldset>
+        <legend>{t('节拍器')}</legend>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={clicks}
+          aria-label={t('节拍器音量')}
+          onChange={(e) => session.setInput({ clicks: Number(e.target.value) })}
+        />
+        <span className="percent">{Math.round(clicks * 100)}%</span>
+      </fieldset>
+      <h3>{t('录制')}</h3>
       <fieldset>
         <legend>{t('输入')}</legend>
         <Devices label={t('输入设备')} unnamed="输入 {0}" devices={devices} value={device} onChange={(id) => session.setInput({ device: id })} />
       </fieldset>
       <fieldset>
         <legend>{t('电平')}</legend>
-        <span className="input-level">
-          <i ref={level} />
-        </span>
+        <span className="input-level">{isTesting && <i ref={level} />}</span>
+        <button className="plain" aria-label={isTesting ? t('停止测试输入') : t('测试输入')} onClick={() => setTesting(!isTesting)}>
+          {isTesting ? t('停止') : t('测试')}
+        </button>
       </fieldset>
-      {found && 'problem' in found && <p role="alert">{found.problem}</p>}
+      {isTesting && found && 'problem' in found && <p role="alert">{found.problem}</p>}
       <fieldset>
         <legend>{t('预备拍')}</legend>
         {COUNT_INS.map(([bars, name]) => (

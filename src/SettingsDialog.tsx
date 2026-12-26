@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MAX_WISHES } from '../shared/settings'
+import { MAX_WISHES, SCALES, type Scale } from '../shared/settings'
 import { languageNow, t, type Language } from '../shared/text'
 import type { AgentId } from '../shared/ai'
 import { AgentRows, Command } from './AgentSetup'
@@ -50,12 +50,31 @@ export function SettingsDialog({ session, state, page, onClose }: Props & { page
 }
 
 function General({ session, state }: Props) {
-  const { folder, version } = state.settings
+  const { folder, version, startWith, scale = 100, isClient } = state.settings
   return (
     <>
       <fieldset>
         <legend>{t('语言')}</legend>
         <LanguageChoice session={session} state={state} />
+      </fieldset>
+      {isClient && (
+        <fieldset>
+          <legend>{t('界面大小')}</legend>
+          <select aria-label={t('界面大小')} value={scale} onChange={(e) => void session.choose({ scale: Number(e.target.value) as Scale })}>
+            {SCALES.map((percent) => (
+              <option key={percent} value={percent}>
+                {percent}%
+              </option>
+            ))}
+          </select>
+        </fieldset>
+      )}
+      <fieldset>
+        <legend>{t('启动时')}</legend>
+        <select aria-label={t('启动时')} value={startWith ?? ''} onChange={(e) => void session.choose({ startWith: e.target.value === 'last' ? 'last' : null })}>
+          <option value="">{t('新建空白歌曲')}</option>
+          <option value="last">{t('打开上次修改的歌曲')}</option>
+        </select>
       </fieldset>
       <fieldset>
         <legend>{t('新歌位置')}</legend>
@@ -67,6 +86,9 @@ function General({ session, state }: Props) {
         <a className="plain" href="/licenses.md" target="_blank">
           {t('开源许可')}
         </a>
+        <button className="plain" data-hint={t('版本、系统、Agent 状态和崩溃记录。不含歌曲和对话')} onClick={() => void session.copyReport()}>
+          {t('复制诊断信息')}
+        </button>
       </fieldset>
     </>
   )
@@ -118,18 +140,18 @@ function Outside({ session }: { session: Session }) {
     agentCommands().then(setCommands, (e: Error) => session.tell(e.message, true))
   }, [session])
   return (
-    <section>
-      <h3>
-        {t('从终端连接')}
+    <details>
+      <summary>{t('从终端连接')}</summary>
+      <div>
         <select aria-label={t('从终端连接')} value={id} onChange={(e) => setId(e.target.value as AgentId)}>
           <option value="claude-code">Claude Code</option>
           <option value="codex">Codex</option>
           <option value="grok">Grok Build</option>
         </select>
-      </h3>
+        <p>{t('在终端运行一次。草稿仍在软件里试听和接受')}</p>
+      </div>
       <Command session={session} text={commands?.[id] ?? ''} />
-      <p>{t('在终端运行一次。草稿仍在软件里试听和接受')}</p>
-    </section>
+    </details>
   )
 }
 

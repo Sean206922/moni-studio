@@ -15,7 +15,8 @@ import { AgentError, type CodingAgent } from './codingAgent'
 import type { Library } from './library'
 import type { Project } from './project'
 import { openOutside, openTerminal } from './openOutside'
-import { MAX_WISHES, type Choices, type PageSettings } from '../shared/settings'
+import { report as reportOf } from './report'
+import { isScale, MAX_WISHES, type Choices, type PageSettings } from '../shared/settings'
 import { languageNow, t } from '../shared/text'
 
 const MAX_BODY = 200 * 1024 * 1024
@@ -50,7 +51,14 @@ class HttpError extends Error {
  * The local service. Only the app page may use /api: it carries a token for its
  * song that no other page, the render room included, can read.
  */
-export function createApp(library: Library, webDir: string, agents: CodingAgent[], { mcpFile = '', version = '', pickFolder }: { mcpFile?: string; version?: string; /** Shows the window of the system. Null if the person closed it. */ pickFolder?: (from: string) => Promise<string | null> } = {}) {
+/** What only the window of the desktop program can do. */
+export interface Client {
+  /** Null if the person closed the window for it. */
+  pickFolder: (from: string) => Promise<string | null>
+  setScale: (percent: number) => void
+}
+
+export function createApp(library: Library, webDir: string, agents: CodingAgent[], { mcpFile = '', version = '', client }: { mcpFile?: string; version?: string; client?: Client } = {}) {
   const bridge = new Bridge()
   // For the agent of the panel. Another program would have to start first, and Claude Code does not always wait for that.
   const ownTools = createMcpHandler(() => agentTools((tool, input) => bridge.ask(library.current.key, { tool, input, client: OWN_AGENT })))
@@ -136,15 +144,17 @@ export function createApp(library: Library, webDir: string, agents: CodingAgent[
       if (req.method === 'PUT') {
         library.settings.change(badRequest(await body(req), (b) => choicesIn(JSON.parse(b.toString('utf8')))))
         library.settings.speak()
+        client?.setScale(library.settings.now.scale ?? 100)
       }
-      const { language, isWelcomed, wishes } = library.settings.now
-      return json({ language, isWelcomed, wishes, folder: library.folder, version, canPick: pickFolder !== undefined } satisfies PageSettings)
+      const { language, isWelcomed, wishes, startWith, scale } = library.settings.now
+      return json({ language, isWelcomed, wishes, startWith, scale, folder: library.folder, version, isClient: client !== undefined } satisfies PageSettings)
     }
-    if (req.method === 'POST' && route === 'pick-folder') return json({ folder: (await pickFolder?.((await body(req)).toString('utf8'))) ?? null })
+    if (req.method === 'POST' && route === 'pick-folder') return json({ folder: (await client?.pickFolder((await body(req)).toString('utf8'))) ?? null })
     if (req.method === 'POST' && route === 'show-folder') {
       openOutside(project.dir)
       return json({})
     }
+    if (req.method === 'GET' && route === 'report') return json({ text: await reportOf(version, await Promise.all(agents.map((agent) => agent.info()))) })
     if (req.method === 'POST' && route === 'open-terminal') {
       await openTerminal()
       return json({})
@@ -269,13 +279,15 @@ function badRequest<T>(data: Buffer, parse: (data: Buffer) => T): T {
 }
 
 /** Only what the page may change, and only if it makes sense. */
-function choicesIn({ language, isWelcomed, wishes, folder }: Record<string, unknown>): Choices {
+function choicesIn({ language, isWelcomed, wishes, folder, startWith, scale }: Record<string, unknown>): Choices {
   return {
     ...((language === 'zh' || language === 'en') && { language }),
     ...(language === null && { language: undefined }),
     ...(isWelcomed === true && { isWelcomed }),
     ...(typeof folder === 'string' && { folder: folderIn(folder) }),
     ...(typeof wishes === 'string' && { wishes: wishes.trim().slice(0, MAX_WISHES) }),
+    ...((startWith === 'last' || startWith === null) && { startWith: startWith ?? undefined }),
+    ...(isScale(scale) && { scale }),
   }
 }
 

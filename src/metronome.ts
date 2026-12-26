@@ -8,6 +8,8 @@ export class Metronome {
   /** Up to where the clicks are lined up already. */
   private until = 0
   isOn = false
+  /** From 0 to 1. */
+  volume = 0.5
 
   constructor(private readonly context: AudioContext) {}
 
@@ -29,7 +31,8 @@ export class Metronome {
   click(at: number, isFirst: boolean) {
     const node = new OscillatorNode(this.context, { frequency: isFirst ? 1760 : 1175 })
     const gain = new GainNode(this.context, { gain: 0 })
-    gain.gain.setValueAtTime(0.3, at).exponentialRampToValueAtTime(1e-3, at + CLICK_SECONDS)
+    // The ear hears steps of the square as even.
+    gain.gain.setValueAtTime(Math.max(1e-4, 1.2 * this.volume ** 2), at).exponentialRampToValueAtTime(1e-4, at + CLICK_SECONDS)
     node.connect(gain).connect(this.context.destination)
     node.start(at)
     node.stop(at + CLICK_SECONDS)

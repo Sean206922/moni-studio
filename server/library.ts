@@ -45,7 +45,9 @@ export class Library {
       return Project.open(sample)
     })
     const extra = new Set([path.resolve(sample), project.dir])
-    return new Library(songsDir, await secretIn(settingsDir), extra, new Set([project]), project, settings)
+    const library = new Library(songsDir, await secretIn(settingsDir), extra, new Set([project]), project, settings)
+    if (!folder && settings.now.startWith === 'last') await library.useLast(path.resolve(sample))
+    return library
   }
 
   /**
@@ -76,6 +78,15 @@ export class Library {
       ...(songs[i]!.isMissing && { isMissing: true }),
       ...((songs[i]!.isMissing || names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!)) && { place: path.dirname(dir) }),
     }))
+  }
+
+  /** The song that was changed last, if there is one with something in it. */
+  private async useLast(sample: string) {
+    const songs = (await this.songs()).filter(({ dir, isMissing }) => !isMissing && dir !== sample)
+    for (const { dir } of songs.sort((a, b) => b.changed - a.changed)) {
+      const project = await Project.open(dir).catch(() => null)
+      if (project && !(await project.isBlank())) return this.use(project)
+    }
   }
 
   async select(id: string) {

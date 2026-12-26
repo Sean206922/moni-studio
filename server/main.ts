@@ -21,14 +21,14 @@ const firstPort = Number(process.env.PORT ?? 4600)
 if (process.env.CLAUDECODE) for (const name of Object.keys(process.env)) if (/^ANTHROPIC_/i.test(name)) delete process.env[name]
 
 /** The window that started this, in the desktop program. */
-const client = (process as { parentPort?: { postMessage: (message: FromService) => void; on: (event: 'message', heard: (event: { data: ToService }) => void) => void } }).parentPort
+const parent = (process as { parentPort?: { postMessage: (message: FromService) => void; on: (event: 'message', heard: (event: { data: ToService }) => void) => void } }).parentPort
 /** Who waits for the folder that the person is choosing. */
 let picked = (_folder: string | null) => {}
 const pickFolder = (from: string) =>
   new Promise<string | null>((resolve) => {
     picked(null)
     picked = resolve
-    client!.postMessage({ pickFrom: from })
+    parent!.postMessage({ pickFrom: from })
   })
 const settings = new SettingsFile(SETTINGS_DIR)
 settings.speak()
@@ -44,7 +44,7 @@ try {
   const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as { version: string }
   const wishes = () => settings.now.wishes
   const agents = [ClaudeCode, Codex, Grok].map((Program) => new Program(undefined, undefined, wishes))
-  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), agents, { mcpFile: path.join(root, 'dist', 'server', 'mcp.js'), version, ...(client && { pickFolder }) })
+  const { server, agentToken } = createApp(library, path.join(root, 'dist', 'web'), agents, { mcpFile: path.join(root, 'dist', 'server', 'mcp.js'), version, ...(parent && { client: { pickFolder, setScale: (scale) => parent.postMessage({ scale }) } }) })
   let port = firstPort
   server.on('error', (e: NodeJS.ErrnoException) => {
     if (e.code !== 'EADDRINUSE' || port >= firstPort + 20) throw e
@@ -55,10 +55,10 @@ try {
     void announce(port, agentToken).catch(() => console.error(t('外部 Agent 无法连接：没有写入 agent.json')))
     console.log(t('工程：{0}\n打开：{1}\n关掉这个窗口就会停止。', library.current.dir, url))
     if (!args.includes('--no-open')) openOutside(url)
-    client?.postMessage({ url })
+    parent?.postMessage({ url })
   })
   server.listen(port, '127.0.0.1')
-  client?.on('message', ({ data }) => (data === 'stop' ? void library.settled().then(() => process.exit()) : picked(data.folder)))
+  parent?.on('message', ({ data }) => (data === 'stop' ? void library.settled().then(() => process.exit()) : picked(data.folder)))
 } catch (e) {
   console.error((e as Error).message)
   process.exitCode = 1

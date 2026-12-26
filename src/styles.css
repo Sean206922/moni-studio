@@ -596,6 +596,11 @@ button { border: 0; background: none; cursor: pointer; }
 .dialog .settings-page legend { width: 96px; flex: none; }
 .settings-page fieldset > select { flex: 1; min-width: 0; }
 .settings-page fieldset > input:not([type]), .settings-page .path { flex: 1; }
+.settings-page > h3 { margin: 6px 0 -4px; }
+.settings-page > h3:first-child { margin-top: 0; }
+.settings-page input[type='range'] { flex: 1; max-width: 220px; }
+.settings-page fieldset small { color: var(--quiet); }
+.settings-page .percent { color: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
 .settings-page section { display: flex; flex-direction: column; align-items: flex-start; margin-top: 6px; }
 .settings-page section h3 { align-self: stretch; }
 .agents { display: grid; align-self: stretch; border-radius: 6px; background: var(--page); }
@@ -605,7 +610,9 @@ button { border: 0; background: none; cursor: pointer; }
 .agents small { color: var(--quiet); }
 .agents span { color: var(--quiet); font-size: 12px; }
 .agents span.ready { color: #8fc79b; }
-.agents .keys { columns: 2; column-gap: 32px; }
+.settings-page details > div { display: flex; align-items: center; gap: 12px; margin: 10px 0 8px; }
+.settings-page summary { cursor: pointer; font-size: 12px; font-weight: 600; }
+.keys { columns: 2; column-gap: 32px; }
 .keys section { display: block; break-inside: avoid; margin: 0 0 16px; }
 .keys dl { margin: 0; }
 .keys dl div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }

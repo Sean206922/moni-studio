@@ -169,6 +169,7 @@ try {
   const meter = page.locator('.track:not(.master)').last().locator('.meter i').first()
   const level = async (isOn) => {
     await choose(page, '走带', '录音设置')
+    await dialog.getByRole('button', { name: '测试输入', exact: true }).click()
     await page.waitForFunction(() => Number(document.querySelector('.input-level i').dataset.place) > 0.9)
     await dialog.getByRole('checkbox').setChecked(isOn)
     await dialog.getByRole('button', { name: '完成' }).click()

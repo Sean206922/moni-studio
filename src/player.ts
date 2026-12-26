@@ -72,8 +72,9 @@ export class Player {
   /** Called when the sound device fails. The song is paused by then. */
   onLost = () => {}
 
-  static async create(song: Song, sounds: ReadonlyMap<string, AudioBuffer>) {
-    const context = new AudioContext({ sampleRate: 44100 })
+  /** A larger buffer reacts later, and does not crackle on a busy computer. */
+  static async create(song: Song, sounds: ReadonlyMap<string, AudioBuffer>, latencyHint: AudioContextLatencyCategory) {
+    const context = new AudioContext({ sampleRate: 44100, latencyHint })
     await prepare(context)
     return new Player(context, song, sounds)
   }
@@ -159,6 +160,30 @@ export class Player {
     this.metronome.isOn = isOn
     this.metronome.silence()
     if (this.playing) this.lineUp()
+  }
+
+  /** One click lets the person hear how loud that is, unless the song has them already. */
+  setClickVolume(volume: number, isHeard = true) {
+    this.metronome.volume = volume
+    if (!isHeard || (this.playing && this.metronome.isOn)) return
+    this.metronome.silence()
+    void this.context.resume()
+    this.metronome.click(this.context.currentTime + LOOK_AHEAD, true)
+  }
+
+  /** A short tone on the left and one on the right, to find out whether and where anything is heard. */
+  async test() {
+    await this.context.resume()
+    for (const [i, pan] of [-1, 1].entries()) {
+      const at = this.context.currentTime + LOOK_AHEAD + i * 0.6
+      const tone = new OscillatorNode(this.context, { frequency: 440 })
+      const gain = new GainNode(this.context, { gain: 0 })
+      gain.gain.setValueAtTime(0, at).linearRampToValueAtTime(0.2, at + 0.02).setValueAtTime(0.2, at + 0.4).linearRampToValueAtTime(0, at + 0.45)
+      tone.connect(gain).connect(new StereoPannerNode(this.context, { pan })).connect(this.context.destination)
+      tone.start(at)
+      tone.stop(at + 0.5)
+      tone.onended = () => gain.disconnect()
+    }
   }
 
   /** Swaps in a new sound. If the song is running, it continues from the same spot. */

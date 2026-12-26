@@ -50,6 +50,15 @@ try {
   await page.screenshot({ path: '/tmp/desktop.png' })
   await page.keyboard.press('Space')
 
+  const factor = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor())
+  await page.keyboard.press('Control+,')
+  await page.getByLabel('界面大小').selectOption('125')
+  await page.waitForTimeout(500)
+  assert.equal(await factor(), 1.25)
+  await page.getByLabel('启动时').selectOption('last')
+  await page.getByRole('button', { name: '完成' }).click()
+  step('everything can be made larger')
+
   const url = page.url()
   await page.locator('.status').getByText('已保存').waitFor()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer())
@@ -61,17 +70,20 @@ try {
 
   assert.equal(await isThere(url), true)
   // Closed right after a change: it must still arrive.
-  await app.evaluate(({ BrowserWindow }) => {
-    const { webContents } = BrowserWindow.getAllWindows()[0]
-    return webContents.executeJavaScript("document.querySelector('.tempo input').focus(); document.querySelector('.tempo input').select()").then(async () => {
-      webContents.insertText('137')
-      webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
-      webContents.sendInputEvent({ type: 'char', keyCode: 'Enter' })
-      webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
-      // The keys and the closing reach the page on different ways, so the keys go first.
-      await webContents.executeJavaScript("new Promise((done) => { const wait = () => (document.querySelector('.status').innerText.includes('已保存') ? setTimeout(wait, 1) : done()); wait() })")
-    })
-  })
+  // Typed inside the page: without a window manager, keys sent to the window are sometimes lost after a crash.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`{
+      const status = document.querySelector('.status')
+      const changed = new Promise((done) => new MutationObserver(() => status.innerText.includes('已保存') || done()).observe(status, { subtree: true, childList: true, characterData: true }))
+      const tempo = document.querySelector('.tempo input')
+      tempo.focus()
+      tempo.select()
+      document.execCommand('insertText', false, '137')
+      tempo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      tempo.blur()
+      changed
+    }`),
+  )
   const gone = app.waitForEvent('close')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
   await gone
@@ -81,10 +93,10 @@ try {
 
   page = await start()
   assert.equal(page.url(), url)
-  await access(path.join(home, 'data', 'window.json'))
-  await page.locator('.browser').getByText('未命名', { exact: true }).first().click()
   await page.locator('.clip').waitFor()
-  step('the song is there again, at the same address')
+  assert.equal(await factor(), 1.25)
+  await access(path.join(home, 'data', 'window.json'))
+  step('the program starts with the last song, in the same size, at the same address')
   await app.close()
 } catch (e) {
   console.error(e)

@@ -129,6 +129,7 @@ try {
   step('only programs that can read the token get in')
 
   await openSettings(page, 'Agent')
+  await page.getByText('从终端连接').click()
   await page.locator('.settings code').getByText(/claude mcp add .*mcp\.js"/).waitFor()
   await page.screenshot({ path: path.join(tmpdir(), 'connect.png') })
   assert.deepEqual(errors, [])

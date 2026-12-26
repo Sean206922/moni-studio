@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { languageOf, setLanguage } from '../shared/text'
-import type { Settings } from '../shared/settings'
+import { isScale, type Settings } from '../shared/settings'
 
 /** The file with the choices of the person. It is small and changes rarely, so it is read and written in one go. */
 export class SettingsFile {
@@ -36,13 +36,15 @@ export class SettingsFile {
     } catch {
       return {}
     }
-    const { language, isWelcomed, folder, songs, wishes } = data
+    const { language, isWelcomed, folder, songs, wishes, startWith, scale } = data
     return {
       ...((language === 'zh' || language === 'en') && { language }),
       ...(isWelcomed === true && { isWelcomed }),
       ...(typeof folder === 'string' && path.isAbsolute(folder) && { folder }),
       ...(Array.isArray(songs) && { songs: songs.filter((dir) => typeof dir === 'string' && path.isAbsolute(dir)) }),
       ...(typeof wishes === 'string' && { wishes }),
+      ...(startWith === 'last' && { startWith }),
+      ...(isScale(scale) && { scale }),
     }
   }
 }

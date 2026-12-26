@@ -188,6 +188,10 @@ export interface InputSettings {
   device: string
   /** Where the sound goes. Empty for the system's choice as well. */
   output: string
+  /** How much sound is worked out in advance. */
+  buffer: AudioContextLatencyCategory
+  /** Of the metronome, from 0 to 1. */
+  clicks: number
   /** Bars of clicks before a recording begins. */
   countIn: 0 | 1 | 2
   /** Whether the input is heard while recording. */
@@ -196,7 +200,7 @@ export interface InputSettings {
   offset: number
 }
 
-const INPUT: InputSettings = { device: '', output: '', countIn: 1, monitor: false, offset: 0 }
+const INPUT: InputSettings = { device: '', output: '', buffer: 'interactive', clicks: 0.5, countIn: 1, monitor: false, offset: 0 }
 
 /** One step of undo: the arrangement and the code in it belong together. */
 interface Moment {
@@ -277,12 +281,14 @@ export class Session {
   ) {
     this.sounds = sounds
     player.setMetronome(state.panels.metronome)
+    player.setClickVolume(state.input.clicks, false)
     this.names = { blocks: new Set(names.blocks.map(folded)), audio: new Set(names.audio.map(folded)) }
   }
 
   static async open(): Promise<Session> {
     const [{ name, canRename = false, place = '', song, blocks, names, chats }, settings] = await Promise.all([api.loadProject(), api.loadSettings()])
     const sounds = new Map<string, AudioBuffer>()
+    const input: InputSettings = { ...INPUT, ...JSON.parse(localStorage.getItem(INPUT_KEY) ?? '{}') }
     const session = new Session(
       {
         name,
@@ -306,7 +312,7 @@ export class Session {
         loop: { startBar: 1, bars: 4, on: false },
         playing: false,
         recording: null,
-        input: { ...INPUT, ...JSON.parse(localStorage.getItem(INPUT_KEY) ?? '{}') },
+        input,
         audition: null,
         tapped: null,
         exporting: false,
@@ -316,7 +322,7 @@ export class Session {
         ai: { ...NO_AI, chats },
         save: 'saved',
       },
-      await Player.create(song, sounds),
+      await Player.create(song, sounds, input.buffer),
       sounds,
       names,
     )
@@ -1274,6 +1280,9 @@ export class Session {
     localStorage.setItem(INPUT_KEY, JSON.stringify(input))
     this.update({ input })
     if (change.output !== undefined) void this.useOutput()
+    if (change.clicks !== undefined) this.player.setClickVolume(change.clicks)
+    // The buffer is part of the connection to the sound device, which is made while the page loads.
+    if (change.buffer !== undefined) void this.reload()
   }
 
   /** The device may be gone since it was chosen. Then the sound goes where the system wants it. */
@@ -1282,6 +1291,17 @@ export class Session {
       this.tell(t('找不到所选的输出设备，已改用系统默认'), true)
       this.setInput({ output: '' })
     })
+  }
+
+  /** What helps to find out why something does not work on another computer. The person sends it, not the program. */
+  async copyReport() {
+    try {
+      const { sampleRate, outputLatency, state } = this.player.context
+      await navigator.clipboard.writeText(`${await api.loadReport()}\naudio: ${sampleRate} Hz, ${Math.round(outputLatency * 1000)} ms, ${this.state.input.buffer}, ${state}\nwindow: ${innerWidth} x ${innerHeight}, ${devicePixelRatio}`)
+      this.tell(t('已复制'))
+    } catch (e) {
+      this.tell((e as Error).message, true)
+    }
   }
 
   openDialog(dialog: DialogName | null) {
