@@ -21,7 +21,7 @@ Moni 是一个 Music Coding IDE，把代码编辑器和音乐制作软件放进�
 
 安装包还没有代码签名。Windows 提示“已保护你的电脑”时，点**更多信息**，再点**仍要运行**。
 
-写代码、编排、播放、录音和导出都不用联网，也不用账号。macOS 和 Linux 可以[从源码运行](#从源码运行)浏览器版。
+写代码、编排、播放、录音和导出都不用联网，也不用账号。Mac 版正在做，在那之前，macOS 和 Linux 可以[从源码运行](#从源码运行)浏览器版。
 
 ## 功能
 
@@ -78,6 +78,10 @@ npm start
 `npm run desktop` 打开桌面窗口。`npm run package` 打包安装程序，只能在 Windows 上运行。
 
 全部功能见[使用手册](docs/manual.zh-CN.md)。
+
+## 代码签名
+
+Windows 安装包还没有签名，正在准备申请 [SignPath.io](https://about.signpath.io) 提供的免费代码签名，证书来自 [SignPath Foundation](https://signpath.org)。安装包由 [GitHub Actions](.github/workflows/release.yml) 用这个仓库的源码打包，每次签名都由 [Sean206922](https://github.com/Sean206922) 人工批准。完整说明见[英文版](README.md#code-signing-policy)。
 
 ## 参与
 

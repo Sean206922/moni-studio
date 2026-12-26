@@ -7,30 +7,27 @@ import type { Session, SessionState } from './session'
 import { languageNow, t } from '../shared/text'
 
 /** From the manuals of the makers. The commands work in the command prompt and in PowerShell. */
-const SETUP: Record<AgentId, { account: string; script: string; npm: string; signIn: string; manual: string }> = {
+const SETUP: Record<AgentId, { account: string; script: string; signIn: string; manual: string }> = {
   'claude-code': {
     account: t('需要 Claude 付费套餐'),
-    script: 'https://claude.ai/install.ps1',
-    npm: '@anthropic-ai/claude-code',
+    script: 'https://claude.ai/install',
     signIn: 'claude auth login',
     manual: `https://code.claude.com/docs/${languageNow() === 'zh' ? 'zh-CN' : 'en'}/terminal-guide`,
   },
   codex: {
     account: t('需要 ChatGPT 账号'),
-    script: 'https://chatgpt.com/codex/install.ps1',
-    npm: '@openai/codex',
+    script: 'https://chatgpt.com/codex/install',
     signIn: 'codex login',
     manual: 'https://learn.chatgpt.com/docs/codex/cli',
   },
   grok: {
     account: t('原 Cursor，需要 Grok 账号'),
-    script: 'https://x.ai/cli/unified/install.ps1',
-    npm: '@xai-official/grok',
+    script: 'https://x.ai/cli/unified/install',
     signIn: 'grok login',
     manual: 'https://docs.grok.com/build/overview',
   },
 }
-const installOf = (id: AgentId) => (WINDOWS ? `powershell -ExecutionPolicy ByPass -c "irm ${SETUP[id].script} | iex"` : `npm install -g ${SETUP[id].npm}`)
+const installOf = (id: AgentId) => (WINDOWS ? `powershell -ExecutionPolicy ByPass -c "irm ${SETUP[id].script}.ps1 | iex"` : `curl -fsSL ${SETUP[id].script}.sh | bash`)
 
 const STATES: Record<AgentState, string> = { ready: t('已登录'), 'signed-out': t('未登录'), missing: t('未安装') }
 

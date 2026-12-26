@@ -44,7 +44,7 @@ try {
   await welcome.getByRole('heading', { name: 'Connect Grok Build' }).waitFor()
   assert.equal(await welcome.getByRole('button', { name: 'Sign in to Grok Build' }).count(), 0)
   await welcome.getByRole('button', { name: 'Copy command' }).click()
-  assert.equal(await page.evaluate(() => window.copied), 'npm install -g @xai-official/grok')
+  assert.equal(await page.evaluate(() => window.copied), 'curl -fsSL https://x.ai/cli/unified/install.sh | bash')
   await program('grok', `const { existsSync, writeFileSync } = require('node:fs')
 const file = __dirname + '/grok-signed-in'
 if (process.argv[2] === 'login') writeFileSync(file, '')

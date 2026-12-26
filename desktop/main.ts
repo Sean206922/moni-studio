@@ -1,4 +1,4 @@
-import { app, BrowserWindow, crashReporter, dialog, Menu, nativeTheme, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { app, BrowserWindow, crashReporter, dialog, Menu, nativeTheme, screen, session, shell, systemPreferences, utilityProcess, type UtilityProcess } from 'electron'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -57,7 +57,8 @@ async function start() {
   nativeTheme.themeSource = 'dark'
   speak()
   // The page has its own menus and keys. Those of Electron would take Ctrl+R, Ctrl+M and Ctrl+W away from it.
-  if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
+  // A Mac always shows a menu, and copying in text fields goes through it. A key that the page uses stays with the page.
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { label: t('编辑'), submenu: [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]) : null)
   if ((await isOpenInBrowser()) && !goesOnAnyway()) return app.quit()
   try {
     const url = await startService(PORT)
@@ -122,7 +123,12 @@ async function stopService() {
 function guard(origin: string) {
   const isOurs = (url: string | undefined) => !!url && URL.canParse(url) && new URL(url).origin === origin
   const allowed = ['media', 'clipboard-sanitized-write', 'clipboard-read', 'fullscreen']
-  session.defaultSession.setPermissionRequestHandler((_, permission, answer, details) => answer(allowed.includes(permission) && isOurs(details.requestingUrl)))
+  session.defaultSession.setPermissionRequestHandler((_, permission, answer, details) => {
+    const isAllowed = allowed.includes(permission) && isOurs(details.requestingUrl)
+    // A Mac asks the person itself, once.
+    if (isAllowed && permission === 'media' && process.platform === 'darwin') return void systemPreferences.askForMediaAccess('microphone').then(answer, () => answer(false))
+    answer(isAllowed)
+  })
   session.defaultSession.setPermissionCheckHandler((_, permission, requestingOrigin) => allowed.includes(permission) && isOurs(requestingOrigin))
   app.on('web-contents-created', (_, contents) => {
     contents.on('will-navigate', (e) => !isOurs(e.url) && e.preventDefault())

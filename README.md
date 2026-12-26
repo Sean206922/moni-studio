@@ -21,7 +21,7 @@ Moni is a music coding IDE: a code editor and a music studio in one window. You 
 
 The installer is not signed yet. If Windows shows "Windows protected your PC", choose **More info**, then **Run anyway**.
 
-Writing, arranging, playing, recording and exporting work offline and need no account. On macOS and Linux, run the browser version [from source](#run-from-source).
+Writing, arranging, playing, recording and exporting work offline and need no account. A Mac app is on its way. Until then, run the browser version [from source](#run-from-source) on macOS and Linux.
 
 ## What it does
 
@@ -78,6 +78,14 @@ npm start
 `npm run desktop` opens the desktop window instead. `npm run package` builds the installer, on Windows only.
 
 The full [manual](docs/manual.zh-CN.md) is in Chinese for now.
+
+## Code signing policy
+
+The Windows installer is not signed yet. We are preparing to apply for free code signing provided by [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org).
+
+- Installers are built from this repository by [GitHub Actions](.github/workflows/release.yml), starting with the first signed version.
+- Committer, reviewer and approver: [Sean206922](https://github.com/Sean206922). Every signature is approved by hand.
+- Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See [PRIVACY.md](PRIVACY.md).
 
 ## Contributing
 

@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { GUIDE, withWishes } from './guide'
-import { pathNow } from './windowsPath'
+import { pathNow } from './pathNow'
 import { AGENT_NAMES, type AgentId, type AgentInfo, type AgentReply, type AgentRequest, type AgentState, type ModelInfo, type Needs, type Progress } from '../shared/ai'
 import { t } from '../shared/text'
 
@@ -92,7 +92,7 @@ export abstract class CodingAgent {
     const program = await this.find()
     if (!program) throw this.notThere()
     this.signIn?.kill()
-    const child = (this.signIn = spawn(program.file, [...program.args, ...this.signInWith], { env: this.cleanEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }))
+    const child = (this.signIn = spawn(program.file, [...program.args, ...this.signInWith], { env: await this.cleanEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true }))
     child.on('error', () => {})
     child.on('exit', () => this.signIn === child && (this.signIn = null))
   }
@@ -115,8 +115,9 @@ export abstract class CodingAgent {
     const program = await this.find()
     if (!program) throw this.notThere()
     await mkdir(this.dir, { recursive: true, mode: 0o700 })
+    const clean = await this.cleanEnv()
     return new Promise<{ out: string; err: string }>((resolve, reject) => {
-      const child = spawn(program.file, [...program.args, ...args], { cwd: this.dir, env: { ...this.cleanEnv(), ...env }, signal, windowsHide: true })
+      const child = spawn(program.file, [...program.args, ...args], { cwd: this.dir, env: { ...clean, ...env }, signal, windowsHide: true })
       let [out, err] = ['', '']
       // Without a reader for the lines, all of it is the answer.
       if (onLine) createInterface(child.stdout).on('line', (line) => (onLine(line), (out = line)))
@@ -133,11 +134,14 @@ export abstract class CodingAgent {
   /**
    * If this app was started from inside Claude Code, what that session was told is not for us.
    */
-  private cleanEnv(): NodeJS.ProcessEnv {
+  private async cleanEnv(): Promise<NodeJS.ProcessEnv> {
     const isInside = this.env.CLAUDECODE !== undefined
     const env = Object.fromEntries(Object.entries(this.env).filter(([name]) => !this.foreignKeys.test(name) && !(isInside && /^(CLAUDE|ANTHROPIC_)/i.test(name))))
+    // What npm installed on a Mac needs Node itself, which a program from the Dock does not find either.
+    const PATH = process.platform === 'darwin' ? [...new Set([...(env.PATH ?? '').split(':'), ...(await pathNow(this.env))])].filter(Boolean).join(':') : undefined
     return {
       ...env,
+      ...(PATH && { PATH }),
       // In the desktop program, what runs a script is not Node but Electron, which has to be told to act like it.
       ...(process.versions.electron && { ELECTRON_RUN_AS_NODE: '1' }),
       // The way to this app must not lead through a proxy.

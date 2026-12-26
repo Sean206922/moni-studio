@@ -1,0 +1,95 @@
+name: Release
+
+# Builds the installers from the source at a tag, on computers of GitHub, and puts them in a draft release.
+# Nobody sees the draft until a person publishes it.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run package
+      - id: unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-unsigned
+          path: release/Moni-*-setup.exe
+          if-no-files-found: error
+      # Only after SignPath has accepted the project and its values are in the settings of the repository.
+      - if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: moni
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          # A person approves every signature.
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1200
+          output-artifact-directory: signed
+      - if: vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $file = Get-ChildItem signed/Moni-*-setup.exe
+          $signature = Get-AuthenticodeSignature $file
+          if ($signature.Status -ne 'Valid') { throw "The installer is not signed: $($signature.Status)" }
+          Copy-Item $file release -Force
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: release/Moni-*-setup.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:mac
+      - run: codesign --verify --deep --strict release/mac-arm64/Moni.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: release/Moni-*-mac-*.dmg
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{windows,mac}'
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd files && sha256sum Moni-* > SHA256SUMS.txt)
+          gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Moni ${TAG#v}"

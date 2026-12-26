@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { pathNow } from './windowsPath'
+import { pathNow } from './pathNow'
 
 /** Shows a folder or a web page with the program that the system has for it. */
 export function openOutside(target: string) {
