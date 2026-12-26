@@ -64,7 +64,7 @@ export function fromClaudeCode(text: string): ChatLine[] {
     }
   }
   answered()
-  if (log.length === 0) throw new Error('这个文件里没有 music-ide 的对话')
+  if (log.length === 0) throw new Error('这个文件里没有 Moni 的对话')
   const lines: ChatLine[] = [
     { type: 'chat', version: 1, created: Date.parse(rows.find((row) => row.timestamp)?.timestamp ?? '') || Date.now() },
     { type: 'title', title: titleFrom(log) },

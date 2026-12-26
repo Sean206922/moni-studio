@@ -15,7 +15,7 @@ const options = {
   args: [...(process.env.APP ? [] : [path.join(import.meta.dirname, '..')]), ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--user-data-dir=${path.join(home, 'data')}`],
   env: { ...env, HOME: home, USERPROFILE: home },
 }
-const song = path.join(home, 'Music', 'music-ide', '未命名', 'song.json')
+const song = path.join(home, 'Music', 'Moni', '未命名', 'song.json')
 const step = (name) => console.log(`ok  ${name}`)
 const isThere = (url) => fetch(url).then(() => true, () => false)
 let app

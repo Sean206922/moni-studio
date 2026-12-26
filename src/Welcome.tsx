@@ -41,7 +41,7 @@ function Steps({ session, state, onClose, isFirstStart = false }: Props & { isFi
     >
       {isChoosing ? (
         <>
-          <h2>music-ide</h2>
+          <h2>Moni</h2>
           <fieldset>
             <legend>{t('语言')}</legend>
             <LanguageChoice session={session} state={state} />

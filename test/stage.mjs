@@ -6,7 +6,7 @@ import { openDemo } from './browser.mjs'
 
 /** The code lights up with what is heard: in the editor, and on the stage. The song is as long as a real one. */
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
-const dir = path.join(home, 'Music', 'music-ide', '长歌')
+const dir = path.join(home, 'Music', 'Moni', '长歌')
 await mkdir(path.join(dir, 'blocks'), { recursive: true })
 const SOUNDS = [
   (i) => `s("bd*4, ~ sd ~ sd").gain(${0.5 + i / 100})`,

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { t } from '../shared/text'
@@ -24,4 +24,9 @@ export function chosenHome(settingsDir = SETTINGS_DIR): string | undefined {
   throw new Error(t('无法读取存放位置：{0}', path.join(settingsDir, 'places.json')))
 }
 
-export const songsIn = (home: string | undefined) => (home ? path.join(home, 'songs') : path.join(homedir(), 'Music', 'music-ide'))
+/** Whoever has songs from before the program was called Moni keeps their folder. */
+export function songsIn(home: string | undefined, music = path.join(homedir(), 'Music')) {
+  if (home) return path.join(home, 'songs')
+  const old = path.join(music, 'music-ide')
+  return existsSync(old) ? old : path.join(music, 'Moni')
+}

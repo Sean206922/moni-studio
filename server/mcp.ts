@@ -13,7 +13,7 @@ async function ask(tool: string, input: Record<string, unknown>, client: string)
   } catch {
     // No file, or nobody listens at that port any more.
   }
-  return { text: '软件没有打开。请用户打开 music-ide', isError: true }
+  return { text: '软件没有打开。请用户打开 Moni', isError: true }
 }
 
 serveStdio(() => agentTools(ask))

@@ -26,7 +26,7 @@ jobs:
         run: |
           $setup = Get-ChildItem release/*.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
-          $app = Get-ChildItem 'D:\Programs\music-ide\music-ide.exe', "$env:LOCALAPPDATA\Programs\music-ide\music-ide.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $app = Get-ChildItem 'D:\Programs\Moni\Moni.exe', "$env:LOCALAPPDATA\Programs\Moni\Moni.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           "APP=$($app.FullName)" >> $env:GITHUB_ENV
       - name: First start
         shell: pwsh

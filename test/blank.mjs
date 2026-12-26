@@ -17,7 +17,7 @@ const step = (name) => console.log(`ok  ${name}`)
 const button = (name) => page.getByRole('button', { name, exact: true }).first()
 const title = (name) => page.locator('h1').getByText(name, { exact: true }).waitFor()
 const tags = async () => (await page.locator('.ai-about .target').allInnerTexts()).map((t) => t.trim())
-const songs = path.join(home, 'Music', 'music-ide')
+const songs = path.join(home, 'Music', 'Moni')
 const read = async (name) => {
   await page.locator('.status').getByText('已保存').waitFor()
   return parseFile(await readFile(path.join(songs, name, 'song.json'), 'utf8'))

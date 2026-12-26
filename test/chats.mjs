@@ -14,7 +14,7 @@ page.setDefaultTimeout(8000)
 const step = (name) => console.log(`ok  ${name}`)
 const button = (name) => page.getByRole('button', { name, exact: true })
 const title = (name) => page.locator('h1').getByText(name, { exact: true }).waitFor()
-const songs = path.join(home, 'Music', 'music-ide')
+const songs = path.join(home, 'Music', 'Moni')
 const ask = async (text) => {
   await page.getByLabel('对 Agent 说').fill(text)
   await page.keyboard.press('Enter')

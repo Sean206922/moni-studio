@@ -18,7 +18,7 @@ const TREATMENT = `轨道、主输出和片段也有代码，写在 song.json �
 - 推子的音量、声像、静音，片段的位置和长短，markers 都改不了，但是要算进去。`
 
 /** For an agent outside of the app, such as Claude Code. */
-export const GUIDE = `music-ide 是一个音乐制作软件。时间线上的每个代码片段是一段 Strudel 代码渲染出来的声音，几个片段可以共用一个代码块。
+export const GUIDE = `Moni 是一个音乐制作软件。时间线上的每个代码片段是一段 Strudel 代码渲染出来的声音，几个片段可以共用一个代码块。
 
 怎么合作：
 - 先用 get_song 看歌和用户选中的地方。用户说“这里”“这段”，指的就是选中的地方：<selected_block> 是选中的代码块，<new_clip> 是选中的空位。有 <whole_song /> 时，用户没有选中任何地方，范围是整首歌。

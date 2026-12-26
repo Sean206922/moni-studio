@@ -3,6 +3,6 @@
 !macro customInit
   ${if} ${FileExists} "D:\*.*"
   ${andIf} $perUserInstallationFolder == ""
-    StrCpy $INSTDIR "D:\Programs\music-ide"
+    StrCpy $INSTDIR "D:\Programs\Moni"
   ${endIf}
 !macroend

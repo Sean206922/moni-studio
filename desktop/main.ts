@@ -46,7 +46,8 @@ else {
 function keepDataWithSongs() {
   try {
     const home = chosenHome()
-    if (home) app.setPath('userData', path.join(home, 'data'))
+    // Named as before the program was called Moni, so that nothing is lost.
+    app.setPath('userData', home ? path.join(home, 'data') : path.join(app.getPath('appData'), 'music-ide'))
   } catch {
     // The usual place does for the message.
   }
@@ -63,7 +64,7 @@ async function start() {
     guard(new URL(url).origin)
     open(url)
   } catch (e) {
-    dialog.showErrorBox(t('music-ide 没有启动'), (e as Error).message)
+    dialog.showErrorBox(t('Moni 没有启动'), (e as Error).message)
     app.quit()
   }
 }
@@ -89,7 +90,7 @@ function startService(port: number) {
       speak()
       // The page goes on trying to save, and its token is still good after a restart.
       if (Date.now() - started > 10_000) void startService(Number(new URL(window!.webContents.getURL()).port)).catch(() => {})
-      else dialog.showErrorBox(t('music-ide 的本地服务停止了'), t('{0}\n\n请重新打开软件。', problems.trim()))
+      else dialog.showErrorBox(t('Moni 的本地服务停止了'), t('{0}\n\n请重新打开软件。', problems.trim()))
     })
     service = child
   })
@@ -146,7 +147,7 @@ function open(url: string) {
   const own = (window = new BrowserWindow({
     ...bounds,
     show: false,
-    title: 'music-ide',
+    title: 'Moni',
     backgroundColor: '#16181c',
     webPreferences: {
       contextIsolation: true,
@@ -213,7 +214,8 @@ async function isOpenInBrowser() {
   try {
     const { port } = JSON.parse(await readFile(AGENT_FILE, 'utf8')) as { port: number }
     const page = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) })
-    return (await page.text()).includes('<title>music-ide</title>')
+    // The second name is the one from before 1.13.
+    return /<title>(Moni|music-ide)<\/title>/.test(await page.text())
   } catch {
     return false
   }

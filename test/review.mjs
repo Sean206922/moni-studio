@@ -23,7 +23,7 @@ const saved = async () => {
 }
 const clips = async () => {
   await saved()
-  const song = JSON.parse(await readFile(path.join(home, 'Music/music-ide/未命名/song.json'), 'utf8'))
+  const song = JSON.parse(await readFile(path.join(home, 'Music/Moni/未命名/song.json'), 'utf8'))
   return song.tracks.flatMap((t) => t.clips.map((c) => c.src.slice(7, -3)))
 }
 const sections = () => page.locator('.review-strip button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
