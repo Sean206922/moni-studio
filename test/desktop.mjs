@@ -68,7 +68,8 @@ try {
       webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
       webContents.sendInputEvent({ type: 'char', keyCode: 'Enter' })
       webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
-      await new Promise((done) => setTimeout(done, 100))
+      // The keys and the closing reach the page on different ways, so the keys go first.
+      await webContents.executeJavaScript("new Promise((done) => { const wait = () => (document.querySelector('.status').innerText.includes('已保存') ? setTimeout(wait, 1) : done()); wait() })")
     })
   })
   const gone = app.waitForEvent('close')

@@ -64,6 +64,9 @@ function General({ session, state }: Props) {
       <fieldset>
         <legend>{t('版本')}</legend>
         <span>{version}</span>
+        <a className="plain" href="/licenses.md" target="_blank">
+          {t('开源许可')}
+        </a>
       </fieldset>
     </>
   )

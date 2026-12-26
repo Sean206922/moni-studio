@@ -126,7 +126,7 @@ function guard(origin: string) {
     contents.on('will-navigate', (e) => !isOurs(e.url) && e.preventDefault())
     contents.on('will-attach-webview', (e) => e.preventDefault())
     contents.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith('https://')) void shell.openExternal(url)
+      if (url.startsWith('https://') || (isOurs(url) && new URL(url).pathname === '/licenses.md')) void shell.openExternal(url)
       return { action: 'deny' }
     })
   })

@@ -58,6 +58,9 @@ try {
   }
   await box.getByRole('button', { name: '通用' }).click()
   await chosen(({ wishes }) => wishes === '鼓不要太满')
+  const [licenses] = await Promise.all([page.waitForEvent('popup'), box.getByRole('link', { name: '开源许可' }).click()])
+  await licenses.getByText(/lamejs/).waitFor()
+  await licenses.close()
   await box.getByRole('button', { name: '音频', exact: true }).click()
   await box.getByRole('group', { name: '预备拍' }).waitFor()
   await box.getByRole('button', { name: '快捷键' }).click()
