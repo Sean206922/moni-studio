@@ -6,7 +6,7 @@
 
 <p align="center"><a href="README.md">English</a> · 中文</p>
 
-![Moni 打开一首歌：上面是轨道和片段，下面是选中片段的代码和旋钮](docs/images/moni.png)
+![Moni 打开一首歌：上面是轨道和片段，下面是选中片段的代码和旋钮](docs/images/moni.zh-CN.png)
 
 写几行 [Strudel](https://strudel.cc) 代码，就得到一个片段。可以拖动、循环、分割，给轨道加效果，录一段人声，再导出整首歌。拧旋钮，代码里的数字跟着变；改数字，旋钮也跟着动。
 
@@ -30,6 +30,8 @@
 - **现场：** 用代码显示所有轨道，正在响的音符会亮
 - **导出：** WAV 或 MP3，整首或分轨。片段导出的 WAV 里带着代码，拖回来还能接着改
 - **语言：** 中文和英文
+
+![现场：每条轨道一格代码，正在响的音符亮着](docs/images/live.zh-CN.png)
 
 ## Agent
 

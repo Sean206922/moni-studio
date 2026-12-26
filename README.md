@@ -31,6 +31,8 @@ Writing, arranging, playing, recording and exporting work offline and need no ac
 - **Export:** WAV or MP3, whole song or stems. A clip exported as WAV carries its code and opens as code again
 - **Languages:** English and Chinese
 
+![Live view: every track as code, the notes that sound are lit up](docs/images/live.png)
+
 ## Agents
 
 Moni starts a command line program that you installed and signed in to yourself. It uses your own plan.
