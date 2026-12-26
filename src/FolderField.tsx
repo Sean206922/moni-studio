@@ -6,7 +6,10 @@ import { t } from '../shared/text'
 /** A folder on this computer. Where the window of the system is out of reach, as in a browser, the address is typed. */
 export function FolderField({ session, label, value, onChange }: { session: Session; label: string; value: string; onChange: (folder: string) => void }) {
   const [isOpen, setOpen] = useState(false)
-  if (!session.state.settings.canPick) return <input key={value} aria-label={label} defaultValue={value} spellCheck={false} onBlur={(e) => e.target.value.trim() && onChange(e.target.value.trim())} />
+  if (!session.state.settings.canPick) return <input key={value} aria-label={label} defaultValue={value} spellCheck={false} onBlur={({ target }) => {
+    const folder = target.value.trim()
+    if (folder && folder !== value) onChange(folder)
+  }} />
   return (
     <>
       <PathText path={value} />

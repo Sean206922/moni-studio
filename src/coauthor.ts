@@ -146,6 +146,9 @@ export class Coauthor {
   /** From before the user listened to a section. */
   private loop: SessionState['loop'] | null = null
   private unsent: Request | null = null
+  /** Who can answer is known. A request before that waits for it. */
+  private isPrepared = false
+  private prepared: Promise<void> | null = null
   /** What the coding agent is working on for the panel, and the conversation it remembers. */
   private own: { request: Request; title: string; only: Piece | null } | null = null
   private agent: AgentId | null = null
@@ -294,7 +297,12 @@ export class Coauthor {
   }
 
   async ask(request: Request) {
-    if (this.running) return
+    if (this.running || this.state.step) return
+    if (!this.isPrepared) {
+      this.begin(this.taskFor(request.onlyThis ?? false).title)
+      await this.prepared
+      this.update({ step: null })
+    }
     if (this.state.source !== 'key') return this.askAgent(request, this.state.source)
     const { song, blocks } = this.session.state
     const { proposal, lines } = this.state
@@ -773,14 +781,18 @@ export class Coauthor {
   }
 
   /** Finds out in advance what is missing, so that nobody writes a request first and then hears of it. */
-  async prepare() {
+  prepare() {
+    this.prepared = this.findAgents().finally(() => (this.isPrepared = true))
+  }
+
+  private async findAgents() {
     const [hasKey, agents] = await Promise.all([hasAiKey(), listAgents()]).catch((): [boolean, AgentInfo[]] => [false, []])
     const chosen = localStorage.getItem(SOURCE_KEY)
     const best = agents.find(({ state }) => state === 'ready') ?? (hasKey ? null : agents.find(({ state }) => state !== 'missing'))
     const source: Source = chosen === 'key' || isAgent(chosen) ? chosen : (best?.id ?? (hasKey ? 'key' : AGENTS[0]))
     const effort = localStorage.getItem(EFFORT_KEY)
     this.update({ agents, hasKey, effort: isEffort(effort) ? effort : 'medium' })
-    if (!this.running && !this.state.unsent) this.use(source)
+    this.use(source)
   }
 
   /** The models of the one who answers. */

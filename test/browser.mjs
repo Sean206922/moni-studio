@@ -76,6 +76,13 @@ export function parseFile(text) {
   return song
 }
 
+/** Fills in the dialog for a new song. */
+export async function nameSong(page, name) {
+  await page.getByRole('dialog', { name: '新建歌曲' }).getByLabel('歌曲名称').fill(name)
+  await page.keyboard.press('Enter')
+  await page.locator('h1', { hasText: name }).waitFor()
+}
+
 /** An item of the menu bar. */
 export async function choose(page, menu, item) {
   await page.getByRole('navigation', { name: '菜单' }).getByRole('button', { name: menu, exact: true }).click()
@@ -122,4 +129,15 @@ function recordPlayback() {
 export async function pick(page, label, choice) {
   await page.getByRole('button', { name: `${label}：` }).click()
   await page.getByRole('menuitemradio', { name: choice, exact: true }).click()
+}
+
+/** The menu of the conversation. */
+export async function more(page, item) {
+  await page.getByRole('button', { name: '对话选项' }).click()
+  await page.getByRole('menu').getByRole('menuitem').getByText(item, { exact: true }).click()
+}
+
+export async function openSettings(page, name) {
+  await page.keyboard.press('Control+,')
+  await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name, exact: true }).click()
 }

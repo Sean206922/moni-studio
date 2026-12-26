@@ -35,8 +35,8 @@ export function NewSongDialog({ session, state, onClose }: { session: Session; s
           <input aria-label={t('歌曲名称')} value={name} maxLength={64} autoComplete="off" onChange={(e) => setName(e.target.value)} />
         </fieldset>
         <fieldset>
-          <legend>{t('位置')}</legend>
-          <FolderField session={session} label={t('位置')} value={folder} onChange={setFolder} />
+          <legend>{t('文件夹')}</legend>
+          <FolderField session={session} label={t('文件夹')} value={folder} onChange={setFolder} />
         </fieldset>
         <p className="outcome">{wanted && <PathText path={inside(folder, wanted)} />}</p>
         {error && <p role="alert">{error}</p>}

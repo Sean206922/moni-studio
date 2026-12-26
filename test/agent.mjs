@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDemo, parseFile, pick } from './browser.mjs'
+import { openDemo, openSettings, parseFile, pick } from './browser.mjs'
 import { fakeClaudeCode } from './fake-claude-code.mjs'
 
 /** The panel works with the user's own Claude Code, without a key. */
@@ -15,7 +15,8 @@ const { page, url, song, errors, close } = await openDemo({
 })
 page.setDefaultTimeout(8000)
 const step = (name) => console.log(`ok  ${name}`)
-const button = (name) => page.getByRole('button', { name, exact: true })
+/** The decision about a draft is in the editor and in the panel. */
+const button = (name) => page.getByRole('button', { name, exact: true }).first()
 const ask = async (text) => {
   await page.getByLabel('对 Agent 说').fill(text)
   await page.keyboard.press('Enter')
@@ -31,14 +32,14 @@ const settled = () => page.waitForFunction(() => document.querySelector('.clip')
 try {
   await page.goto(url)
   await settled()
-  await page.locator('.ai-setup').getByText('Claude Code 未登录').waitFor()
+  await page.locator('.ai-needs').getByText('Claude Code 未登录').waitFor()
   assert.equal(await page.getByLabel('Claude API 密钥').count(), 0)
   await code.plan([['draft_clip', { name: 'hats', track: '镲', startBar: 1, bars: 2, code: 's("hh*8").gain(.4)' }], '加了一轨踩镲。'])
   await ask('加一轨踩镲')
-  await button('登录').click()
+  await button('登录 Claude Code').click()
   await page.getByText('加了一轨踩镲。').waitFor({ timeout: 15_000 })
   assert.equal(await page.locator('.ai-user').count(), 1)
-  assert.equal(await page.locator('.ai-setup').count(), 0)
+  assert.equal(await page.locator('.ai-needs').count(), 0)
   step('without a key, the panel lets Claude Code sign in and then sends what was waiting')
 
   const [first] = await code.runs()
@@ -80,7 +81,7 @@ try {
   const run = page.locator('.ai-run').last()
   assert.match(await run.locator('summary').innerText(), /^Sonnet 5\.6 · \d+ 秒 · 4 步$/)
   await run.locator('summary').click()
-  assert.deepEqual((await run.locator('div').allInnerTexts()).map((t) => t.trim()), ['pluck 报错，重写', '渲染 pluck', '渲染 pluck-2', '修改 旋律 · 轨道效果'])
+  assert.deepEqual((await run.locator('.did > *').allInnerTexts()).map((t) => t.trim()), ['pluck 报错，重写', '渲染 pluck', '渲染 pluck-2', '修改 旋律 · 轨道效果'])
   step('it goes on with the conversation, mends its mistakes, and can change one clip alone')
 
   await code.plan([['set_tempo', { bpm: 132 }], ['draft_clip', { name: 'kick', track: '底鼓', startBar: 1, bars: 1, code: 's("bd*4")' }], ['set_tempo', { bpm: 90 }], '132 BPM，四拍底鼓。'])
@@ -121,7 +122,7 @@ try {
   await page.locator('.ai-step').waitFor({ state: 'detached' })
   await code.plan({ error: "You've hit your session limit · resets 3pm" })
   await ask('再来')
-  await page.getByText(/Claude 套餐额度已用完：.*3pm/).waitFor()
+  await page.getByText(/Claude Code 额度已用完：.*3pm/).waitFor()
   assert.equal((await code.runs()).length, 6)
   await code.plan({ noTools: true })
   await ask('写鼓')
@@ -130,13 +131,15 @@ try {
 
   await pick(page, '模型', 'Sonnet 5.6')
   await pick(page, '模型', '低')
-  await pick(page, '模型', '使用 API 密钥')
+  await openSettings(page, 'Agent')
+  await page.getByRole('radio', { name: /Claude API/ }).check()
+  await button('完成').click()
   await page.getByText('未设置 Claude API 密钥').waitFor()
   await page.reload()
   await page.getByText('未设置 Claude API 密钥').waitFor()
   await page.getByRole('button', { name: '模型：Sonnet 5.6 低' }).waitFor()
-  await button('改用 Claude 套餐').click()
-  await page.locator('.ai-setup').waitFor({ state: 'detached' })
+  await pick(page, '模型', 'Claude Code')
+  await page.locator('.ai-needs').waitFor({ state: 'detached' })
   step('who answers is a choice that stays')
 
   assert.deepEqual(errors, [])

@@ -345,6 +345,13 @@ export function titleOf({ drafts, edits }: Proposal): string {
   return count === 1 ? first! : edits.length === 0 ? t('{0} 个代码块', count) : t('{0} 处改动', count)
 }
 
+/** What the two buttons say: they stand for all changes, or for the section that is heard. */
+export const decisionsOn = (proposal: Proposal, section: unknown) =>
+  section ? [t('拒绝此段'), t('接受此段')] : idsOf(proposal).length > 1 ? [t('全部拒绝'), t('全部接受')] : [t('拒绝'), t('接受')]
+
+/** Without a sound of the old version there is nothing to compare with. */
+export const hasNoOriginal = ({ drafts, edits, louder }: Proposal) => louder === null && edits.length === 0 && drafts.length === 1 && drafts[0]!.piece.before !== null
+
 /** The drafts and the decision about them, for the whole song or the section that is heard. Code only shows on demand. */
 function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean; session: Session }) {
   const { drafts, edits, hearing, louder, looking } = proposal
@@ -358,9 +365,8 @@ function Draft({ proposal, busy, session }: { proposal: Proposal; busy: boolean;
   const ids = section?.ids ?? idsOf(proposal)
   const rows = rowsOf(session.ai.withDraft(session.state.song), proposal, ids)
   const amount = louder === null ? 0 : Math.abs(louder)
-  // Without a sound of the old version there is nothing to compare with.
-  const isAlone = louder === null && edits.length === 0 && drafts.length === 1 && drafts[0]!.piece.before !== null
-  const [no, yes] = section ? [t('拒绝此段'), t('接受此段')] : isMany ? [t('全部拒绝'), t('全部接受')] : [t('拒绝'), t('接受')]
+  const isAlone = hasNoOriginal(proposal)
+  const [no, yes] = decisionsOn(proposal, section)
   return (
     <>
       <div className="code-bar draft-bar">

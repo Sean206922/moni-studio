@@ -107,7 +107,7 @@ try {
   assert.ok(late > -50 && late < 100, `${late}`)
 
   await choose(page, '走带', '录音设置')
-  const dialog = page.getByRole('dialog', { name: '录音设置' })
+  const dialog = page.getByRole('dialog', { name: '设置' })
   await dialog.getByText('自动补偿').waitFor()
   await dialog.getByLabel('额外补偿').fill('40')
   await dialog.getByLabel('关', { exact: true }).check()

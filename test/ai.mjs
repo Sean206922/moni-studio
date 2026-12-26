@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDemo, pick } from './browser.mjs'
+import { more, openDemo, pick } from './browser.mjs'
 import { fakeClaude } from './fake-claude.mjs'
 
 /** The whole way from a request to a decision, with a stand-in for Claude. */
@@ -39,7 +39,8 @@ const ask = async (text) => {
   await page.getByLabel('对 Agent 说').fill(text)
   await page.keyboard.press('Enter')
 }
-const button = (name) => page.getByRole('button', { name, exact: true })
+/** The decision about a draft is in the editor and in the panel. */
+const button = (name) => page.getByRole('button', { name, exact: true }).first()
 const heardPeak = () =>
   page.evaluate(async () => {
     recorded.length = 0
@@ -57,7 +58,6 @@ try {
 
   script = [() => draft(BROKEN), () => draft(LOUD), () => [{ type: 'text', text: '改成了方波。' }]]
   await page.getByText('未设置 Claude API 密钥').waitFor()
-  await button('设置密钥').waitFor()
   await ask('更有冲劲')
   await button('保存并发送').waitFor()
   await page.getByLabel('Claude API 密钥').fill('sk-ant-wrong')
@@ -150,7 +150,7 @@ try {
     return [thinking, { ...call, input: { code, name } }]
   }
 
-  await button('新对话').click()
+  await more(page, '新对话')
   await button('添加轨道').click()
   await page.locator('.lane').nth(3).click({ position: { x: 56 * 4 + 5, y: 5 } })
   await page.locator('.add-here').getByRole('button', { name: '用 Agent 编写' }).click()
@@ -225,7 +225,7 @@ try {
   const quieter = (id) => draft(old[id] + '// ' + id).map((b) => (b.input ? { ...b, input: { ...b.input, block: id } } : b))
   script = [() => draft(LOUD), () => quieter('groove'), () => quieter('chords'), () => quieter('pluck'), () => [{ type: 'text', text: '三块都收了。' }]]
   await ask('都收短一点')
-  await page.getByRole('button', { name: /^全部接受/ }).waitFor()
+  await page.getByRole('button', { name: /^全部接受/ }).first().waitFor()
   const batch = claude.requests.slice(-5).map((r) => said(r.body.messages.at(-1)))
   assert.equal(batch[0].match(/<selected_block/g).length >= 3, true)
   assert.match(batch[1], /用 block 说明这是哪一块/)
@@ -236,7 +236,7 @@ try {
   await page.locator('.clip.changed', { hasText: 'chords' }).first().click()
   await page.locator('.draft-of').getByText('chords').waitFor()
   await button('拒绝 和弦').click()
-  await page.getByRole('button', { name: /^全部接受/ }).click()
+  await page.getByRole('button', { name: /^全部接受/ }).first().click()
   await page.getByText(/^已接受 groove、pluck$/).waitFor()
   await page.locator('.status').getByText('已保存').waitFor()
   assert.deepEqual(await all(), { ...old, groove: old.groove + '// groove', pluck: old.pluck + '// pluck' })

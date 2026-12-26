@@ -88,6 +88,8 @@ export class Library {
   async create(wanted?: { name: string; folder: string }) {
     if (!wanted) return this.use(await blankIn(this.songsDir))
     const folder = path.resolve(wanted.folder)
+    // The usual folder is made with the first song in it.
+    if (folder === path.resolve(this.songsDir)) await mkdir(folder, { recursive: true })
     if (!path.isAbsolute(wanted.folder) || !(await stat(folder).catch(() => null))?.isDirectory()) throw new Error(t('找不到这个文件夹'))
     if (await stat(path.join(folder, 'song.json')).catch(() => null)) throw new Error(t('这个文件夹是一首歌，请选上一级'))
     const dir = await this.freeDir(wanted.name, folder)

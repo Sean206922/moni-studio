@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { choose, openDemo } from './browser.mjs'
+import { choose, more, openDemo } from './browser.mjs'
 import { fakeClaudeCode } from './fake-claude-code.mjs'
 
 /** Conversations belong to a song and stay with it. */
@@ -71,7 +71,7 @@ try {
   assert.match(third.prompt, /上一份草稿，用户接受了/)
   step('after a reload everything is back: what was said, the drafts, and what the agent remembers')
 
-  await button('新对话').click()
+  await more(page, '新对话')
   assert.deepEqual(await said(), [])
   await code.plan(['F 小调。'])
   await ask('什么调')

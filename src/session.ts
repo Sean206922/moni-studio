@@ -329,7 +329,8 @@ export class Session {
       session.update({ playing: false })
       session.tell(t('声音设备出错，已暂停。请重新播放'), true)
     }
-    void session.ai.prepare()
+    session.ai.prepare()
+    sessionStorage.removeItem(DIALOG_KEY)
     const wanted = sessionStorage.getItem(CHAT_KEY)
     sessionStorage.removeItem(CHAT_KEY)
     const chat = wanted ?? chats[0]?.id

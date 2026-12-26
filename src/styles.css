@@ -180,6 +180,7 @@ button { border: 0; background: none; cursor: pointer; }
 .toggle.fx[aria-pressed='true'] { background: var(--head); color: #1d1e20; }
 .toggle.solo[aria-pressed='true'] { background: #7fb8d6; color: #1d1e20; }
 .slider { display: grid; grid-template-columns: 28px minmax(0, 1fr) 50px; align-items: center; gap: 4px; height: 20px; color: var(--quiet); font-size: 11px; }
+.slider:lang(en) { grid-template-columns: 40px minmax(0, 1fr) 50px; }
 .slider output { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
 .slider input { width: 100%; height: 20px; margin: 0; appearance: none; background: none; cursor: ew-resize; }
 .slider input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #17181a var(--from), #8d8e91 var(--from) var(--to), #17181a var(--to)); }
@@ -267,6 +268,7 @@ button { border: 0; background: none; cursor: pointer; }
 .dialog h2 { margin: 0; font-size: 14px; }
 .dialog fieldset { display: flex; align-items: center; gap: 16px; margin: 0; padding: 0; border: 0; }
 .dialog legend { float: left; width: 44px; padding: 0; color: var(--quiet); }
+.dialog legend:lang(en) { width: 64px; }
 .dialog label { display: flex; align-items: center; gap: 6px; }
 .dialog input { margin: 0; accent-color: var(--head); }
 .input-level { flex: 1; height: 8px; border-radius: 2px; background: #17181a; overflow: hidden; }
@@ -536,7 +538,7 @@ button { border: 0; background: none; cursor: pointer; }
 .ai-card > button:hover { background: var(--raised); }
 .ai-card > button[aria-pressed='true'] { background: #2d3a43; }
 .ai-card footer { gap: 6px; border-top: 1px solid #ffffff14; }
-.ai-card footer .plain { margin: 0; }
+.ai-card footer .plain:not(.push) { margin: 0; }
 .ai-card footer .plain[aria-pressed='true'] { background: #7fb8d6; color: #1d1e20; }
 .ai-beginning { display: grid; gap: 6px; margin-top: auto; }
 .starter { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 6px; background: var(--raised); text-align: left; }
@@ -592,7 +594,7 @@ button { border: 0; background: none; cursor: pointer; }
 .settings nav button[aria-current] { background: var(--raised); font-weight: 600; }
 .settings-page { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 18px 20px; overflow: auto; }
 .settings > .apply { justify-self: end; margin: 10px 20px 14px; }
-.settings-page legend { width: 96px; flex: none; }
+.dialog .settings-page legend { width: 96px; flex: none; }
 .settings-page fieldset > select { flex: 1; min-width: 0; }
 .settings-page fieldset > input:not([type]), .settings-page .path { flex: 1; }
 .settings-page section { display: flex; flex-direction: column; align-items: flex-start; margin-top: 6px; }

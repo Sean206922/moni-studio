@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { choose, openDemo } from './browser.mjs'
+import { choose, openDemo, nameSong } from './browser.mjs'
 
 /** Every way into an empty place, a new song, two pages, and a service that goes away. */
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
@@ -48,7 +48,8 @@ try {
   assert.deepEqual((await offer.getByRole('button').allInnerTexts()).map((t) => t.trim()), ['新建片段', '新建鼓组', '导入', '录音', '用 Agent 编写'])
   assert.deepEqual(await tags(), ['轨道 4 · 7–10 小节'])
   await page.keyboard.press('Escape')
-  assert.equal((await offer.count()) + (await page.locator('.spot').count()), 0)
+  await offer.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.spot').count(), 0)
   assert.deepEqual(await tags(), ['整首歌'])
   step('an empty track says nothing until a place is chosen, and Esc lets go of it')
 
@@ -57,7 +58,8 @@ try {
   const spot = await page.locator('.spot').boundingBox()
   assert.ok(Math.abs(spot.width - 6 * 56) < 3, `${spot.width}`)
   await page.locator('.ai').getByRole('button', { name: /^取消选择/ }).click()
-  assert.equal((await offer.count()) + (await page.locator('.spot').count()), 0)
+  await offer.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.spot').count(), 0)
   await sweep(3, 1.5, 0, 9.5)
   assert.equal(await page.locator('.clip[aria-pressed=true]').count(), 4)
   await page.getByRole('button', { name: '取消选择 chords' }).click()
@@ -111,7 +113,7 @@ try {
   step('a page that stayed open saves again after the service was restarted')
 
   await button('新建歌曲').click()
-  await page.locator('h1', { hasText: '未命名' }).waitFor()
+  await nameSong(page, '新歌')
   assert.equal(await page.locator('.clip').count(), 0)
   await lane(0).dblclick({ position: { x: 5, y: 30 } })
   await page.locator('.clip', { hasText: '轨道1' }).waitFor()

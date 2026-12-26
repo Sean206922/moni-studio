@@ -6,7 +6,7 @@ import { t, type Words } from '../shared/text'
 import { AgentNeeds } from './AgentSetup'
 import { ChatName, dayOf, RemoveChat } from './ChatEdit'
 import type { Proposal, Step } from './coauthor'
-import { titleOf } from './EditorPanel'
+import { decisionsOn, hasNoOriginal, titleOf } from './EditorPanel'
 import { PathText } from './FolderField'
 import { Menu, type MenuItem } from './Menu'
 import { mentionables, tagsOf, type Mentionable } from './mentions'
@@ -169,6 +169,7 @@ function Beginning({ session, state, onStart }: { session: Session; state: Sessi
 function ChangeCard({ proposal, session }: { proposal: Proposal; session: Session }) {
   const { sections, section } = session.ai
   const { hearing, louder } = proposal
+  const [no, yes] = decisionsOn(proposal, section)
   return (
     <div className="ai-card" role="group" aria-label={t('改动')}>
       <header>
@@ -186,14 +187,14 @@ function ChangeCard({ proposal, session }: { proposal: Proposal; session: Sessio
         )
       })}
       <footer>
-        <button className="plain" aria-pressed={hearing === 'before'} data-hint={t('A/B 对比　按住 O 听原版{0}', louder === null ? '' : t('　响度已匹配'))} onClick={() => session.ai.hear(hearing === 'before' ? 'after' : 'before')}>
+        <button className="plain" aria-pressed={hearing === 'before'} disabled={hasNoOriginal(proposal)} data-hint={t('A/B 对比　按住 O 听原版{0}', louder === null ? '' : t('　响度已匹配'))} onClick={() => session.ai.hear(hearing === 'before' ? 'after' : 'before')}>
           {t('原版')}
         </button>
         <button className="plain push" onClick={() => session.ai.reject()}>
-          {section ? t('拒绝此段') : t('全部拒绝')}
+          {no}
         </button>
         <button className="apply" onClick={() => session.ai.accept()}>
-          {section ? t('接受此段') : t('全部接受')}
+          {yes}
         </button>
       </footer>
     </div>

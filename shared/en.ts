@@ -678,6 +678,8 @@ export const EN = {
   '未安装': 'Not installed',
   '未登录': 'Not signed in',
   '未设置密钥': 'No key',
+  '文件夹': 'Folder',
+  '输入密钥': 'Enter key',
   '本机服务已断开，改动尚未保存。重新打开软件后继续': 'The app lost its local service. Changes are not saved yet. Open the app again to go on',
   '模型：{0} {1}': 'Model: {0} {1}',
   '欢迎使用': 'Welcome',

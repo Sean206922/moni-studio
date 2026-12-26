@@ -32,10 +32,10 @@ export function AgentRows({ session, state }: { session: Session; state: Session
         {choice('key', 'Claude API', t('按用量计费'))}
         <span className={hasKey ? 'ready' : undefined}>{hasKey ? t('已设置密钥') : t('未设置密钥')}</span>
         <button type="button" className="plain" onClick={() => setTyping(!isTyping)}>
-          {hasKey ? t('更换') : t('设置')}
+          {hasKey ? t('更换') : t('输入密钥')}
         </button>
       </div>
-      {isTyping && <KeyField onSave={(key) => void session.ai.setKey(key).then(() => setTyping(false))} />}
+      {isTyping && <KeyField isWanted onSave={(key) => void session.ai.setKey(key).then(() => setTyping(false))} />}
     </div>
   )
 }
@@ -69,7 +69,7 @@ function SignIn({ session, state, id, name }: { session: Session; state: Session
   )
 }
 
-export function KeyField({ action = t('保存'), onSave }: { action?: string; onSave: (key: string) => void }) {
+export function KeyField({ action = t('保存'), isWanted = false, onSave }: { action?: string; isWanted?: boolean; onSave: (key: string) => void }) {
   const [key, setKey] = useState('')
   const save = () => key.trim() && onSave(key)
   return (
@@ -78,7 +78,8 @@ export function KeyField({ action = t('保存'), onSave }: { action?: string; on
         type="password"
         aria-label={t('Claude API 密钥')}
         autoComplete="off"
-        autoFocus
+        // It also comes up by itself, and then it must not take the keys from what the user is doing.
+        autoFocus={isWanted}
         value={key}
         placeholder="sk-ant-…"
         onChange={(e) => setKey(e.target.value)}

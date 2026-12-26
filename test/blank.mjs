@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { choose, openDemo, parseFile } from './browser.mjs'
+import { choose, openDemo, parseFile, nameSong } from './browser.mjs'
 import { fakeClaude } from './fake-claude.mjs'
 
 /** From an empty start to a named song, and the agent with nothing selected. */
@@ -17,7 +17,8 @@ const { page, url, errors, close, stop, restart } = await openDemo({
 })
 page.setDefaultTimeout(8000)
 const step = (name) => console.log(`ok  ${name}`)
-const button = (name) => page.getByRole('button', { name, exact: true })
+/** The decision about a draft is in the editor and in the panel. */
+const button = (name) => page.getByRole('button', { name, exact: true }).first()
 const title = (name) => page.locator('h1').getByText(name, { exact: true }).waitFor()
 const tags = async () => (await page.locator('.ai-about .target').allInnerTexts()).map((t) => t.trim())
 const songs = path.join(home, 'Music', 'music-ide')
@@ -80,7 +81,7 @@ try {
     () => said('加了军鼓和贝斯。'),
   ]
   await ask('再加军鼓和贝斯')
-  await page.getByRole('button', { name: /^全部接受/ }).click()
+  await page.getByRole('button', { name: /^全部接受/ }).first().click()
   await page.locator('.clip', { hasText: 'bass' }).waitFor()
   const { tracks } = await read('未命名')
   assert.deepEqual(tracks.slice(0, 2).map((t) => t.clips.map((c) => c.src)), [['blocks/beat.js'], ['blocks/bass.js']])
@@ -96,10 +97,10 @@ try {
   await title('夜车')
   assert.equal(await page.locator('.clip').count(), 2)
   await choose(page, '文件', '新建歌曲')
-  await title('未命名 2')
+  await nameSong(page, '第二首')
   assert.equal(await page.locator('.ride-picker').count(), 0)
   assert.equal(await page.locator('.clip').count(), 0)
-  assert.deepEqual((await readdir(songs)).sort(), ['夜车', '未命名', '未命名 2'].sort())
+  assert.deepEqual((await readdir(songs)).sort(), ['夜车', '未命名', '第二首'].sort())
   step('a song is saved under another name, and a new one starts clean')
 
   await page.locator('.browser .row', { hasText: '夜车' }).click()
@@ -110,7 +111,7 @@ try {
   await page.goto(again)
   await title('未命名 2')
   assert.equal(await page.locator('.clip').count(), 0)
-  assert.equal((await readdir(songs)).length, 3)
+  assert.equal((await readdir(songs)).length, 4)
   await page.locator('.browser .row', { hasText: '夜车' }).click()
   await page.locator('.clip', { hasText: 'bass' }).waitFor()
   step('the next start is blank again, without leaving empty songs behind, and the old song is one click away')

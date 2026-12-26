@@ -4,7 +4,7 @@ import { mkdtemp, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { openDemo } from './browser.mjs'
+import { openDemo, openSettings } from './browser.mjs'
 
 /** An agent outside of the app, connected over MCP the way Claude Code is. */
 const home = await mkdtemp(path.join(tmpdir(), 'music-ide-home-'))
@@ -128,11 +128,11 @@ try {
   assert.equal(await status({ 'x-agent-token': token, origin: 'https://evil.example' }), 403)
   step('only programs that can read the token get in')
 
-  await button('从外部连接').click()
-  await page.locator('.ai-connect code').getByText(/claude mcp add .*mcp\.js"/).waitFor()
+  await openSettings(page, 'Agent')
+  await page.locator('.settings code').getByText(/claude mcp add .*mcp\.js"/).waitFor()
   await page.screenshot({ path: path.join(tmpdir(), 'connect.png') })
   assert.deepEqual(errors, [])
-  step('the panel shows how to connect, and there are no page errors')
+  step('the settings show how to connect, and there are no page errors')
 } catch (e) {
   await page.screenshot({ path: path.join(tmpdir(), 'outside-failure.png') })
   console.error(e, errors)
